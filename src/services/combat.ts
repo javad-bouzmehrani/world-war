@@ -1,7 +1,10 @@
 import { ATTACK_COOLDOWN_SECONDS, MAX_MISSILES_PER_ATTACK, getItem } from '../config';
 import { findCountry, listInventory, type CountryRow, type MissileLaunch, type PlayerRow } from '../db';
 import { badRequest, forbidden, notFound, tooManyRequests } from '../http/errors';
+import { NEUTRAL_EFFECTS, applyPct, captureThreshold } from './country-effects';
 import { accrueIncome, projectedIntegrity } from './economy';
+import { settleCountryLoss } from './players';
+import { profileOfCountry } from './profiles';
 
 export interface IncomingMissile {
 	tier: number;
@@ -92,6 +95,8 @@ export interface BattleOutcome {
 	integrityAfter: number;
 	captured: boolean;
 	ownerIdAfter: string;
+	/** True when that was the defender's last country, so they left the game. */
+	defenderEliminated: boolean;
 }
 
 export async function launchAttack(
@@ -100,12 +105,13 @@ export async function launchAttack(
 	request: AttackRequest,
 	now: number,
 ): Promise<BattleOutcome> {
-	const attacker = (await accrueIncome(db, attackerInput, now)).player;
+	const { player: attacker, effects: attackerEffects } = await accrueIncome(db, attackerInput, now);
+	const cooldownSeconds = Math.round(applyPct(ATTACK_COOLDOWN_SECONDS, attackerEffects.cooldownPct));
 
 	if (attacker.last_attack_at !== null) {
 		const since = now - attacker.last_attack_at;
-		if (since < ATTACK_COOLDOWN_SECONDS) {
-			throw tooManyRequests('Attack cooldown is still running', { retryAfterSeconds: ATTACK_COOLDOWN_SECONDS - since });
+		if (since < cooldownSeconds) {
+			throw tooManyRequests('Attack cooldown is still running', { retryAfterSeconds: cooldownSeconds - since });
 		}
 	}
 
@@ -123,7 +129,9 @@ export async function launchAttack(
 		if (launch.quantity > owned) {
 			throw badRequest(`You only have ${owned} of ${item.name}`, { field: 'missiles', itemId: launch.itemId, owned });
 		}
-		for (let i = 0; i < launch.quantity; i++) missiles.push({ tier: item.tier ?? 1, damage: item.damage ?? 0 });
+		for (let i = 0; i < launch.quantity; i++) {
+			missiles.push({ tier: item.tier ?? 1, damage: applyPct(item.damage ?? 0, attackerEffects.damagePct) });
+		}
 	}
 
 	if (missiles.length === 0) throw badRequest('Send at least one missile');
@@ -133,6 +141,8 @@ export async function launchAttack(
 
 	const defenderId = country.owner_id;
 	const defenderInventory = defenderId ? await listInventory(db, defenderId) : [];
+	// The country being hit defends with its own sheet: its land, its army, its traits.
+	const defenderEffects = (await profileOfCountry(db, country.id))?.effects ?? NEUTRAL_EFFECTS;
 
 	const defenses: DefenseUnit[] = [];
 	const tanks: TankUnit[] = [];
@@ -140,17 +150,21 @@ export async function launchAttack(
 		const item = getItem(entry.itemId);
 		if (!item) continue;
 		if (item.kind === 'defense' && item.capacity) {
-			defenses.push({ tier: item.tier ?? 1, capacity: item.capacity, quantity: entry.quantity });
+			defenses.push({
+				tier: item.tier ?? 1,
+				capacity: applyPct(item.capacity, defenderEffects.interceptPct),
+				quantity: entry.quantity,
+			});
 		}
 		if (item.kind === 'tank' && item.armor) {
-			tanks.push({ armor: item.armor, quantity: entry.quantity });
+			tanks.push({ armor: applyPct(item.armor, defenderEffects.armorPct), quantity: entry.quantity });
 		}
 	}
 
 	const resolution = resolveAttack(missiles, defenses, tanks);
-	const integrityBefore = projectedIntegrity(country, now);
+	const integrityBefore = projectedIntegrity(country, now, defenderEffects.regenPct);
 	const integrityAfter = Math.max(0, integrityBefore - resolution.damage);
-	const captured = integrityAfter === 0;
+	const captured = integrityAfter <= captureThreshold(country.max_integrity, defenderEffects);
 	// A captured country changes hands at full integrity: that is the number the
 	// report shows and the number the battle row keeps.
 	const finalIntegrity = captured ? country.max_integrity : integrityAfter;
@@ -225,6 +239,9 @@ export async function launchAttack(
 
 	await db.batch(statements);
 
+	// A player whose last country has fallen is out of the game for good.
+	const defenderEliminated = captured && defenderId ? await settleCountryLoss(db, defenderId) : false;
+
 	return {
 		id: battleId,
 		at: now,
@@ -240,6 +257,7 @@ export async function launchAttack(
 		integrityAfter: finalIntegrity,
 		captured,
 		ownerIdAfter: captured ? attacker.id : (defenderId ?? ''),
+		defenderEliminated,
 	};
 }
 

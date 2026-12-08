@@ -14,6 +14,20 @@ export interface PlayerRow {
 	last_attack_at: number | null;
 	attacks_won: number;
 	attacks_lost: number;
+	/** The country whose traits and people the player commands. */
+	capital_country_id: string | null;
+}
+
+/** The real-world sheet of a country. Traits are ids resolved in country-traits.ts. */
+export interface CountryProfileRow {
+	country_id: string;
+	area_km2: number;
+	population: number;
+	climate: string;
+	regime: string;
+	gdp_per_capita: number;
+	region: string;
+	traits: string;
 }
 
 export interface CountryRow {

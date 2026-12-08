@@ -1,8 +1,11 @@
 import { hashToken, newPlayerToken } from '../auth';
 import { STARTING_MONEY } from '../config';
 import { findCountry, findPlayer, listInventory, type CountryRow, type PlayerRow, type ReferralRow } from '../db';
-import { conflict, notFound } from '../http/errors';
+import { conflict, notFound, unauthorized } from '../http/errors';
+import type { Effects } from './country-effects';
+import { applyPct } from './country-effects';
 import { accrueIncome, persistRegeneration } from './economy';
+import { listProfiles, profileOfCountry, type CountryProfile } from './profiles';
 
 export interface JoinInput {
 	name: string;
@@ -31,13 +34,15 @@ export async function joinGame(db: D1Database, input: JoinInput, now: number): P
 
 	const playerId = crypto.randomUUID();
 	const token = newPlayerToken();
+	const profile = await profileOfCountry(db, country.id);
+	const startMoney = applyPct(STARTING_MONEY, profile?.effects.startMoneyPct ?? 0);
 
 	await db
 		.prepare(
-			`INSERT INTO players (id, name, token_hash, money, referral_code, created_at, last_income_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO players (id, name, token_hash, money, referral_code, created_at, last_income_at, capital_country_id)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		)
-		.bind(playerId, input.name, await hashToken(token), STARTING_MONEY, code, now, now)
+		.bind(playerId, input.name, await hashToken(token), startMoney, code, now, now, country.id)
 		.run();
 
 	// Claiming the code is a conditional update, so two people cannot share one code.
@@ -66,6 +71,22 @@ export interface CountryView {
 	flag: string;
 	integrity: number;
 	maxIntegrity: number;
+	isCapital: boolean;
+}
+
+export interface CapitalView {
+	id: string;
+	name: string;
+	nameFa: string;
+	flag: string;
+	areaKm2: number;
+	population: number;
+	climate: string;
+	regime: string;
+	gdpPerCapita: number;
+	region: string;
+	traits: CountryProfile['traits'];
+	effects: Effects;
 }
 
 export interface PlayerView {
@@ -73,15 +94,20 @@ export interface PlayerView {
 	name: string;
 	money: number;
 	incomePerDay: number;
+	mineIncomePerDay: number;
+	taxPerDay: number;
+	offlineCapSeconds: number;
 	moneyEarned: number;
 	attacksWon: number;
 	attacksLost: number;
 	createdAt: number;
+	capitalCountryId: string | null;
+	capital: CapitalView | null;
 	countries: CountryView[];
 	inventory: { itemId: string; quantity: number }[];
 }
 
-export function toCountryView(country: CountryRow): CountryView {
+export function toCountryView(country: CountryRow, capitalId: string | null = null): CountryView {
 	return {
 		id: country.id,
 		name: country.name,
@@ -89,6 +115,7 @@ export function toCountryView(country: CountryRow): CountryView {
 		flag: country.flag,
 		integrity: country.integrity,
 		maxIntegrity: country.max_integrity,
+		isCapital: country.id === capitalId,
 	};
 }
 
@@ -99,21 +126,89 @@ export async function buildPlayerView(db: D1Database, player: PlayerRow, now: nu
 		.prepare('SELECT * FROM countries WHERE owner_id = ? ORDER BY name')
 		.bind(player.id)
 		.all<CountryRow>();
-	const countries = await persistRegeneration(db, results, now);
+
+	// Nobody commands an army without a country: such a player has lost the game.
+	if (results.length === 0) {
+		await eliminatePlayer(db, player.id);
+		throw unauthorized('You no longer hold a country, so you are out of the game');
+	}
+
+	const profiles = await listProfiles(db);
+	const countries = await persistRegeneration(db, results, now, (countryId) => profiles.get(countryId)?.effects.regenPct ?? 0);
 	const inventory = await listInventory(db, player.id);
+
+	const capitalId = accrued.player.capital_country_id ?? countries[0]?.id ?? null;
+	const capitalRow = countries.find((country) => country.id === capitalId) ?? null;
+	const capitalProfile = capitalId ? profiles.get(capitalId) : undefined;
 
 	return {
 		id: accrued.player.id,
 		name: accrued.player.name,
 		money: accrued.player.money,
 		incomePerDay: accrued.incomePerDay,
+		mineIncomePerDay: accrued.mineIncomePerDay,
+		taxPerDay: accrued.taxPerDay,
+		offlineCapSeconds: accrued.offlineCapSeconds,
 		moneyEarned: accrued.earned,
 		attacksWon: accrued.player.attacks_won,
 		attacksLost: accrued.player.attacks_lost,
 		createdAt: accrued.player.created_at,
-		countries: countries.map(toCountryView),
+		capitalCountryId: capitalId,
+		capital:
+			capitalRow && capitalProfile
+				? {
+						id: capitalRow.id,
+						name: capitalRow.name,
+						nameFa: capitalRow.name_fa,
+						flag: capitalRow.flag,
+						areaKm2: capitalProfile.areaKm2,
+						population: capitalProfile.population,
+						climate: capitalProfile.climate,
+						regime: capitalProfile.regime,
+						gdpPerCapita: capitalProfile.gdpPerCapita,
+						region: capitalProfile.region,
+						traits: capitalProfile.traits,
+						effects: capitalProfile.effects,
+					}
+				: null,
+		countries: countries.map((country) => toCountryView(country, capitalId)),
 		inventory,
 	};
+}
+
+/**
+ * Called whenever a player loses a country. Their last country means they are
+ * out of the game; losing the capital means the flag moves to another country
+ * they still hold.
+ */
+export async function settleCountryLoss(db: D1Database, playerId: string): Promise<boolean> {
+	const { results } = await db
+		.prepare('SELECT id FROM countries WHERE owner_id = ? ORDER BY id')
+		.bind(playerId)
+		.all<{ id: string }>();
+
+	if (results.length === 0) {
+		await eliminatePlayer(db, playerId);
+		return true;
+	}
+
+	const player = await findPlayer(db, playerId);
+	const holdsCapital = player?.capital_country_id
+		? results.some((row) => row.id === player.capital_country_id)
+		: false;
+	if (!holdsCapital) {
+		await db.prepare('UPDATE players SET capital_country_id = ? WHERE id = ?').bind(results[0].id, playerId).run();
+	}
+	return false;
+}
+
+/** Removes a player for good: their inventory, their battles and their token. */
+export async function eliminatePlayer(db: D1Database, playerId: string): Promise<void> {
+	await db.batch([
+		db.prepare('DELETE FROM inventory WHERE player_id = ?').bind(playerId),
+		db.prepare('UPDATE players SET capital_country_id = NULL WHERE id = ?').bind(playerId),
+		db.prepare('DELETE FROM players WHERE id = ?').bind(playerId),
+	]);
 }
 
 export interface LeaderboardEntry {

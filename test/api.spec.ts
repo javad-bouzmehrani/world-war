@@ -42,7 +42,10 @@ describe('joining with a referral code', () => {
 		expect(me.body.money).toBe(500_000_000);
 		expect(me.body.countries).toHaveLength(1);
 		expect(me.body.countries[0].id).toBe('iran');
-		expect(me.body.incomePerDay).toBe(0);
+		// No mines yet, but the people of Iran already pay tax.
+		expect(me.body.mineIncomePerDay).toBe(0);
+		expect(me.body.taxPerDay).toBeGreaterThan(0);
+		expect(me.body.incomePerDay).toBe(me.body.taxPerDay);
 	});
 
 	it('refuses an unknown code and a code that was already used', async () => {
@@ -85,7 +88,9 @@ describe('economy', () => {
 		expect(purchase.status).toBe(201);
 		expect(purchase.body.cost).toBe(100_000_000);
 		expect(purchase.body.player.money).toBe(400_000_000);
-		expect(purchase.body.player.incomePerDay).toBe(10_000_000);
+		// Iran's trade trait adds 6% to mine income: 10M -> 10.6M.
+		expect(purchase.body.player.mineIncomePerDay).toBe(10_600_000);
+		expect(purchase.body.player.incomePerDay).toBe(10_600_000 + purchase.body.player.taxPerDay);
 
 		const me = await api('/api/me', { token: player.token });
 		expect(me.body.inventory).toEqual([{ itemId: 'mine_gold', quantity: 1 }]);
@@ -99,7 +104,10 @@ describe('economy', () => {
 		await env.DB.prepare('UPDATE players SET last_income_at = ? WHERE id = ?').bind(twelveHoursAgo, player.id).run();
 
 		const me = await api('/api/me', { token: player.token });
-		expect(me.body.money).toBe(405_000_000);
+		// Twelve hours of mine income plus the capital's tax, within a second of drift.
+		const halfDay = Math.floor(me.body.incomePerDay / 2);
+		expect(me.body.money).toBeGreaterThanOrEqual(400_000_000 + halfDay - 5_000);
+		expect(me.body.money).toBeLessThanOrEqual(400_000_000 + halfDay);
 	});
 
 	it('refuses a purchase the player cannot afford', async () => {

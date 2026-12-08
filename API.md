@@ -36,7 +36,9 @@ Every failure has the same shape:
 
 ### `POST /api/players`
 
-No auth. Creates a player, gives them the country of the referral code and $500,000,000, and returns the token the app must keep.
+No auth. Creates a player, gives them the country of the referral code with $500,000,000 (a country with a
+money trait starts with more), and returns the token the app must keep. That country becomes the player's
+capital.
 
 ```json
 { "name": "Alireza", "referralCode": "T5MJUGXN" }
@@ -46,7 +48,17 @@ No auth. Creates a player, gives them the country of the referral code and $500,
 {
   "token": "ww_9f2c...",
   "player": { "id": "0b0f4c8e-...", "name": "Alireza", "money": 500000000 },
-  "country": { "id": "iran", "name": "Iran", "nameFa": "ایران", "flag": "🇮🇷", "integrity": 5000, "maxIntegrity": 5000 }
+  "country": {
+    "id": "iran",
+    "name": "Iran",
+    "nameFa": "ایران",
+    "flag": "🇮🇷",
+    "integrity": 5000,
+    "maxIntegrity": 5000,
+    "profile": { "areaKm2": 1648195, "population": 91567738, "climate": "arid", "regime": "theocracy", "gdpPerCapita": 4503, "region": "middle-east" },
+    "traits": [{ "id": "persian-missiles", "nameFa": "توان موشکی", "descFa": "…", "effects": { "damagePct": 12 } }],
+    "effects": { "incomePct": 6, "taxPct": 6, "damagePct": 12, "…": 0 }
+  }
 }
 ```
 
@@ -63,23 +75,75 @@ Player auth. Credits any income that accrued since the last call and returns the
   "id": "0b0f4c8e-...",
   "name": "Alireza",
   "money": 405000000,
-  "incomePerDay": 10000000,
+  "incomePerDay": 13600000,
+  "mineIncomePerDay": 10600000,
+  "taxPerDay": 3000000,
+  "offlineCapSeconds": 86400,
   "moneyEarned": 5000000,
   "attacksWon": 0,
   "attacksLost": 0,
   "createdAt": 1796730466,
-  "countries": [{ "id": "iran", "name": "Iran", "nameFa": "ایران", "flag": "🇮🇷", "integrity": 5000, "maxIntegrity": 5000 }],
+  "capitalCountryId": "iran",
+  "capital": {
+    "id": "iran",
+    "name": "Iran",
+    "nameFa": "ایران",
+    "flag": "🇮🇷",
+    "areaKm2": 1648195,
+    "population": 91567738,
+    "climate": "arid",
+    "regime": "theocracy",
+    "gdpPerCapita": 4503,
+    "region": "middle-east",
+    "traits": [{ "id": "persian-missiles", "nameFa": "توان موشکی", "descFa": "…", "effects": { "damagePct": 12 } }],
+    "effects": { "incomePct": 6, "taxPct": 6, "damagePct": 12, "…": 0 }
+  },
+  "countries": [{ "id": "iran", "name": "Iran", "nameFa": "ایران", "flag": "🇮🇷", "integrity": 5000, "maxIntegrity": 5000, "isCapital": true }],
   "inventory": [{ "itemId": "mine_gold", "quantity": 1 }]
 }
 ```
 
-`moneyEarned` is what this specific call added; `incomePerDay` is the running rate of all owned mines.
+`moneyEarned` is what this specific call added. `incomePerDay` is mines plus tax: the people of the
+player's capital pay tax every day, and the country's traits move both numbers. `offlineCapSeconds`
+is how much idle time still earns money for this player.
+
+The `capital` is the country the player's referral code granted; when it falls in war the flag moves
+to another country they still hold. A player who holds no country at all is removed from the game and
+their token stops working (`401`).
+
+## Country sheets and traits
+
+Every country has a real sheet: land area in km², population, climate, regime, GDP per head and
+region, stored in `country_profiles` (`migrations/0003_country_profiles.sql`). Population and land
+are the UN / World Bank figures; the people of a country pay a daily tax worked out from its
+population and GDP per head.
+
+On top of that every country has exactly two **national traits** (`src/country-traits.ts`): real
+advantages such as a missile industry, a merchant fleet or mountain passes. A trait is a set of
+percentages on one of the levers below, and every trait is tuned to the same power budget
+(`TRAIT_POWER` in `src/config.ts`), so no country starts ahead:
+
+| Effect | What it moves |
+| --- | --- |
+| `incomePct` | mine income per day |
+| `taxPct` | the tax the country's people pay |
+| `damagePct` | damage of every missile fired by the owner |
+| `interceptPct` | interceptions of the country's own air defenses |
+| `armorPct` | armour of the tanks stationed in that country |
+| `missileCostPct` / `defenseCostPct` | shop price of missiles / air defenses |
+| `cooldownPct` | attack cooldown (negative is faster) |
+| `regenPct` | integrity regenerated per day |
+| `offlineCapPct` | how much offline time still earns money |
+| `captureResistPct` | share of the integrity bar still standing when captured |
+| `startMoneyPct` | starting money at join |
+
+Attackers use their own capital's traits; the attacked country defends with its own sheet.
 
 ## Shop
 
 ### `GET /api/shop`
 
-No auth. The catalog is served from the worker, so the app never hard-codes prices.
+No auth (or player auth for personal prices). The catalog is served from the worker, so the app never hard-codes prices.
 
 ```json
 {
@@ -92,6 +156,13 @@ No auth. The catalog is served from the worker, so the app never hard-codes pric
 ```
 
 The full catalog has 10 items: 3 mines, 3 missiles, 3 air defenses and 1 tank.
+
+With a player token the same endpoint answers in the player's prices: an item a country builds at home
+comes cheaper, and `basePrice` shows the catalogue figure next to it.
+
+```json
+{ "items": [{ "id": "missile_1", "price": 2490000, "basePrice": 3000000, "…": "…" }] }
+```
 
 ### `POST /api/shop/buy`
 
@@ -116,15 +187,40 @@ Player auth. Optional `Idempotency-Key` header.
 
 ### `GET /api/countries`
 
-No auth. All countries with their owner and current integrity (integrity slowly regenerates for owned countries).
+No auth. All countries with their owner, current integrity (integrity slowly regenerates for owned countries) and their real sheet with both traits.
 
 ```json
 {
   "countries": [
-    { "id": "iran", "name": "Iran", "nameFa": "ایران", "flag": "🇮🇷", "ownerId": "0b0f4c8e-...", "ownerName": "Alireza", "integrity": 5000, "maxIntegrity": 5000 }
+    {
+      "id": "iran",
+      "name": "Iran",
+      "nameFa": "ایران",
+      "flag": "🇮🇷",
+      "ownerId": "0b0f4c8e-...",
+      "ownerName": "Alireza",
+      "integrity": 5000,
+      "maxIntegrity": 5000,
+      "profile": {
+        "areaKm2": 1648195,
+        "population": 91567738,
+        "climate": "arid",
+        "regime": "theocracy",
+        "gdpPerCapita": 4503,
+        "region": "middle-east"
+      },
+      "traits": [
+        { "id": "persian-missiles", "nameFa": "توان موشکی", "descFa": "…", "effects": { "damagePct": 12 } },
+        { "id": "strait-control", "nameFa": "تسلط بر تنگه", "descFa": "…", "effects": { "incomePct": 6, "taxPct": 6 } }
+      ],
+      "effects": { "incomePct": 6, "taxPct": 6, "damagePct": 12, "…": 0 }
+    }
   ]
 }
 ```
+
+`effects` is the sum of the two traits, ready to use without adding anything up on the client. A country
+added through the admin API has `profile: null`, no traits and neutral effects until its sheet is seeded.
 
 ### `GET /api/countries/:id`
 
@@ -134,7 +230,12 @@ No auth. One country, same shape without the wrapping object.
 
 ### `POST /api/attacks`
 
-Player auth. Optional `Idempotency-Key` header. Up to 50 missiles per attack, one attack every 30 seconds.
+Player auth. Optional `Idempotency-Key` header. Up to 50 missiles per attack, one attack every 30 seconds
+(17% faster for a country with a fast-reaction trait).
+
+The attacker's capital adds its `damagePct` to every warhead and its `cooldownPct` to the cooldown; the
+attacked country defends with its own sheet: `interceptPct` on its air defenses, `armorPct` on the tanks
+stationed there and `captureResistPct` as the share of its bar that must be emptied before it changes hands.
 
 ```json
 { "countryId": "japan", "missiles": [{ "itemId": "missile_1", "quantity": 10 }] }
@@ -155,7 +256,8 @@ Player auth. Optional `Idempotency-Key` header. Up to 50 missiles per attack, on
   "integrityBefore": 5000,
   "integrityAfter": 5000,
   "captured": false,
-  "ownerIdAfter": "7c2e..."
+  "ownerIdAfter": "7c2e...",
+  "defenderEliminated": false
 }
 ```
 
@@ -163,8 +265,11 @@ How the numbers are produced, in this order:
 
 1. **Defense.** Each defense unit stops up to its capacity of the strongest remaining missiles it can reach — a tier 1 defense only sees tier 1 missiles, a tier 3 defense sees all of them. Defenses are reusable.
 2. **Tanks.** Tanks of the defender absorb what got through, 200 damage each, and are destroyed doing it.
-3. **Integrity.** Remaining damage hits the country. At zero, `captured` is `true`, the attacker becomes the owner and integrity returns to 5000.
+3. **Integrity.** Remaining damage hits the country. When it falls to the capture threshold (zero for a country without resistance) `captured` is `true`, the attacker becomes the owner and integrity returns to 5000.
 4. **Stock.** The launched missiles are always consumed, intercepted or not.
+
+`defenderEliminated` is `true` when that was the defender's last country: they are removed from the
+game, their inventory and battles go with them, and their token stops working.
 
 Errors: `403` for your own country, `429` while the cooldown runs, `400` when a missile type is not in the inventory or the batch is larger than 50, `404` for an unknown country.
 

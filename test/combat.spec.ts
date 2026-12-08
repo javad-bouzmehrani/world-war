@@ -24,16 +24,17 @@ describe('attacking a country', () => {
 		expect(response.status).toBe(201);
 		expect(response.body.incoming).toBe(10);
 		expect(response.body.intercepted).toBe(0);
-		expect(response.body.damage).toBe(1_200);
+		// Iran's missile doctrine adds 12% to every warhead: 120 -> 134.
+		expect(response.body.damage).toBe(1_340);
 		expect(response.body.integrityBefore).toBe(5_000);
-		expect(response.body.integrityAfter).toBe(3_800);
+		expect(response.body.integrityAfter).toBe(3_660);
 		expect(response.body.captured).toBe(false);
 
 		const me = await api('/api/me', { token: attacker.token });
 		expect(me.body.inventory).toEqual([]);
 
 		const country = await api('/api/countries/japan');
-		expect(country.body.integrity).toBe(3_800);
+		expect(country.body.integrity).toBe(3_660);
 	});
 
 	it('lets a tier 1 defense stop 15 incoming tier 1 missiles', async () => {
@@ -48,9 +49,10 @@ describe('attacking a country', () => {
 		});
 
 		expect(response.status).toBe(201);
-		expect(response.body.intercepted).toBe(15);
-		expect(response.body.damage).toBe(600);
-		expect(response.body.integrityAfter).toBe(4_400);
+		// Japan's island defense lifts a D1 battery from 15 to 17 interceptions.
+		expect(response.body.intercepted).toBe(17);
+		expect(response.body.damage).toBe(402);
+		expect(response.body.integrityAfter).toBe(4_598);
 
 		const defenderState = await api('/api/me', { token: defender.token });
 		expect(defenderState.body.inventory).toEqual([{ itemId: 'defense_1', quantity: 1 }]);
@@ -68,8 +70,8 @@ describe('attacking a country', () => {
 		});
 
 		expect(response.body.intercepted).toBe(0);
-		expect(response.body.damage).toBe(2_000);
-		expect(response.body.integrityAfter).toBe(3_000);
+		expect(response.body.damage).toBe(2_240);
+		expect(response.body.integrityAfter).toBe(2_760);
 	});
 
 	it('destroys tanks that absorb the damage', async () => {
@@ -83,11 +85,11 @@ describe('attacking a country', () => {
 			body: { countryId: 'japan', missiles: [{ itemId: 'missile_2', quantity: 1 }] },
 		});
 
-		// 400 damage: two tanks of 200 armour absorb everything together.
+		// 448 damage (Iran's warheads) against 400 armour leaves 48 through.
 		expect(response.body.armorAbsorbed).toBe(400);
-		expect(response.body.damage).toBe(0);
+		expect(response.body.damage).toBe(48);
 		expect(response.body.tanksLost).toBe(2);
-		expect(response.body.integrityAfter).toBe(5_000);
+		expect(response.body.integrityAfter).toBe(4_952);
 
 		const defenderState = await api('/api/me', { token: defender.token });
 		expect(defenderState.body.inventory).toEqual([]);
@@ -108,14 +110,15 @@ describe('attacking a country', () => {
 		expect(response.body.captured).toBe(true);
 		expect(response.body.ownerIdAfter).toBe(attacker.id);
 		expect(response.body.integrityAfter).toBe(5_000);
+		expect(response.body.defenderEliminated).toBe(true);
 
 		const country = await api('/api/countries/japan');
 		expect(country.body.ownerId).toBe(attacker.id);
 		expect(country.body.integrity).toBe(5_000);
 
+		// Japan was their only country, so the defender is out of the game.
 		const defenderState = await api('/api/me', { token: defender.token });
-		expect(defenderState.body.countries).toEqual([]);
-		expect(defenderState.body.attacksLost).toBe(1);
+		expect(defenderState.status).toBe(401);
 
 		const attackerState = await api('/api/me', { token: attacker.token });
 		expect(attackerState.body.countries).toHaveLength(2);
@@ -179,7 +182,7 @@ describe('attacking a country', () => {
 		expect(second.body.id).toBe(first.body.id);
 
 		const country = await api('/api/countries/japan');
-		expect(country.body.integrity).toBe(4_760);
+		expect(country.body.integrity).toBe(4_732);
 	});
 
 	it('lists the battles a player took part in', async () => {

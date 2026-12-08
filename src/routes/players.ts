@@ -4,6 +4,7 @@ import { json } from '../http/responses';
 import type { Router } from '../http/router';
 import { requireObject, stringField } from '../http/validate';
 import { recentBattles } from '../services/combat';
+import { getCountrySummary } from '../services/countries';
 import { buildPlayerView, joinGame, leaderboard } from '../services/players';
 
 const NAME_PATTERN = /^[\p{L}\p{N} ._-]{2,24}$/u;
@@ -17,18 +18,12 @@ export function registerPlayerRoutes(router: Router): void {
 		const now = Math.floor(Date.now() / 1000);
 
 		const result = await joinGame(c.env.DB, { name, referralCode }, now);
+		const country = await getCountrySummary(c.env.DB, result.country.id, now);
 		return json(
 			{
 				token: result.token,
 				player: { id: result.player.id, name: result.player.name, money: result.player.money },
-				country: {
-					id: result.country.id,
-					name: result.country.name,
-					nameFa: result.country.name_fa,
-					flag: result.country.flag,
-					integrity: result.country.integrity,
-					maxIntegrity: result.country.max_integrity,
-				},
+				country,
 			},
 			{ status: 201 },
 		);

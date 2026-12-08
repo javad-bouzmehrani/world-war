@@ -1,13 +1,24 @@
 import { CATALOG, MAX_ITEMS_PER_PURCHASE } from '../config';
-import { requirePlayer } from '../auth';
+import { optionalPlayer, requirePlayer } from '../auth';
 import { idempotent } from '../http/idempotency';
 import { json } from '../http/responses';
 import type { Router } from '../http/router';
 import { intField, requireObject, stringField } from '../http/validate';
-import { buyItem } from '../services/shop';
+import { capitalProfile } from '../services/profiles';
+import { buyItem, priceFor } from '../services/shop';
 
 export function registerShopRoutes(router: Router): void {
-	router.get('/api/shop', () => json({ items: CATALOG }));
+	router.get('/api/shop', async (c) => {
+		const player = await optionalPlayer(c);
+		if (!player) return json({ items: CATALOG });
+		// A signed-in player sees their own prices: industry turns some items cheaper.
+		const profile = await capitalProfile(c.env.DB, player);
+		const effects = profile?.effects;
+		if (!effects) return json({ items: CATALOG });
+		return json({
+			items: CATALOG.map((item) => ({ ...item, basePrice: item.price, price: priceFor(item, effects) })),
+		});
+	});
 
 	router.post('/api/shop/buy', async (c) => {
 		const player = await requirePlayer(c);

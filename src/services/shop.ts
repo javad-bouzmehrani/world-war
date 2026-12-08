@@ -1,8 +1,16 @@
 import { MAX_ITEMS_PER_PURCHASE, getItem, type GameItem } from '../config';
 import type { PlayerRow } from '../db';
 import { badRequest, insufficientFunds, notFound } from '../http/errors';
+import { applyPct, type Effects } from './country-effects';
 import { accrueIncome } from './economy';
 import { buildPlayerView, type PlayerView } from './players';
+
+/** What a player actually pays for an item once their country's industry is counted. */
+export function priceFor(item: GameItem, effects: Effects): number {
+	if (item.kind === 'missile') return applyPct(item.price, effects.missileCostPct);
+	if (item.kind === 'defense') return applyPct(item.price, effects.defenseCostPct);
+	return item.price;
+}
 
 export interface PurchaseResult {
 	item: GameItem;
@@ -25,8 +33,8 @@ export async function buyItem(
 	const item = getItem(itemId);
 	if (!item) throw notFound(`Unknown item: ${itemId}`);
 
-	const { player } = await accrueIncome(db, playerInput, now);
-	const cost = item.price * quantity;
+	const { player, effects } = await accrueIncome(db, playerInput, now);
+	const cost = priceFor(item, effects) * quantity;
 	if (cost > player.money) {
 		throw insufficientFunds(`This costs $${cost.toLocaleString('en-US')} and you have $${player.money.toLocaleString('en-US')}`);
 	}

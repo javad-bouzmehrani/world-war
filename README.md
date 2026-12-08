@@ -59,13 +59,14 @@ The panel accepts the owner code `admin_000_worldwar` out of the box, so a fresh
 ## How the game works
 
 - **Joining.** The admin creates a referral code for a free country and sends it to a friend. `POST /api/players` with a name and that code creates the player, gives them the country and $500,000,000, and returns a token. A code works exactly once.
+- **Country sheets.** Every country carries its real land area, population, climate, regime and GDP per head (`country_profiles`, seeded by `migrations/0003_country_profiles.sql`) plus exactly two national traits (`src/country-traits.ts`): 80 advantages such as a missile industry, a merchant fleet or mountain passes. Every trait is tuned to the same power budget (`TRAIT_POWER`), so no country starts ahead. The people of a country pay daily tax worked out from its population and GDP per head.
 - **Money.** Mines pay continuously, credited the moment the balance is read. Gold mine: $100M, pays $10M a day. Oil field: $250M, $28M a day. Diamond mine: $600M, $75M a day. Offline time is credited up to 24 hours.
-- **Shop.** Missiles M1/M2/M3 cost $3M/$9M/$20M and deal 120/400/1000 damage. Air defenses D1/D2/D3 cost $20M/$60M/$150M and stop 15/30/50 incoming missiles per battle. Tanks cost $40M and absorb 200 damage each.
-- **Attacks.** A player sends up to 50 missiles at any country they do not own. Defenses stop the strongest missiles they are able to reach (a D1 only stops tier 1 missiles), tanks absorb the damage that gets through and are destroyed doing it, and the rest hits the country's integrity (5000).
-- **Capturing.** A country at zero integrity changes owner and returns to full integrity. The defender keeps their money and their other countries.
+- **Shop.** Missiles M1/M2/M3 cost $3M/$9M/$20M and deal 120/400/1000 damage. Air defenses D1/D2/D3 cost $20M/$60M/$150M and stop 15/30/50 incoming missiles per battle. Tanks cost $40M and absorb 200 damage each. A signed-in player sees their own prices: a country that builds its own missiles pays 17% less for them.
+- **Attacks.** A player sends up to 50 missiles at any country they do not own. The attacker's capital adds its damage trait to every warhead; the attacked country defends with its own sheet. Defenses stop the strongest missiles they are able to reach (a D1 only stops tier 1 missiles), tanks absorb the damage that gets through and are destroyed doing it, and the rest hits the country's integrity (5000).
+- **Capturing.** A country whose integrity falls to its capture threshold changes owner and returns to full integrity; a country with a resistance trait falls before its bar is empty. The defender keeps their money and their other countries — but losing the last country ends their game and removes them.
 - **Cooldown.** One attack every 30 seconds, enforced by the server. Missiles are spent on launch; defenses are reusable.
 
-All numbers live in [src/config.ts](src/config.ts): change a price, a damage value or the starting money there, deploy, and the API follows.
+All numbers live in [src/config.ts](src/config.ts): change a price, a damage value or the starting money there, deploy, and the API follows. The traits themselves are in [src/country-traits.ts](src/country-traits.ts).
 
 ## API
 
@@ -94,15 +95,16 @@ Player calls send `Authorization: Bearer <token>` with the token from `/api/play
 
 ```
 src/index.ts            Entry point: builds the router and hands requests to it
-src/config.ts           Every game number: prices, income, damage, limits
+src/config.ts           Every game number: prices, income, damage, limits, trait budget
+src/country-traits.ts   The 80 national traits and the two each country gets
 src/auth.ts             Player tokens (hashed in D1) and the admin secret
 src/db.ts               Row shapes and shared queries
 src/http/               Router, JSON errors, validation, idempotency
-src/services/           Game rules: players, economy, shop, combat, countries, referrals
+src/services/           Game rules: players, economy, shop, combat, countries, profiles, referrals
 src/routes/             HTTP endpoints, thin on top of the services
 src/routes/ui.ts        Serves the game page and the admin panel
 src/ui/                 Page markup, styles as tokens, and the browser scripts
-migrations/             D1 schema and the 40 seeded countries
+migrations/             D1 schema, the 40 seeded countries and their real sheets
 test/                   Vitest suites against a real D1
 ```
 

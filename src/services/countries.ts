@@ -1,7 +1,19 @@
 import { COUNTRY_MAX_INTEGRITY } from '../config';
+import type { CountryTrait } from '../country-traits';
 import { findCountry, type CountryRow } from '../db';
 import { conflict, notFound } from '../http/errors';
+import { NEUTRAL_EFFECTS, type Effects } from './country-effects';
 import { projectedIntegrity } from './economy';
+import { listProfiles, profileOfCountry, type CountryProfile } from './profiles';
+
+export interface CountryProfileView {
+	areaKm2: number;
+	population: number;
+	climate: string;
+	regime: string;
+	gdpPerCapita: number;
+	region: string;
+}
 
 export interface CountrySummary {
 	id: string;
@@ -12,11 +24,25 @@ export interface CountrySummary {
 	ownerName: string | null;
 	integrity: number;
 	maxIntegrity: number;
+	profile: CountryProfileView | null;
+	traits: CountryTrait[];
+	effects: Effects;
 }
 
 type CountryWithOwner = CountryRow & { owner_name: string | null };
 
-function toSummary(row: CountryWithOwner, now: number): CountrySummary {
+export function toProfileView(profile: CountryProfile): CountryProfileView {
+	return {
+		areaKm2: profile.areaKm2,
+		population: profile.population,
+		climate: profile.climate,
+		regime: profile.regime,
+		gdpPerCapita: profile.gdpPerCapita,
+		region: profile.region,
+	};
+}
+
+function toSummary(row: CountryWithOwner, now: number, profile?: CountryProfile): CountrySummary {
 	return {
 		id: row.id,
 		name: row.name,
@@ -24,20 +50,26 @@ function toSummary(row: CountryWithOwner, now: number): CountrySummary {
 		flag: row.flag,
 		ownerId: row.owner_id,
 		ownerName: row.owner_name,
-		integrity: projectedIntegrity(row, now),
+		integrity: projectedIntegrity(row, now, profile?.effects.regenPct ?? 0),
 		maxIntegrity: row.max_integrity,
+		profile: profile ? toProfileView(profile) : null,
+		traits: profile?.traits ?? [],
+		effects: profile?.effects ?? NEUTRAL_EFFECTS,
 	};
 }
 
 export async function listCountries(db: D1Database, now: number): Promise<CountrySummary[]> {
-	const { results } = await db
-		.prepare(
-			`SELECT c.*, p.name AS owner_name
-			 FROM countries c LEFT JOIN players p ON p.id = c.owner_id
-			 ORDER BY c.name`,
-		)
-		.all<CountryWithOwner>();
-	return results.map((row) => toSummary(row, now));
+	const [{ results }, profiles] = await Promise.all([
+		db
+			.prepare(
+				`SELECT c.*, p.name AS owner_name
+				 FROM countries c LEFT JOIN players p ON p.id = c.owner_id
+				 ORDER BY c.name`,
+			)
+			.all<CountryWithOwner>(),
+		listProfiles(db),
+	]);
+	return results.map((row) => toSummary(row, now, profiles.get(row.id)));
 }
 
 export async function getCountrySummary(db: D1Database, countryId: string, now: number): Promise<CountrySummary> {
@@ -50,7 +82,7 @@ export async function getCountrySummary(db: D1Database, countryId: string, now: 
 		.bind(countryId)
 		.first<CountryWithOwner>();
 	if (!row) throw notFound('Country not found');
-	return toSummary(row, now);
+	return toSummary(row, now, (await profileOfCountry(db, countryId)) ?? undefined);
 }
 
 export interface NewCountryInput {

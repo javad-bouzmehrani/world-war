@@ -40,6 +40,14 @@ export async function requirePlayer(c: RequestContext): Promise<PlayerRow> {
 	return player;
 }
 
+/** The caller when they sent a valid token, `null` otherwise: for public pages that personalise. */
+export async function optionalPlayer(c: RequestContext): Promise<PlayerRow | null> {
+	const token = bearerToken(c.request);
+	if (!token || !token.startsWith(TOKEN_PREFIX)) return null;
+	const hash = await hashToken(token);
+	return c.env.DB.prepare('SELECT * FROM players WHERE token_hash = ?').bind(hash).first<PlayerRow>();
+}
+
 function constantTimeEqual(a: string, b: string): boolean {
 	const left = new TextEncoder().encode(a);
 	const right = new TextEncoder().encode(b);

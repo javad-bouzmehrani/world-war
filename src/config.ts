@@ -14,6 +14,50 @@ export const LEADERBOARD_SIZE = 50;
 
 export const SECONDS_PER_DAY = 86_400;
 
+/**
+ * National traits are balanced against one common budget: every trait is worth
+ * TRAIT_POWER points, and a point of a discount or a cooldown is cheaper than a
+ * point of income or damage because it only pays while something is bought.
+ */
+export const TRAIT_POWER = 12;
+export const TRAIT_POWER_TOLERANCE = 0.6;
+
+export const TRAIT_POWER_WEIGHTS: Record<
+	| 'incomePct'
+	| 'taxPct'
+	| 'damagePct'
+	| 'interceptPct'
+	| 'armorPct'
+	| 'missileCostPct'
+	| 'defenseCostPct'
+	| 'cooldownPct'
+	| 'regenPct'
+	| 'offlineCapPct'
+	| 'captureResistPct'
+	| 'startMoneyPct',
+	number
+> = {
+	incomePct: 1,
+	taxPct: 1,
+	damagePct: 1,
+	interceptPct: 1,
+	armorPct: 1,
+	missileCostPct: 0.7,
+	defenseCostPct: 0.7,
+	cooldownPct: 0.7,
+	regenPct: 0.8,
+	offlineCapPct: 0.5,
+	captureResistPct: 1,
+	startMoneyPct: 0.5,
+};
+
+/**
+ * A country also collects tax from its people: the square root of population
+ * times the square root of GDP per head, so a huge poor country does not dwarf a
+ * small rich one. Iran (89M, $4.5k) earns about $3.2M a day this way.
+ */
+export const TAX_INCOME_COEFFICIENT = 5;
+
 export type ItemKind = 'mine' | 'missile' | 'defense' | 'tank';
 
 export interface GameItem {
