@@ -1,6 +1,6 @@
 /**
  * The single document served at `/`: a join gate for first visit and a
- * five-tab command room once the player has a token. Markup is static here;
+ * seven-tab command room once the player has a token. Markup is static here;
  * the data views are filled in by the client script with skeletons first.
  */
 import { FONT_PRELOAD } from './fonts';
@@ -102,7 +102,10 @@ ${style}
 		<section id="panel-command" class="screen" role="tabpanel" aria-labelledby="tab-command" tabindex="0"></section>
 		<section id="panel-map" class="screen" role="tabpanel" aria-labelledby="tab-map" tabindex="0" hidden></section>
 		<section id="panel-shop" class="screen" role="tabpanel" aria-labelledby="tab-shop" tabindex="0" hidden></section>
-		<section id="panel-battles" class="screen" role="tabpanel" aria-labelledby="tab-battles" tabindex="0" hidden></section>
+		<section id="panel-state" class="screen" role="tabpanel" aria-labelledby="tab-state" tabindex="0" hidden></section>
+		<section id="panel-industry" class="screen" role="tabpanel" aria-labelledby="tab-industry" tabindex="0" hidden></section>
+		<section id="panel-war" class="screen" role="tabpanel" aria-labelledby="tab-war" tabindex="0" hidden></section>
+		<section id="panel-events" class="screen" role="tabpanel" aria-labelledby="tab-events" tabindex="0" hidden></section>
 		<section id="panel-board" class="screen" role="tabpanel" aria-labelledby="tab-board" tabindex="0" hidden></section>
 	</div>
 </main>
@@ -120,9 +123,21 @@ ${style}
 		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 8h15l-1.1 10.4a2 2 0 0 1-2 1.8H7.6a2 2 0 0 1-2-1.8z"/><path d="M9 8V6.2a3 3 0 0 1 6 0V8"/></svg>
 		<span>بازار</span>
 	</button>
-	<button class="tab" id="tab-battles" type="button" role="tab" aria-selected="false" aria-controls="panel-battles" data-tab="battles" tabindex="-1">
+	<button class="tab" id="tab-state" type="button" role="tab" aria-selected="false" aria-controls="panel-state" data-tab="state" tabindex="-1">
+		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 9.5 12 4l8.5 5.5"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20.5h18"/></svg>
+		<span>دولت</span>
+	</button>
+	<button class="tab" id="tab-industry" type="button" role="tab" aria-selected="false" aria-controls="panel-industry" data-tab="industry" tabindex="-1">
+		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 20.5V11l5 3V9.5l5 3V7l6.5 4v9.5z"/><path d="M3.5 20.5h17"/></svg>
+		<span>صنعت</span>
+	</button>
+	<button class="tab" id="tab-war" type="button" role="tab" aria-selected="false" aria-controls="panel-war" data-tab="war" tabindex="-1">
 		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 13.5h5.5L9 21l8-10.5h-5.5z"/></svg>
-		<span>نبردها</span>
+		<span>جنگ</span>
+	</button>
+	<button class="tab" id="tab-events" type="button" role="tab" aria-selected="false" aria-controls="panel-events" data-tab="events" tabindex="-1">
+		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5.5h15v13h-15z"/><path d="M7.5 9.5h9M7.5 13h9M7.5 16.5h5"/></svg>
+		<span>رویدادها</span>
 	</button>
 	<button class="tab" id="tab-board" type="button" role="tab" aria-selected="false" aria-controls="panel-board" data-tab="board" tabindex="-1">
 		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8v3.5a4 4 0 0 1-8 0z"/><path d="M8 5.5H5.5v1.8a3 3 0 0 0 3 3M16 5.5h2.5v1.8a3 3 0 0 1-3 3"/><path d="M12 11.5V16M9 20h6"/></svg>

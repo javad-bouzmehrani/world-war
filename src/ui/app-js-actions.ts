@@ -230,6 +230,32 @@ export const APP_JS_ACTIONS = String.raw`
 			});
 	}
 
+	function mutate(path, body, okMessage) {
+		return api(path, { method: 'POST', body: body, idempotency: newKey() })
+			.then(function (result) {
+				toast(okMessage, 'ok');
+				return result;
+			})
+			.catch(function (err) {
+				toast(errText(err), 'error');
+				return null;
+			});
+	}
+
+	function voteLaw(lawId, node) {
+		if (node) node.disabled = true;
+		api('/laws', { method: 'POST', body: { lawId: lawId }, idempotency: newKey() })
+			.then(function (result) {
+				toast(result.messageFa || (result.passed ? 'قانون تصویب شد' : 'قانون رد شد'), result.passed ? 'ok' : 'error');
+				return Promise.all([fetchState(), fetchMe().catch(function () {})]);
+			})
+			.then(renderState)
+			.catch(function (err) {
+				toast(errText(err), 'error');
+				if (node) node.disabled = false;
+			});
+	}
+
 	function buyItem(itemId) {
 		var item = itemById(itemId);
 		if (!item) return;
@@ -358,6 +384,208 @@ export const APP_JS_ACTIONS = String.raw`
 			buyItem(node.getAttribute('data-item'));
 			return;
 		}
+		if (action === 'seg') {
+			var group = node.getAttribute('data-group');
+			var view = node.getAttribute('data-view');
+			if (group === 'gov') { state.govTab = view; renderState(); }
+			if (group === 'ind') { state.indTab = view; renderIndustry(); }
+			if (group === 'war') { state.warTab = view; renderWar(); }
+			return;
+		}
+		if (action === 'law') {
+			voteLaw(node.getAttribute('data-law'), node);
+			return;
+		}
+		if (action === 'bloc-create') {
+			var blocName = document.getElementById('bloc-name');
+			var blocKind = document.getElementById('bloc-kind');
+			mutate('/blocs', { nameFa: blocName ? blocName.value.trim() : '', kind: blocKind ? blocKind.value : 'defense' }, 'پیمان ساخته شد')
+				.then(function () { return fetchState(); })
+				.then(renderState);
+			return;
+		}
+		if (action === 'bloc-join' || action === 'bloc-leave') {
+			var blocId = node.getAttribute('data-bloc');
+			var path = '/blocs/' + encodeURIComponent(blocId) + (action === 'bloc-join' ? '/join' : '/leave');
+			mutate(path, {}, action === 'bloc-join' ? 'به پیمان پیوستی' : 'از پیمان بیرون آمدی')
+				.then(function () { return fetchState(); })
+				.then(renderState);
+			return;
+		}
+		if (action === 'peace-offer') {
+			var target = document.querySelector('[data-peace-field="target"]');
+			var reparations = document.querySelector('[data-peace-field="reparations"]');
+			var perDay = document.querySelector('[data-peace-field="tributePerDay"]');
+			var days = document.querySelector('[data-peace-field="tributeDays"]');
+			var keep = document.querySelector('[data-peace-field="keepProvinces"]');
+			if (!target || !target.value) { toast('اول طرف مقابل را انتخاب کن.', 'error'); return; }
+			mutate('/peace', {
+				toPlayerId: target.value,
+				terms: {
+					reparations: Number(reparations ? reparations.value : 0) || 0,
+					tributePerDay: Number(perDay ? perDay.value : 0) || 0,
+					tributeDays: Number(days ? days.value : 0) || 0,
+					keepProvinces: !!(keep && keep.checked)
+				}
+			}, 'پیشنهاد صلح فرستاده شد')
+				.then(function () { return fetchState(); })
+				.then(renderState);
+			return;
+		}
+		if (action === 'peace-accept') {
+			mutate('/peace/' + encodeURIComponent(node.getAttribute('data-offer')) + '/accept', {}, 'صلح امضا شد')
+				.then(function () { return fetchState(); })
+				.then(renderState);
+			return;
+		}
+		if (action === 'cyber-run') {
+			var cyberTarget = document.getElementById('cyber-target');
+			if (!cyberTarget || !cyberTarget.value) { toast('اول کشور هدف را انتخاب کن.', 'error'); return; }
+			state.cyber.busy = true;
+			api('/cyber', { method: 'POST', body: { targetCountryId: cyberTarget.value, kind: node.getAttribute('data-kind') }, idempotency: newKey() })
+				.then(function (result) {
+					state.cyber.result = result;
+					toast(result.success ? 'عملیات موفق بود' : 'عملیات نافرجام ماند', result.success ? 'ok' : 'error');
+					renderState();
+				})
+				.catch(function (err) { toast(errText(err), 'error'); })
+				.then(function () { return fetchMe().catch(function () {}); });
+			return;
+		}
+		if (action === 'trade') {
+			var commodity = node.getAttribute('data-commodity');
+			var kind = node.getAttribute('data-kind');
+			var qtyInput = document.querySelector('[data-qty="' + commodity + '"]');
+			var quantity = Number(qtyInput ? qtyInput.value : 0);
+			if (!quantity || quantity < 1) { toast('تعداد را درست بزن.', 'error'); return; }
+			mutate('/trade', { commodityId: commodity, quantity: quantity, kind: kind }, kind === 'buy' ? 'خرید ثبت شد' : 'فروش ثبت شد')
+				.then(function () { return fetchIndustry(); })
+				.then(renderIndustry);
+			return;
+		}
+		if (action === 'line-build') {
+			var lineItem = document.getElementById('line-item');
+			if (!lineItem) return;
+			mutate('/production', { itemId: lineItem.value }, 'خط تولید ساخته شد')
+				.then(function () { return fetchIndustry(); })
+				.then(renderIndustry);
+			return;
+		}
+		if (action === 'research') {
+			mutate('/research', { techId: node.getAttribute('data-tech') }, 'پژوهش آغاز شد')
+				.then(function () { return fetchIndustry(); })
+				.then(renderIndustry);
+			return;
+		}
+		if (action === 'treaty-propose') {
+			var treatyTarget = document.getElementById('treaty-target');
+			var treatyKind = document.getElementById('treaty-kind');
+			if (!treatyTarget || !treatyTarget.value) { toast('کشور طرف پیمان را انتخاب کن.', 'error'); return; }
+			mutate('/diplomacy/treaties', { kind: treatyKind.value, targetId: treatyTarget.value }, 'پیشنهاد پیمان فرستاده شد')
+				.then(function () { return fetchState(); })
+				.then(renderState);
+			return;
+		}
+		if (action === 'treaty-break') {
+			mutate('/diplomacy/treaties/' + encodeURIComponent(node.getAttribute('data-treaty')) + '/break', {}, 'پیمان شکسته شد')
+				.then(function () { return fetchState(); })
+				.then(renderState);
+			return;
+		}
+		if (action === 'sanction-impose') {
+			var sanctionTarget = document.getElementById('sanction-target');
+			var severity = document.getElementById('sanction-severity');
+			var reason = document.getElementById('sanction-reason');
+			if (!sanctionTarget || !sanctionTarget.value) { toast('کشور را انتخاب کن.', 'error'); return; }
+			mutate('/diplomacy/sanctions', {
+				targetId: sanctionTarget.value,
+				severity: Number(severity ? severity.value : 1),
+				reason: reason ? reason.value : ''
+			}, 'تحریم اعمال شد')
+				.then(function () { return fetchState(); })
+				.then(renderState);
+			return;
+		}
+		if (action === 'resolution-propose') {
+			var resKind = document.getElementById('resolution-kind');
+			var resTarget = document.getElementById('resolution-target');
+			var resTitle = document.getElementById('resolution-title');
+			var resBody = document.getElementById('resolution-body');
+			if (!resTitle || !resTitle.value.trim()) { toast('عنوان قطعنامه را بنویس.', 'error'); return; }
+			mutate('/diplomacy/resolutions', {
+				kind: resKind ? resKind.value : 'condemn',
+				titleFa: resTitle.value.trim(),
+				bodyFa: resBody ? resBody.value.trim() : '',
+				targetCountryId: resTarget && resTarget.value ? resTarget.value : null
+			}, 'قطعنامه ثبت شد')
+				.then(function () { return fetchState(); })
+				.then(renderState);
+			return;
+		}
+		if (action === 'resolution-vote') {
+			mutate('/diplomacy/resolutions/' + encodeURIComponent(node.getAttribute('data-resolution')) + '/vote', { vote: node.getAttribute('data-vote') }, 'رأی ثبت شد')
+				.then(function () { return fetchState(); })
+				.then(renderState);
+			return;
+		}
+		if (action === 'network-build') {
+			var networkTarget = document.getElementById('network-target');
+			var level = document.getElementById('network-level');
+			if (!networkTarget || !networkTarget.value) { toast('کشور هدف را انتخاب کن.', 'error'); return; }
+			mutate('/diplomacy/networks', { targetId: networkTarget.value, level: Number(level ? level.value : 1) }, 'شبکه ساخته شد')
+				.then(function () { return fetchState(); })
+				.then(renderState);
+			return;
+		}
+		if (action === 'loan-borrow' || action === 'loan-repay') {
+			var amountInput = document.getElementById('loan-amount');
+			var amount = Number(amountInput ? amountInput.value : 0);
+			if (!amount || amount < 1) { toast('مبلغ را درست بزن.', 'error'); return; }
+			mutate('/bank/' + (action === 'loan-borrow' ? 'borrow' : 'repay'), { amount: amount }, action === 'loan-borrow' ? 'وام گرفتی' : 'بازپرداخت شد')
+				.then(function () { return Promise.all([fetchMe(), fetchState()]); })
+				.then(renderState);
+			return;
+		}
+		if (action === 'tax-save') {
+			var rate = document.getElementById('tax-rate');
+			if (!rate) return;
+			mutate('/policy/tax', { cents: Number(rate.value) }, 'نرخ مالیات ذخیره شد')
+				.then(function () { return Promise.all([fetchMe(), fetchState()]); })
+				.then(renderState);
+			return;
+		}
+		if (action === 'invade') {
+			var invCountry = document.getElementById('invade-country');
+			var invProvince = document.getElementById('invade-province');
+			var invTanks = document.getElementById('invade-tanks');
+			var invTroops = document.getElementById('invade-troops');
+			if (!invCountry || !invCountry.value || !invProvince || !invProvince.value) {
+				toast('اول کشور و استان را انتخاب کن.', 'error');
+				return;
+			}
+			mutate('/war/invade', {
+				countryId: invCountry.value,
+				provinceId: invProvince.value,
+				tanks: Number(invTanks ? invTanks.value : 0) || 0,
+				troops: Number(invTroops ? invTroops.value : 0) || 0
+			}, 'حمله زمینی آغاز شد')
+				.then(function () { return fetchWar(); })
+				.then(function () { renderWar(); });
+			return;
+		}
+		if (action === 'repair') {
+			mutate('/war/assets/' + encodeURIComponent(node.getAttribute('data-asset')) + '/repair', {}, 'زیرساخت بازسازی شد')
+				.then(function () { return fetchWar(); })
+				.then(function () { renderWar(); });
+			return;
+		}
+		if (action === 'event-respond') {
+			mutate('/events/' + encodeURIComponent(node.getAttribute('data-event')) + '/respond', { choiceId: node.getAttribute('data-choice') }, 'پاسخ ثبت شد')
+				.then(function () { return fetchEvents(); })
+				.then(renderEvents)
+				.then(function () { return fetchMe().catch(function () {}); });
+			return;
+		}
 		if (action === 'kind') {
 			setKind(node.getAttribute('data-kind'));
 			return;
@@ -366,6 +594,21 @@ export const APP_JS_ACTIONS = String.raw`
 			state.mapQuery = '';
 			renderTab('map');
 			return;
+		}
+	});
+
+	document.addEventListener('change', function (event) {
+		var node = event.target;
+		if (!node || !node.id) return;
+		if (node.id === 'invade-country' && node.value) {
+			state.warForm.country = node.value;
+			fetchProvinces(node.value)
+				.then(function () { renderWar(); })
+				.catch(function (err) { toast(errText(err), 'error'); });
+		}
+		if (node.id === 'tax-rate') {
+			var note = node.parentNode.querySelector('[data-tax-note]');
+			if (note) note.textContent = 'نرخ هر نفر: ' + fmt.format(Number(node.value) / 100) + ' سنت در روز';
 		}
 	});
 

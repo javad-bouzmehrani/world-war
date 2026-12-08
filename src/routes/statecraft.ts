@@ -4,12 +4,14 @@
  */
 
 import { requirePlayer } from '../auth';
+import { CYBER_OPERATION_COST } from '../config';
 import { idempotent } from '../http/idempotency';
 import { json } from '../http/responses';
 import type { Router } from '../http/router';
 import { requireObject, stringField } from '../http/validate';
 import { badRequest } from '../http/errors';
 import {
+	CYBER_KINDS,
 	acceptPeace,
 	blocsView,
 	blocOf,
@@ -29,6 +31,18 @@ import {
 } from '../services/statecraft';
 
 export function registerStatecraftRoutes(router: Router): void {
+	router.get('/api/cyber', async (c) => {
+		await requirePlayer(c);
+		return json({
+			operations: (Object.keys(CYBER_KINDS) as (keyof typeof CYBER_KINDS)[]).map((kind) => ({
+				id: kind,
+				titleFa: CYBER_KINDS[kind].titleFa,
+				chance: CYBER_KINDS[kind].chance,
+				cost: CYBER_OPERATION_COST[kind] ?? 0,
+			})),
+		});
+	});
+
 	router.get('/api/parliament', async (c) => {
 		const player = await requirePlayer(c);
 		const countryId = c.url.searchParams.get('countryId') ?? player.capital_country_id;

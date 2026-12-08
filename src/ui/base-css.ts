@@ -481,7 +481,7 @@ select.input { appearance: none; padding-inline-end: var(--s6); }
 	bottom: 0;
 	z-index: 50;
 	display: grid;
-	grid-template-columns: repeat(5, 1fr);
+	grid-template-columns: repeat(8, minmax(0, 1fr));
 	gap: 2px;
 	min-height: var(--nav-h);
 	padding: 6px var(--s2) calc(6px + env(safe-area-inset-bottom));
@@ -506,6 +506,11 @@ select.input { appearance: none; padding-inline-end: var(--s6); }
 	transition: color 140ms ease-out, background-color 140ms ease-out;
 }
 .tab svg { width: 21px; height: 21px; }
+.tab span { font-size: 10px; letter-spacing: -0.2px; white-space: nowrap; }
+@media (max-width: 380px) {
+	.tabbar { padding-inline: 2px; }
+	.tab span { font-size: 9px; }
+}
 .tab[aria-selected='true'] { color: var(--accent-strong); background: var(--accent-soft); }
 .tab:hover { color: var(--text); }
 

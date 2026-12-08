@@ -355,7 +355,8 @@ export const APP_JS_VIEWS = String.raw`
 		return '<span class="chip">دفع کامل</span>';
 	}
 
-	function renderBattles() {
+	function renderBattles(target) {
+		var host = target || panels.war;
 		var me = state.me;
 		var battles = state.battles || [];
 		var body = battles.length
@@ -380,8 +381,9 @@ export const APP_JS_VIEWS = String.raw`
 				'</div>'
 			: '<div class="empty"><h3>هنوز نبردی ثبت نشده</h3><p>اولین حمله‌ات را از نقشه شروع کن؛ نتیجه همین‌جا با جزئیات رهگیری می‌آید.</p><button class="btn btn--primary" type="button" data-go="map">رفتن به نقشه</button></div>';
 
-		panels.battles.innerHTML =
-			'<div class="screen-head"><div><h1>نبردها</h1><p>آخرین ۲۰ نبرد تو، هم حمله‌ها و هم دفاع‌ها.</p></div></div>' + body;
+		host.innerHTML = target
+			? body
+			: '<div class="screen-head"><div><h1>نبردها</h1><p>آخرین ۲۰ نبرد تو، هم حمله‌ها و هم دفاع‌ها.</p></div></div>' + body;
 	}
 
 	function renderBoard() {
@@ -408,10 +410,667 @@ export const APP_JS_VIEWS = String.raw`
 			'<div class="screen-head"><div><h1>رتبه‌ها</h1><p>۵۰ فرمانده ثروتمند بازی. ثروت شامل خزانه است، نه اموال.</p></div></div>' + body;
 	}
 
+	// ---------------------------------------------------------------- state
+	var PARTY_TONE = { liberal: 'liberal', conservative: 'conservative', nationalist: 'nationalist', religious: 'religious', technocrat: 'technocrat' };
+	var CYBER_LABEL = { sabotage: 'خرابکاری صنعتی', propaganda: 'عملیات روانی', election: 'دخالت انتخاباتی' };
+	var BLOC_KIND = { defense: 'دفاعی', economic: 'اقتصادی' };
+
+	function segButton(group, view, label, current) {
+		var on = current === view;
+		return (
+			'<button class="seg" type="button" aria-pressed="' + on +
+			'" data-action="seg" data-group="' + group + '" data-view="' + view + '">' + esc(label) + '</button>'
+		);
+	}
+
+	function badge(text, tone) {
+		return '<span class="badge' + (tone ? ' badge--' + tone : '') + '">' + esc(text) + '</span>';
+	}
+
+	function barRow(pct, tone) {
+		var value = Math.max(0, Math.min(100, Math.round(pct)));
+		return '<div class="bar' + (tone ? ' bar--' + tone : '') + '"><span style="width:' + value + '%"></span></div>';
+	}
+
+	function seatsBar(parties) {
+		var total = 0;
+		var cells = '';
+		var i;
+		for (i = 0; i < parties.length; i++) total += parties[i].seats;
+		for (i = 0; i < parties.length; i++) {
+			var share = total > 0 ? (parties[i].seats * 100) / total : 0;
+			cells +=
+				'<span class="seat seat--' + (PARTY_TONE[parties[i].id] || 'other') + '" style="width:' + share.toFixed(2) +
+				'%" title="' + esc(parties[i].nameFa + ' — ' + fmt.format(parties[i].seats)) + '"></span>';
+		}
+		return '<div class="seats" role="img" aria-label="تقسیم کرسی‌های مجلس">' + cells + '</div>';
+	}
+
+	function parliamentBody() {
+		var p = state.parliament;
+		if (!p) return skeletonRows(3);
+		var parties = p.parties || [];
+		var laws = (p.laws || []).filter(function (law) { return law.status === 'passed'; });
+		var catalogue = p.catalogue || [];
+		var legend = '';
+		for (var i = 0; i < parties.length; i++) {
+			legend +=
+				'<li class="legend__item"><span class="dot dot--' + (PARTY_TONE[parties[i].id] || 'other') + '"></span>' +
+				'<span class="legend__name">' + esc(parties[i].nameFa) + '</span>' +
+				'<span class="legend__seats">' + fmt.format(parties[i].seats) + ' کرسی</span></li>';
+		}
+		var activeList = laws.length
+			? '<div class="rows">' + laws.map(function (law) {
+					return (
+						'<div class="row row--tight"><div class="row__body"><div class="row__title">' + esc(law.titleFa) + '</div>' +
+						'<div class="row__meta">' + fmt.format(law.votesFor) + ' رأی موافق · ' + fmt.format(law.votesAgainst) + ' مخالف</div></div>' +
+						badge('در اجرا', 'ok') + '</div>'
+					);
+				}).join('') + '</div>'
+			: '<p class="muted">هنوز قانونی تصویب نشده. یکی از قوانین پایین را به رأی بگذار.</p>';
+		var cards = catalogue.map(function (law) {
+			var appeal = law.appeal >= 0.3 ? ['محبوب', 'ok'] : law.appeal <= -0.2 ? ['جنجالی', 'warn'] : ['متعادل', null];
+			return (
+				'<article class="law">' +
+				'<div class="law__head"><h3>' + esc(law.titleFa) + '</h3>' + badge(appeal[0], appeal[1]) + '</div>' +
+				'<p class="law__desc">' + esc(law.descFa) + '</p>' +
+				'<div class="law__foot"><span class="muted">هزینه کارزار ' + money(law.costPct * 20000000) + '</span>' +
+				'<button class="btn btn--sm btn--primary" type="button" data-action="law" data-law="' + esc(law.id) + '">به رأی بگذار</button></div>' +
+				'</article>'
+			);
+		}).join('');
+
+		return (
+			'<section class="card">' +
+			'<div class="card__head"><h2>مجلس ' + esc(p.countryName || '') + '</h2>' + badge(regimeLabel(p.regime), null) + '</div>' +
+			seatsBar(parties) +
+			'<ul class="legend">' + legend + '</ul>' +
+			'<div class="row__meta">رضایت مردم ' + fmt.format(p.happiness) + ' از ۱۰۰ · هر قانون به ۵۱ کرسی نیاز دارد.</div>' +
+			'</section>' +
+			'<h2 class="section-head">قوانین در اجرا</h2>' + activeList +
+			'<h2 class="section-head">روی میز</h2><div class="laws">' + (cards || '<p class="muted">همه قوانین در اجرا هستند.</p>') + '</div>'
+		);
+	}
+
+	function regimeLabel(regime) {
+		var map = { democracy: 'دموکراسی', republic: 'جمهوری', monarchy: 'پادشاهی', theocracy: 'تئوکراسی', 'one-party': 'تک‌حزبی', dictatorship: 'دیکتاتوری', authoritarian: 'اقتدارگرا' };
+		return map[regime] || 'حکومت';
+	}
+
+	function blocsBody() {
+		var data = state.blocs || { blocs: [] };
+		var blocs = data.blocs || [];
+		var me = state.me;
+		var mineId = null;
+		for (var i = 0; i < blocs.length; i++) {
+			var members = blocs[i].members || [];
+			for (var j = 0; j < members.length; j++) if (me && members[j].playerId === me.id) mineId = blocs[i].id;
+		}
+		var cards = blocs.map(function (bloc) {
+			var members = bloc.members || [];
+			var isMine = bloc.id === mineId;
+			var names = members.map(function (member) { return member.countryName || member.name; }).join(' · ');
+			var action = isMine
+				? '<button class="btn btn--sm btn--ghost" type="button" data-action="bloc-leave" data-bloc="' + esc(bloc.id) + '">خروج</button>'
+				: '<button class="btn btn--sm btn--primary" type="button" data-action="bloc-join" data-bloc="' + esc(bloc.id) + '"' +
+					(mineId || members.length >= 6 ? ' disabled' : '') + '>پیوستن</button>';
+			return (
+				'<article class="card card--compact">' +
+				'<div class="card__head"><h3>' + esc(bloc.nameFa) + '</h3>' + badge(BLOC_KIND[bloc.kind] || bloc.kind, bloc.kind === 'defense' ? 'warn' : 'ok') + '</div>' +
+				'<p class="muted">' + fmt.format(members.length) + ' عضو · ' + esc(names || 'بدون عضو') + '</p>' +
+				'<div class="card__foot">' + (isMine ? badge('پیمان تو', 'ok') : '') + action + '</div>' +
+				'</article>'
+			);
+		}).join('');
+		return (
+			'<section class="card">' +
+			'<div class="card__head"><h2>پیمان تازه</h2></div>' +
+			'<p class="muted">پیمان دفاعی، عضوها را روز حمله به جنگ می‌کشد. هزینه تأسیس ۴۰ میلیون دلار.</p>' +
+			'<div class="form-row"><input class="input" id="bloc-name" maxlength="40" placeholder="نام پیمان، مثلاً پیمان خلیج" aria-label="نام پیمان" />' +
+			'<select class="input" id="bloc-kind" aria-label="نوع پیمان"><option value="defense">دفاعی</option><option value="economic">اقتصادی</option></select></div>' +
+			'<button class="btn btn--primary btn--block" type="button" data-action="bloc-create">تأسیس پیمان</button>' +
+			'</section>' +
+			'<h2 class="section-head">پیمان‌های جهان</h2>' +
+			(cards ? '<div class="cards">' + cards + '</div>' : '<div class="empty"><h3>هنوز پیمانی نیست</h3><p>اولین پیمان را بساز؛ تا شش کشور در آن جا می‌شوند.</p></div>')
+		);
+	}
+
+	function peaceBody() {
+		var data = state.peace || { offers: [], offersToMe: [], tributes: [] };
+		var incoming = (data.offersToMe || []).map(function (offer) {
+			var terms = offer.terms || {};
+			return (
+				'<article class="card card--compact">' +
+				'<div class="card__head"><h3>پیشنهاد از ' + esc(offer.fromName) + '</h3>' + badge(offer.countryName || '', null) + '</div>' +
+				'<ul class="terms">' +
+				'<li>غرامت: ' + money(terms.reparations || 0) + '</li>' +
+				'<li>خراج روزانه: ' + money(terms.tributePerDay || 0) + ' برای ' + fmt.format(terms.tributeDays || 0) + ' روز</li>' +
+				'<li>' + (terms.keepProvinces ? 'استان‌های اشغالی نزد مهاجم می‌ماند.' : 'استان‌های اشغالی برمی‌گردند.') + '</li>' +
+				'</ul>' +
+				'<button class="btn btn--primary btn--block" type="button" data-action="peace-accept" data-offer="' + esc(offer.id) + '">امضا و پایان جنگ</button>' +
+				'</article>'
+			);
+		}).join('');
+		var outgoing = (data.offers || []).map(function (offer) {
+			return (
+				'<div class="row row--tight"><div class="row__body"><div class="row__title">به ' + esc(offer.toName) + '</div>' +
+				'<div class="row__meta">' + money((offer.terms || {}).reparations || 0) + ' غرامت · ' +
+				money((offer.terms || {}).tributePerDay || 0) + ' در روز</div></div>' +
+				badge(offerStatus(offer.status), offer.status === 'accepted' ? 'ok' : offer.status === 'offered' ? 'warn' : null) + '</div>'
+			);
+		}).join('');
+		var tributes = (data.tributes || []).map(function (row) {
+			var me = state.me;
+			var paying = me && row.payerId === me.id;
+			return (
+				'<div class="row row--tight"><div class="row__body"><div class="row__title">' + (paying ? 'خراج می‌پردازی' : 'خراج می‌گیری') + '</div>' +
+				'<div class="row__meta">' + money(row.perDay) + ' در روز · ' + fmt.format(row.remainingDays) + ' روز مانده</div></div></div>'
+			);
+		}).join('');
+		var enemies = (state.countries || []).filter(function (c) {
+			return c.ownerId && (!state.me || c.ownerId !== state.me.id);
+		});
+		var options = enemies.map(function (c) {
+			return '<option value="' + esc(c.ownerId) + '">' + esc(countryLabel(c)) + '</option>';
+		}).join('');
+		var form = state.peaceForm || {};
+		return (
+			'<section class="card">' +
+			'<div class="card__head"><h2>میز صلح</h2></div>' +
+			'<p class="muted">طرف مقابل باید پیشنهاد را بپذیرد. کسی که نتواند خراج بدهد، اعتبار جهانی‌اش را از دست می‌دهد.</p>' +
+			'<label class="label" for="peace-target">طرف مقابل</label>' +
+			'<select class="input" id="peace-target" data-peace-field="target">' +
+			'<option value="">انتخاب کن…</option>' + options + '</select>' +
+			'<div class="form-row form-row--split">' +
+			'<label class="field"><span class="label">غرامت (دلار)</span><input class="input" type="number" min="0" step="1000000" value="' + (form.reparations || 0) + '" data-peace-field="reparations" /></label>' +
+			'<label class="field"><span class="label">خراج روزانه</span><input class="input" type="number" min="0" step="1000000" value="' + (form.tributePerDay || 0) + '" data-peace-field="tributePerDay" /></label>' +
+			'</div>' +
+			'<label class="field"><span class="label">چند روز خراج؟</span><input class="input" type="number" min="0" max="30" value="' + (form.tributeDays || 0) + '" data-peace-field="tributeDays" /></label>' +
+			'<label class="check"><input type="checkbox" data-peace-field="keepProvinces" ' + (form.keepProvinces ? 'checked' : '') + ' /> استان‌های اشغالی نزد من بماند</label>' +
+			'<button class="btn btn--primary btn--block" type="button" data-action="peace-offer">ارسال پیشنهاد</button>' +
+			'</section>' +
+			'<h2 class="section-head">پیشنهادهای رسیده</h2>' + (incoming || '<p class="muted">هیچ پیشنهادی روی میز نیست.</p>') +
+			'<h2 class="section-head">پیشنهادهای من</h2>' + (outgoing ? '<div class="rows">' + outgoing + '</div>' : '<p class="muted">هنوز پیشنهادی نفرستاده‌ای.</p>') +
+			'<h2 class="section-head">خراج‌ها</h2>' + (tributes ? '<div class="rows">' + tributes + '</div>' : '<p class="muted">خراجی در جریان نیست.</p>')
+		);
+	}
+
+	function offerStatus(status) {
+		var map = { offered: 'در انتظار', accepted: 'پذیرفته شد', rejected: 'رد شد', expired: 'منقضی' };
+		return map[status] || status;
+	}
+
+	function cyberBody() {
+		var ops = state.cyberOps || [];
+		var targets = (state.countries || []).filter(function (c) {
+			return c.ownerId && (!state.me || c.ownerId !== state.me.id);
+		});
+		var options = targets.map(function (c) {
+			return '<option value="' + esc(c.id) + '"' + (state.cyber.target === c.id ? ' selected' : '') + '>' + esc(countryLabel(c)) + '</option>';
+		}).join('');
+		var result = state.cyber.result;
+		var resultCard = result
+			? '<section class="card card--glow"><div class="card__head"><h3>گزارش عملیات</h3>' +
+				badge(result.success ? 'موفق' : 'نافرجام', result.success ? 'ok' : null) + '</div>' +
+				'<p>' + esc(result.effectFa || '') + '</p>' +
+				(result.exposed ? '<p class="warn-text">ردِ عملیات پیدا شد؛ اعتبار جهانی‌ات آسیب دید.</p>' : '') + '</section>'
+			: '';
+		var cards = ops.map(function (op) {
+			return (
+				'<article class="card card--compact">' +
+				'<div class="card__head"><h3>' + esc(op.titleFa) + '</h3>' + badge('احتمال موفقیت ' + Math.round((op.chance || 0) * 100) + '٪', null) + '</div>' +
+				'<div class="card__foot"><span class="muted">' + money(op.cost) + '</span>' +
+				'<button class="btn btn--sm btn--danger" type="button" data-action="cyber-run" data-kind="' + esc(op.id) + '"' +
+				(!state.cyber.target ? ' disabled' : '') + '>اجرا</button></div>' +
+				'</article>'
+			);
+		}).join('');
+		return (
+			'<section class="card">' +
+			'<div class="card__head"><h2>فرمان سایبری</h2></div>' +
+			'<p class="muted">پیش‌نیاز: پژوهش جنگ سایبری. هر عملیات پول می‌خواهد و دو روز تا عملیات بعدی فاصله است.</p>' +
+			'<label class="label" for="cyber-target">هدف</label>' +
+			'<select class="input" id="cyber-target" data-cyber-field="target">' +
+			'<option value="">انتخاب کن…</option>' + options + '</select>' +
+			'</section>' +
+			resultCard +
+			'<h2 class="section-head">عملیات‌ها</h2>' +
+			(cards ? '<div class="cards">' + cards + '</div>' : '<p class="muted">فهرست عملیات در دسترس نیست.</p>')
+		);
+	}
+
+	function stateBody() {
+		if (state.govTab === 'blocs') return blocsBody();
+		if (state.govTab === 'peace') return peaceBody();
+		if (state.govTab === 'cyber') return cyberBody();
+		if (state.govTab === 'diplomacy') return diplomacyBody();
+		if (state.govTab === 'economy') return economyBody();
+		return parliamentBody();
+	}
+
+	function renderState() {
+		var seg =
+			'<div class="segmented" role="tablist" aria-label="بخش دولت">' +
+			segButton('gov', 'parliament', 'مجلس', state.govTab) +
+			segButton('gov', 'blocs', 'اتحادها', state.govTab) +
+			segButton('gov', 'peace', 'صلح', state.govTab) +
+			segButton('gov', 'cyber', 'سایبر', state.govTab) +
+			segButton('gov', 'diplomacy', 'دیپلماسی', state.govTab) +
+			segButton('gov', 'economy', 'اقتصاد', state.govTab) +
+			'</div>';
+		panels.state.innerHTML =
+			'<div class="screen-head"><div><h1>دولت</h1><p>مجلس، پیمان‌ها، صلح، سایبر، دیپلماسی و اقتصاد.</p></div></div>' + seg + stateBody();
+	}
+
+	// ------------------------------------------------------------- industry
+	var BUILDABLE = ['missile_1', 'missile_2', 'missile_3', 'defense_2', 'tank_1'];
+
+	function marketBody() {
+		var list = state.market || [];
+		var me = state.me;
+		var rows = list.map(function (row) {
+			var change = row.changePct || 0;
+			var trend = change > 0.4 ? 'up' : change < -0.4 ? 'down' : 'flat';
+			return (
+				'<article class="commodity">' +
+				'<div class="commodity__head"><div><div class="commodity__name">' + esc(row.nameFa) + '</div>' +
+				'<div class="commodity__meta">تولید تو ' + fmt.format(Math.round(row.mineProduction || 0)) + ' · انبار ' + fmt.format(row.holding || 0) + '</div></div>' +
+				'<div class="commodity__price"><span class="price">' + money(row.price) + '</span>' +
+				'<span class="trend trend--' + trend + '">' + (change > 0 ? '+' : '') + fmt.format(change) + '٪</span></div></div>' +
+				'<div class="commodity__foot">' +
+				'<input class="input input--qty" type="number" min="1" max="100000" value="10" aria-label="تعداد ' + esc(row.nameFa) + '" data-qty="' + esc(row.id) + '" />' +
+				'<button class="btn btn--sm btn--primary" type="button" data-action="trade" data-kind="buy" data-commodity="' + esc(row.id) + '">خرید</button>' +
+				'<button class="btn btn--sm btn--ghost" type="button" data-action="trade" data-kind="sell" data-commodity="' + esc(row.id) + '">فروش</button>' +
+				'</div></article>'
+			);
+		}).join('');
+		var exportLine = me
+			? '<div class="callout"><span>ارزش صادرات روزانه زمین‌های تو</span><strong>' + money(me.exportPerDay || 0) + '</strong></div>'
+			: '';
+		return (
+			exportLine +
+			'<h2 class="section-head">بازار جهانی</h2>' +
+			(list.length ? '<div class="commodities">' + rows + '</div>' : '<div class="empty"><h3>بازار بسته است</h3><p>یک‌بار دیگر تلاش کن.</p></div>') +
+			'<p class="muted">قیمت با عرضه و تقاضا بالا و پایین می‌رود؛ کمیسیون هر معامله ۲٪ است.</p>'
+		);
+	}
+
+	function linesBody() {
+		var lines = state.lines || [];
+		var items = (state.shop || []).filter(function (item) { return BUILDABLE.indexOf(item.id) >= 0; });
+		var options = items.map(function (item) { return '<option value="' + esc(item.id) + '">' + esc(item.nameFa) + '</option>'; }).join('');
+		var cards = lines.map(function (line) {
+			return (
+				'<article class="card card--compact">' +
+				'<div class="card__head"><h3>' + esc(line.nameFa) + '</h3>' + badge('روزی ' + fmt.format(line.ratePerDay), null) + '</div>' +
+				barRow(line.progressPct) +
+				'<div class="row__meta">پیشرفت واحد بعدی ' + fmt.format(line.progressPct) + '٪ · هزینه هر واحد ' + money(line.unitCost) + '</div>' +
+				'</article>'
+			);
+		}).join('');
+		return (
+			'<section class="card">' +
+			'<div class="card__head"><h2>خط تولید تازه</h2></div>' +
+			'<p class="muted">خط تولید، پول را در طول روز به جنگ‌افزار تبدیل می‌کند. حداکثر ۶ خط.</p>' +
+			'<div class="form-row">' +
+			'<select class="input" id="line-item" aria-label="محصول خط تولید">' + options + '</select>' +
+			'<button class="btn btn--primary" type="button" data-action="line-build">ساخت خط</button>' +
+			'</div>' +
+			'</section>' +
+			'<h2 class="section-head">خطوط تو</h2>' +
+			(cards ? '<div class="cards">' + cards + '</div>' : '<p class="muted">هنوز خطی نساخته‌ای.</p>')
+		);
+	}
+
+	function techsBody() {
+		var techs = state.techs || [];
+		var cards = techs.map(function (tech) {
+			var running = tech.progressPct > 0 && !tech.completed;
+			var action = tech.completed
+				? badge('تکمیل شد', 'ok')
+				: running
+					? '<span class="muted">در جریان</span>'
+					: '<button class="btn btn--sm btn--primary" type="button" data-action="research" data-tech="' + esc(tech.id) + '">شروع</button>';
+			return (
+				'<article class="card card--compact">' +
+				'<div class="card__head"><h3>' + esc(tech.nameFa) + '</h3>' + action + '</div>' +
+				'<p class="muted">' + esc(tech.descFa) + '</p>' +
+				barRow(tech.progressPct, tech.completed ? 'ok' : '') +
+				'<div class="row__meta">' + fmt.format(tech.progressPct) + '٪ · هزینه کل ' + money(tech.cost) + '</div>' +
+				'</article>'
+			);
+		}).join('');
+		return (
+			'<h2 class="section-head">درخت پژوهش</h2>' +
+			(cards ? '<div class="cards">' + cards + '</div>' : '<p class="muted">فهرست پژوهش در دسترس نیست.</p>') +
+			'<p class="muted">هر پژوهش روزی ۲۵ میلیون دلار هزینه دارد و در چهار روز تمام می‌شود.</p>'
+		);
+	}
+
+	function industryBody() {
+		if (state.indTab === 'lines') return linesBody();
+		if (state.indTab === 'research') return techsBody();
+		return marketBody();
+	}
+
+	function renderIndustry() {
+		var seg =
+			'<div class="segmented" role="tablist" aria-label="بخش صنعت">' +
+			segButton('ind', 'market', 'بازار جهانی', state.indTab) +
+			segButton('ind', 'lines', 'خط تولید', state.indTab) +
+			segButton('ind', 'research', 'پژوهش', state.indTab) +
+			'</div>';
+		panels.industry.innerHTML =
+			'<div class="screen-head"><div><h1>صنعت</h1><p>کالا، خط تولید و پژوهش نظامی.</p></div></div>' + seg + industryBody();
+	}
+
+	// ------------------------------------------------------------ diplomacy
+	function pickField(object, names) {
+		for (var i = 0; i < names.length; i++) if (object && object[names[i]] !== undefined && object[names[i]] !== null) return object[names[i]];
+		return undefined;
+	}
+
+	function countryById(id) {
+		var list = state.countries || [];
+		for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+		return null;
+	}
+
+	function countryNameOf(id) {
+		var country = countryById(id);
+		return country ? countryLabel(country) : id || '—';
+	}
+
+	function diplomacyBody() {
+		var data = state.diplomacy;
+		if (!data) return skeletonRows(3);
+		var wars = (data.warWith || []).map(function (id) {
+			return '<span class="chip chip--danger">' + esc(countryNameOf(id)) + '</span>';
+		}).join('');
+		var relations = (data.relations || []).slice(0, 12).map(function (row) {
+			var trust = Math.round(row.trust || 0);
+			return (
+				'<div class="row row--tight"><div class="row__body"><div class="row__title">' + esc(countryNameOf(row.subject_id)) + '</div>' +
+				'<div class="row__meta">' + (row.at_war ? 'در جنگ' : 'آتش‌بس') + ' · اعتماد ' + fmt.format(trust) + '</div>' +
+				barRow((trust + 100) / 2, trust >= 20 ? 'ok' : trust <= -20 ? 'danger' : '') + '</div></div>'
+			);
+		}).join('');
+		var treaties = (data.treaties || []).map(function (row) {
+			var partner = row.a_id === data.country ? row.b_id : row.a_id;
+			return (
+				'<div class="row row--tight"><div class="row__body"><div class="row__title">' + esc(TREATY_LABEL[row.kind] || row.kind) + ' با ' + esc(countryNameOf(partner)) + '</div>' +
+				'<div class="row__meta">' + (row.status === 'active' ? 'در اجرا' : 'شکسته') + '</div></div>' +
+				(row.status === 'active' ? '<button class="btn btn--sm btn--ghost" type="button" data-action="treaty-break" data-treaty="' + esc(row.id) + '">شکستن</button>' : '') +
+				'</div>'
+			);
+		}).join('');
+		var sanctions = (data.sanctionsOnUs || []).map(function (row) {
+			return (
+				'<div class="row row--tight"><div class="row__body"><div class="row__title">' + esc(countryNameOf(row.imposed_by)) + '</div>' +
+				'<div class="row__meta">سطح ' + fmt.format(row.severity) + ' · ' + esc(row.reason) + '</div></div>' +
+				badge('فعال', 'danger') + '</div>'
+			);
+		}).join('');
+		var resolutions = (data.resolutions || []).slice(0, 6).map(function (row) {
+			return (
+				'<article class="card card--compact">' +
+				'<div class="card__head"><h3>' + esc(row.title_fa) + '</h3>' + badge(RESOLUTION_LABEL[row.kind] || row.kind, null) + '</div>' +
+				'<p class="muted">' + esc(row.body_fa) + '</p>' +
+				'<div class="row__meta">موافق ' + fmt.format(row.votes_for) + ' · مخالف ' + fmt.format(row.votes_against) + ' · وتو ' + fmt.format(row.vetoes) + '</div>' +
+				(row.status === 'voting'
+					? '<div class="vote-row">' +
+						'<button class="btn btn--sm btn--primary" type="button" data-action="resolution-vote" data-resolution="' + esc(row.id) + '" data-vote="for">موافق</button>' +
+						'<button class="btn btn--sm btn--ghost" type="button" data-action="resolution-vote" data-resolution="' + esc(row.id) + '" data-vote="against">مخالف</button>' +
+						'<button class="btn btn--sm btn--ghost" type="button" data-action="resolution-vote" data-resolution="' + esc(row.id) + '" data-vote="abstain">ممتنع</button>' +
+						'<button class="btn btn--sm btn--danger" type="button" data-action="resolution-vote" data-resolution="' + esc(row.id) + '" data-vote="veto">وتو</button>' +
+						'</div>'
+					: badge(RESOLUTION_STATUS[row.status] || row.status, row.status === 'passed' ? 'ok' : null)) +
+				'</article>'
+			);
+		}).join('');
+		var networks = (data.networks || []).map(function (row) {
+			var target = pickField(row, ['countryId', 'country_id', 'targetId']);
+			var level = pickField(row, ['level', 'strength']) || 1;
+			return (
+				'<div class="row row--tight"><div class="row__body"><div class="row__title">شبکه در ' + esc(countryNameOf(target)) + '</div>' +
+				'<div class="row__meta">سطح ' + fmt.format(level) + (pickField(row, ['aware', 'exposed']) ? ' · لو رفته' : ' · پنهان') + '</div></div></div>'
+			);
+		}).join('');
+		var enemies = (state.countries || []).filter(function (c) { return !state.me || c.ownerId !== state.me.id; });
+		var options = enemies.map(function (c) {
+			return '<option value="' + esc(c.id) + '">' + esc(countryLabel(c)) + '</option>';
+		}).join('');
+		var treatyOptions = TREATY_ORDER.map(function (kind) {
+			return '<option value="' + kind + '">' + TREATY_LABEL[kind] + '</option>';
+		}).join('');
+		return (
+			'<section class="card"><div class="card__head"><h2>جایگاه جهانی</h2>' + badge(fmt.format(data.worldStanding || 50) + ' از ۱۰۰', 'ok') + '</div>' +
+			'<p class="muted">کشورهای در جنگ: ' + (wars || 'هیچ') + '</p></section>' +
+			'<section class="card"><div class="card__head"><h2>پیمان تازه</h2></div>' +
+			'<div class="form-row"><select class="input" id="treaty-target" aria-label="کشور طرف پیمان">' + options + '</select>' +
+			'<select class="input" id="treaty-kind" aria-label="نوع پیمان">' + treatyOptions + '</select></div>' +
+			'<button class="btn btn--primary btn--block" type="button" data-action="treaty-propose">پیشنهاد پیمان</button></section>' +
+			'<h2 class="section-head">روابط</h2>' + (relations || '<p class="muted">هنوز رابطه‌ای ثبت نشده.</p>') +
+			'<h2 class="section-head">پیمان‌های من</h2>' + (treaties ? '<div class="rows">' + treaties + '</div>' : '<p class="muted">پیمانی نداری.</p>') +
+			'<h2 class="section-head">تحریم‌ها</h2>' + (sanctions ? '<div class="rows">' + sanctions + '</div>' : '<p class="muted">تحریمی روی تو نیست.</p>') +
+			'<section class="card"><div class="card__head"><h2>تحریم تازه</h2></div>' +
+			'<div class="form-row"><select class="input" id="sanction-target" aria-label="کشور تحریم‌شده">' + options + '</select>' +
+			'<select class="input" id="sanction-severity" aria-label="شدت تحریم"><option value="1">سبک</option><option value="2">متوسط</option><option value="3">سنگین</option></select></div>' +
+			'<input class="input" id="sanction-reason" maxlength="200" placeholder="دلیل تحریم" aria-label="دلیل تحریم" />' +
+			'<button class="btn btn--danger btn--block" type="button" data-action="sanction-impose">اعمال تحریم</button></section>' +
+			'<h2 class="section-head">شورای امنیت</h2>' + (resolutions ? '<div class="cards">' + resolutions + '</div>' : '<p class="muted">قطعنامه‌ای در جریان نیست.</p>') +
+			'<section class="card"><div class="card__head"><h2>قطعنامه تازه</h2></div>' +
+			'<div class="form-row"><select class="input" id="resolution-kind" aria-label="نوع قطعنامه">' +
+			RESOLUTION_ORDER.map(function (kind) { return '<option value="' + kind + '">' + RESOLUTION_LABEL[kind] + '</option>'; }).join('') +
+			'</select><select class="input" id="resolution-target" aria-label="کشور هدف"><option value="">بدون هدف</option>' + options + '</select></div>' +
+			'<input class="input" id="resolution-title" maxlength="200" placeholder="عنوان قطعنامه" aria-label="عنوان قطعنامه" />' +
+			'<textarea class="input input--area" id="resolution-body" maxlength="800" rows="3" placeholder="متن قطعنامه" aria-label="متن قطعنامه"></textarea>' +
+			'<button class="btn btn--primary btn--block" type="button" data-action="resolution-propose">ثبت قطعنامه</button></section>' +
+			'<h2 class="section-head">شبکه‌های جاسوسی</h2>' + (networks ? '<div class="rows">' + networks + '</div>' : '<p class="muted">شبکه‌ای نداری.</p>') +
+			'<section class="card"><div class="card__head"><h2>شبکه تازه</h2></div>' +
+			'<div class="form-row"><select class="input" id="network-target" aria-label="کشور هدف">' + options + '</select>' +
+			'<select class="input" id="network-level" aria-label="سطح شبکه"><option value="1">سطح ۱</option><option value="2">سطح ۲</option><option value="3">سطح ۳</option></select></div>' +
+			'<button class="btn btn--primary btn--block" type="button" data-action="network-build">ساخت شبکه</button></section>'
+		);
+	}
+
+	var TREATY_LABEL = { nonaggression: 'عدم تجاوز', trade: 'تجارت', defense: 'دفاع مشترک', ceasefire: 'آتش‌بس', alliance: 'اتحاد', neutrality: 'بی‌طرفی' };
+	var TREATY_ORDER = ['trade', 'nonaggression', 'defense', 'ceasefire', 'alliance', 'neutrality'];
+	var RESOLUTION_LABEL = { sanction: 'تحریم', ceasefire: 'آتش‌بس', condemn: 'محکومیت', aid: 'کمک', expel: 'اخراج' };
+	var RESOLUTION_ORDER = ['condemn', 'sanction', 'ceasefire', 'aid', 'expel'];
+	var RESOLUTION_STATUS = { voting: 'در رأی‌گیری', passed: 'تصویب شد', vetoed: 'وتو شد', failed: 'رد شد', expired: 'منقضی' };
+
+	// -------------------------------------------------------------- economy
+	function economyBody() {
+		var data = state.economy;
+		if (!data) return skeletonRows(3);
+		var bank = data.bank || {};
+		var market = data.market || { inflationBp: 0, items: [] };
+		var people = data.people || null;
+		var taxCents = state.me ? state.me.taxRateCents : 0;
+		var quotes = (market.items || []).slice(0, 8).map(function (row) {
+			var item = null;
+			var shop = state.shop || [];
+			for (var i = 0; i < shop.length; i++) if (shop[i].id === row.itemId) item = shop[i];
+			return (
+				'<div class="row row--tight"><div class="row__body"><div class="row__title">' + esc(item ? item.nameFa : row.itemId) + '</div>' +
+				'<div class="row__meta">پایه ' + money(row.basePrice) + ' · عرضه ' + fmt.format(row.supply) + ' · تقاضا ' + fmt.format(row.demand) + '</div></div>' +
+				'<span class="trend trend--' + (row.changePct > 0 ? 'up' : row.changePct < 0 ? 'down' : 'flat') + '">' + (row.changePct > 0 ? '+' : '') + fmt.format(row.changePct) + '٪</span></div>'
+			);
+		}).join('');
+		var peopleCard = people
+			? '<section class="card"><div class="card__head"><h2>مردم</h2>' + badge('رضایت ' + fmt.format(people.happiness), people.happiness >= 55 ? 'ok' : people.happiness <= 35 ? 'danger' : 'warn') + '</div>' +
+				'<div class="stats">' +
+				'<div class="stat"><span class="stat__label">جمعیت</span><strong>' + fmt.format(Math.round(people.population / 1000)) + ' هزار</strong></div>' +
+				'<div class="stat"><span class="stat__label">تلفات</span><strong>' + fmt.format(people.casualties || 0) + '</strong></div>' +
+				'<div class="stat"><span class="stat__label">آوارگان</span><strong>' + fmt.format(people.refugees || 0) + '</strong></div>' +
+				'<div class="stat"><span class="stat__label">نیروی نظامی</span><strong>' + fmt.format(people.manpower || 0) + '</strong></div>' +
+				'</div></section>'
+			: '';
+		return (
+			'<section class="card"><div class="card__head"><h2>بانک جهانی</h2>' + badge('سود روزانه ' + fmt.format((bank.rateBpPerDay || 0) / 100) + '٪', null) + '</div>' +
+			'<div class="stats">' +
+			'<div class="stat"><span class="stat__label">بدهی</span><strong>' + money(bank.debt || 0) + '</strong></div>' +
+			'<div class="stat"><span class="stat__label">سقف اعتبار</span><strong>' + money(bank.creditLimit || 0) + '</strong></div>' +
+			'<div class="stat"><span class="stat__label">قابل برداشت</span><strong>' + money(bank.available || 0) + '</strong></div>' +
+			'</div>' +
+			'<div class="form-row"><input class="input" id="loan-amount" type="number" min="1" step="1000000" placeholder="مبلغ به دلار" aria-label="مبلغ وام" />' +
+			'<button class="btn btn--primary" type="button" data-action="loan-borrow">وام</button>' +
+			'<button class="btn btn--ghost" type="button" data-action="loan-repay">بازپرداخت</button></div></section>' +
+			'<section class="card"><div class="card__head"><h2>مالیات</h2>' + badge(fmt.format(taxCents / 100) + ' سنت به ازای هر نفر', null) + '</div>' +
+			'<label class="label" for="tax-rate">نرخ مالیات روزانه هر نفر</label>' +
+			'<input class="range" id="tax-rate" type="range" min="0" max="200" step="5" value="' + taxCents + '" data-tax-range />' +
+			'<div class="row__meta">درآمد مالیات روزانه: ' + money(state.me ? state.me.taxPerDay : 0) + '</div>' +
+			'<button class="btn btn--primary btn--block" type="button" data-action="tax-save">ذخیره نرخ</button></section>' +
+			peopleCard +
+			'<section class="card"><div class="card__head"><h2>تورم و بازار</h2>' + badge('تورم ' + fmt.format((market.inflationBp || 0) / 100) + '٪', 'warn') + '</div>' +
+			(quotes || '<p class="muted">بازار خالی است.</p>') + '</section>'
+		);
+	}
+
+	// ------------------------------------------------------------------ war
+	function warFrontBody() {
+		var data = state.war;
+		if (!data) return skeletonRows(3);
+		var fronts = (data.provinces || []).map(function (group) {
+			var rows = (group.provinces || []).map(function (province) {
+				var assets = (province.assets || []).map(function (asset) {
+					var health = Math.max(0, Math.min(100, asset.health || 0));
+					return (
+						'<div class="asset"><span class="asset__name">' + esc(asset.nameFa) + '</span>' +
+						barRow(health, health > 60 ? 'ok' : health > 25 ? 'warn' : 'danger') +
+						(asset.destroyed
+							? '<button class="btn btn--sm btn--ghost" type="button" data-action="repair" data-asset="' + esc(asset.id) + '">بازسازی</button>'
+							: '<span class="asset__health">' + fmt.format(Math.round(health)) + '٪</span>') +
+						'</div>'
+					);
+				}).join('');
+				return (
+					'<details class="province"' + (province.isCapital ? ' open' : '') + '>' +
+					'<summary><span>' + esc(province.nameFa) + (province.isCapital ? ' (پایتخت)' : '') + '</span>' +
+					'<span class="muted">' + fmt.format(Math.round((province.population || 0) / 1000)) + ' هزار نفر</span></summary>' +
+					(assets || '<p class="muted">زیرساختی ثبت نشده.</p>') +
+					'</details>'
+				);
+			}).join('');
+			return '<section class="card"><div class="card__head"><h2>' + esc(group.countryName) + '</h2></div>' + rows + '</section>';
+		}).join('');
+		var occupied = (data.occupied || []).map(function (row) {
+			return (
+				'<div class="row row--tight"><div class="row__body"><div class="row__title">' + esc(row.nameFa) + '</div>' +
+				'<div class="row__meta">' + esc(row.countryName) + ' · پادگان ' + fmt.format(row.garrison || 0) + '</div></div>' +
+				badge('اشغال', 'warn') + '</div>'
+			);
+		}).join('');
+		var tribute = data.tribute || { perDay: 0, provinces: [] };
+		var crimes = (data.crimes || []).slice(0, 5).map(function (row) {
+			return '<div class="row row--tight"><div class="row__body"><div class="row__title">' + esc(CRIME_LABEL[row.kind] || row.kind) + '</div>' +
+				'<div class="row__meta">' + esc(countryNameOf(row.countryId)) + ' · ' + fmt.format(row.civilianDeaths || 0) + ' غیرنظامی</div></div></div>';
+		}).join('');
+		var targets = (state.countries || []).filter(function (c) { return !state.me || c.ownerId !== state.me.id; });
+		var targetOptions = targets.map(function (c) {
+			return '<option value="' + esc(c.id) + '"' + (state.warForm.country === c.id ? ' selected' : '') + '>' + esc(countryLabel(c)) + '</option>';
+		}).join('');
+		var provinceOptions = (state.provincePicker || []).map(function (province) {
+			return '<option value="' + esc(province.id) + '">' + esc(province.nameFa) + '</option>';
+		}).join('');
+		return (
+			'<section class="card"><div class="card__head"><h2>حمله زمینی</h2></div>' +
+			'<p class="muted">برای گرفتن کشور باید زمینی پیش رفت؛ استان به استان. فاصله، قدرت مهاجم را کم می‌کند.</p>' +
+			'<label class="label" for="invade-country">کشور هدف</label>' +
+			'<select class="input" id="invade-country" data-action="pick-country">' +
+			'<option value="">انتخاب کن…</option>' + targetOptions + '</select>' +
+			'<label class="label" for="invade-province">استان</label>' +
+			'<select class="input" id="invade-province">' +
+			(provinceOptions || '<option value="">اول کشور را انتخاب کن</option>') + '</select>' +
+			'<div class="form-row form-row--split">' +
+			'<label class="field"><span class="label">تانک</span><input class="input" id="invade-tanks" type="number" min="0" value="1" /></label>' +
+			'<label class="field"><span class="label">سرباز</span><input class="input" id="invade-troops" type="number" min="0" value="100" /></label>' +
+			'</div>' +
+			'<button class="btn btn--danger btn--block" type="button" data-action="invade">شروع حمله</button></section>' +
+			fronts +
+			'<h2 class="section-head">سرزمین‌های اشغالی</h2>' + (occupied ? '<div class="rows">' + occupied + '</div>' : '<p class="muted">چیزی در اشغال تو نیست.</p>') +
+			'<div class="callout"><span>خراج روزانه از سرزمین‌های اشغالی</span><strong>' + money(tribute.perDay || 0) + '</strong></div>' +
+			'<h2 class="section-head">جنایات جنگی ثبت‌شده</h2>' + (crimes ? '<div class="rows">' + crimes + '</div>' : '<p class="muted">پرونده‌ای باز نیست.</p>')
+		);
+	}
+
+	var CRIME_LABEL = { 'civilian-strike': 'حمله به غیرنظامیان', 'hospital-strike': 'حمله به بیمارستان', 'siege': 'محاصره', massacre: 'کشتار', execution: 'اعدام‌های میدانی' };
+
+	function renderWar() {
+		var seg =
+			'<div class="segmented" role="tablist" aria-label="بخش جنگ">' +
+			segButton('war', 'front', 'جبهه و حمله', state.warTab) +
+			segButton('war', 'reports', 'گزارش نبردها', state.warTab) +
+			'</div>';
+		panels.war.innerHTML =
+			'<div class="screen-head"><div><h1>جنگ</h1><p>استان‌ها، زیرساخت، حمله زمینی و گزارش‌ها.</p></div></div>' +
+			seg + (state.warTab === 'reports' ? '<div id="war-reports"></div>' : warFrontBody());
+		if (state.warTab === 'reports') renderBattles(document.getElementById('war-reports'));
+	}
+
+	// --------------------------------------------------------------- events
+	function eventCard(event) {
+		var choices = (event.choices || []).map(function (choice) {
+			var price = choice.cost
+				? money(choice.cost)
+				: choice.costPct
+					? fmt.format(choice.costPct) + '٪ از خزانه'
+					: 'بی‌هزینه';
+			return (
+				'<button class="choice" type="button" data-action="event-respond" data-event="' + esc(event.id) + '" data-choice="' + esc(choice.id) + '">' +
+				'<span class="choice__label">' + esc(choice.labelFa) + '</span>' +
+				'<span class="choice__meta">' + esc(choice.descFa) + ' · ' + price + '</span>' +
+				'</button>'
+			);
+		}).join('');
+		return (
+			'<article class="card event">' +
+			'<div class="card__head"><h3>' + esc(event.titleFa) + '</h3>' + badge(EVENT_KIND[event.kind] || 'رویداد', event.scope === 'world' ? 'warn' : null) + '</div>' +
+			'<p class="muted">' + esc(event.bodyFa) + '</p>' +
+			(choices ? '<div class="choices">' + choices + '</div>' : '<p class="muted">بی‌نیاز به تصمیم؛ اثرش خودکار اعمال شد.</p>') +
+			'</article>'
+		);
+	}
+
+	var EVENT_KIND = { economy: 'اقتصادی', disaster: 'بلای طبیعی', politics: 'سیاسی', war: 'جنگی', health: 'بهداشتی', social: 'اجتماعی', discovery: 'اکتشاف' };
+
+	function newsList() {
+		var rows = (state.news || []).slice(0, 8).map(function (item) {
+			return (
+				'<div class="row row--tight"><div class="row__body"><div class="row__title">' + esc(item.titleFa || item.title || 'خبر') + '</div>' +
+				'<div class="row__meta">' + esc(item.bodyFa || '') + '</div></div></div>'
+			);
+		}).join('');
+		return '<h2 class="section-head">اخبار جهان</h2>' + (rows ? '<div class="rows">' + rows + '</div>' : '<p class="muted">خبری نرسیده.</p>');
+	}
+
+	function renderEvents() {
+		var desk = state.events || { world: [], country: [], recent: [] };
+		var open = (desk.world || []).concat(desk.country || []);
+		var cards = open.map(eventCard).join('');
+		var recent = (desk.recent || []).filter(function (event) {
+			return open.indexOf(event) < 0;
+		}).slice(0, 6).map(function (event) {
+			return '<div class="row row--tight"><div class="row__body"><div class="row__title">' + esc(event.titleFa) + '</div>' +
+				'<div class="row__meta">' + (event.resolvedAt || event.resolved_at ? 'بسته شد' : 'در جریان') + '</div></div></div>';
+		}).join('');
+		panels.events.innerHTML =
+			'<div class="screen-head"><div><h1>رویدادها</h1><p>آنچه جهان و کشور تو با آن روبه‌رو شده، و تصمیمی که می‌خواهد.</p></div></div>' +
+			(cards ? '<div class="cards">' + cards + '</div>' : '<div class="empty"><h3>رویداد بازی در جریان نیست</h3><p>رویدادها هر روز بازبینی می‌شوند؛ کمی بعد سر بزن.</p></div>') +
+			(recent ? '<h2 class="section-head">رویدادهای گذشته</h2><div class="rows">' + recent + '</div>' : '') +
+			newsList();
+	}
+
+
 	function renderTab(tab) {
 		if (tab === 'command') renderCommand();
 		else if (tab === 'map') renderMap();
 		else if (tab === 'shop') renderShop();
+		else if (tab === 'state') renderState();
+		else if (tab === 'industry') renderIndustry();
+		else if (tab === 'war') renderWar();
+		else if (tab === 'events') renderEvents();
 		else if (tab === 'battles') renderBattles();
 		else if (tab === 'board') renderBoard();
 	}
@@ -420,6 +1079,10 @@ export const APP_JS_VIEWS = String.raw`
 		if (tab === 'command') return !!state.me;
 		if (tab === 'map') return !!state.countries;
 		if (tab === 'shop') return !!state.shop;
+		if (tab === 'state') return !!state.parliament || !!state.blocs;
+		if (tab === 'industry') return !!state.market;
+		if (tab === 'war') return !!state.war;
+		if (tab === 'events') return !!state.events;
 		if (tab === 'battles') return !!state.battles;
 		return !!state.board;
 	}
@@ -452,6 +1115,60 @@ export const APP_JS_VIEWS = String.raw`
 		});
 	}
 
+	function fetchState() {
+		state.err.state = null;
+		return Promise.all([
+			state.countries ? Promise.resolve() : fetchCountries(),
+			state.me ? Promise.resolve() : fetchMe().catch(function () {}),
+			api('/parliament').then(function (data) { state.parliament = data; }),
+			api('/blocs').then(function (data) { state.blocs = data; }),
+			api('/peace').then(function (data) { state.peace = data; }),
+			api('/cyber').then(function (data) { state.cyberOps = data.operations || []; }).catch(function () { state.cyberOps = []; }),
+			api('/diplomacy').then(function (data) { state.diplomacy = data; }).catch(function () { state.diplomacy = null; }),
+			api('/bank').then(function (data) { state.bank = data; }).catch(function () { state.bank = null; }),
+			api('/market').then(function (data) { state.marketQuotes = data; }).catch(function () { state.marketQuotes = null; }),
+			api('/people').then(function (data) { state.people = data; }).catch(function () { state.people = null; })
+		]).then(function () {
+			if (!state.economy) state.economy = {};
+			state.economy.bank = state.bank || {};
+			state.economy.market = state.marketQuotes || { inflationBp: 0, items: [] };
+			state.economy.people = state.people;
+		});
+	}
+
+	function fetchIndustry() {
+		state.err.industry = null;
+		return Promise.all([
+			api('/trade').then(function (data) { state.market = data.commodities || []; }),
+			api('/industry').then(function (data) { state.lines = data.lines || []; }),
+			api('/research').then(function (data) { state.techs = data.techs || []; }),
+			api('/shop').then(function (data) { state.shop = data.items || data.shop || []; }).catch(function () {})
+		]);
+	}
+
+	function fetchWar() {
+		state.err.war = null;
+		return Promise.all([
+			api('/war').then(function (data) { state.war = data; }),
+			api('/attacks?limit=20').then(function (data) { state.battles = data.battles || []; }).catch(function () { state.battles = []; }),
+			api('/countries').then(function (data) { state.countries = data.countries || []; }).catch(function () {})
+		]);
+	}
+
+	function fetchEvents() {
+		state.err.events = null;
+		return Promise.all([
+			api('/events').then(function (data) { state.events = data; }),
+			api('/news').then(function (data) { state.news = data.news || data.items || []; }).catch(function () { state.news = []; })
+		]);
+	}
+
+	function fetchProvinces(countryId) {
+		return api('/countries/' + encodeURIComponent(countryId) + '/provinces').then(function (data) {
+			state.provincePicker = data.provinces || [];
+		});
+	}
+
 	function loadTab(tab, force) {
 		if (!force && hasData(tab)) {
 			renderTab(tab);
@@ -463,6 +1180,10 @@ export const APP_JS_VIEWS = String.raw`
 		if (tab === 'command') job = Promise.all([fetchMe(), fetchCountries().catch(function () {})]);
 		else if (tab === 'map') job = fetchCountries();
 		else if (tab === 'shop') job = fetchShop();
+		else if (tab === 'state') job = fetchState();
+		else if (tab === 'industry') job = fetchIndustry();
+		else if (tab === 'war') job = fetchWar();
+		else if (tab === 'events') job = fetchEvents();
 		else if (tab === 'battles') job = fetchBattles();
 		else job = fetchBoard();
 		return job.then(

@@ -47,14 +47,39 @@ export const APP_JS_CORE = String.raw`
 		cooldownUntil: 0,
 		mapQuery: '',
 		attack: { country: null, itemId: null, qty: 1, result: null, busy: false },
-		lastFocus: null
+		lastFocus: null,
+		govTab: 'parliament',
+		indTab: 'market',
+		parliament: null,
+		blocs: null,
+		peace: null,
+		market: null,
+		lines: null,
+		techs: null,
+		tradeQty: {},
+		peaceForm: { target: '', reparations: 0, tributePerDay: 0, tributeDays: 0, keepProvinces: false },
+		cyber: { target: '', busy: false, result: null },
+		cyberOps: [],
+		provincePicker: [],
+		bank: null,
+		marketQuotes: null,
+		people: null,
+		warTab: 'front',
+		warForm: { country: '', province: '' },
+		events: null,
+		news: null,
+		diplomacy: null,
+		economy: null
 	};
 
 	var panels = {
 		command: document.getElementById('panel-command'),
 		map: document.getElementById('panel-map'),
 		shop: document.getElementById('panel-shop'),
-		battles: document.getElementById('panel-battles'),
+		state: document.getElementById('panel-state'),
+		industry: document.getElementById('panel-industry'),
+		events: document.getElementById('panel-events'),
+		war: document.getElementById('panel-war'),
 		board: document.getElementById('panel-board')
 	};
 
