@@ -69,6 +69,7 @@ The panel accepts the owner code `admin_000_worldwar` out of the box, so a fresh
 - **Attacks.** A player sends up to 50 missiles at any country they do not own. The attacker's capital adds its damage trait to every warhead; the attacked country defends with its own sheet. Defenses stop the strongest missiles they are able to reach (a D1 only stops tier 1 missiles), tanks absorb the damage that gets through and are destroyed doing it, and the rest hits the country's integrity (5000).
 - **Capturing.** A country whose integrity falls to its capture threshold changes owner and returns to full integrity; a country with a resistance trait falls before its bar is empty. The defender keeps their money and their other countries — but losing the last country ends their game and removes them.
 - **Cooldown.** One attack every 30 seconds, enforced by the server. Missiles are spent on launch; defenses are reusable.
+- **News.** 26 stories in `src/news-catalogue.ts`: oil shocks, chip shortages, sanctions, droughts, earthquakes, strikes, coups, a war economy. A world story touches everyone (income, taxes, upkeep, prices, inflation, even the damage a warhead does); a country story touches only the country it names. New stories are filed every few hours, expire on their own and cap at three world and six country stories; `GET /api/news` lists what is running and what it does to your own country (`news_events`, `migrations/0005_news.sql`).
 
 All numbers live in [src/config.ts](src/config.ts): change a price, a damage value or the starting money there, deploy, and the API follows. The traits themselves are in [src/country-traits.ts](src/country-traits.ts).
 
@@ -104,7 +105,7 @@ src/country-traits.ts   The 80 national traits and the two each country gets
 src/auth.ts             Player tokens (hashed in D1) and the admin secret
 src/db.ts               Row shapes and shared queries
 src/http/               Router, JSON errors, validation, idempotency
-src/services/           Game rules: players, economy, market, bank, shop, combat, countries, profiles, referrals
+src/services/           Game rules: players, economy, market, bank, shop, combat, news, countries, profiles, referrals
 src/routes/             HTTP endpoints, thin on top of the services
 src/routes/ui.ts        Serves the game page and the admin panel
 src/ui/                 Page markup, styles as tokens, and the browser scripts

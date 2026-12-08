@@ -3,6 +3,7 @@ import { findCountry, listInventory, type CountryRow, type MissileLaunch, type P
 import { badRequest, forbidden, notFound, tooManyRequests } from '../http/errors';
 import { NEUTRAL_EFFECTS, applyPct, captureThreshold } from './country-effects';
 import { accrueIncome, projectedIntegrity } from './economy';
+import { activeNews, newsEffectsFor, spawnNews } from './news';
 import { settleCountryLoss } from './players';
 import { profileOfCountry } from './profiles';
 
@@ -105,7 +106,7 @@ export async function launchAttack(
 	request: AttackRequest,
 	now: number,
 ): Promise<BattleOutcome> {
-	const { player: attacker, effects: attackerEffects } = await accrueIncome(db, attackerInput, now);
+	const { player: attacker, effects: attackerEffects, news: attackerNews } = await accrueIncome(db, attackerInput, now);
 	const cooldownSeconds = Math.round(applyPct(ATTACK_COOLDOWN_SECONDS, attackerEffects.cooldownPct));
 
 	if (attacker.last_attack_at !== null) {
@@ -130,7 +131,8 @@ export async function launchAttack(
 			throw badRequest(`You only have ${owned} of ${item.name}`, { field: 'missiles', itemId: launch.itemId, owned });
 		}
 		for (let i = 0; i < launch.quantity; i++) {
-			missiles.push({ tier: item.tier ?? 1, damage: applyPct(item.damage ?? 0, attackerEffects.damagePct) });
+			const damage = applyPct(applyPct(item.damage ?? 0, attackerEffects.damagePct), attackerNews.damagePct ?? 0);
+			missiles.push({ tier: item.tier ?? 1, damage });
 		}
 	}
 
@@ -141,8 +143,10 @@ export async function launchAttack(
 
 	const defenderId = country.owner_id;
 	const defenderInventory = defenderId ? await listInventory(db, defenderId) : [];
-	// The country being hit defends with its own sheet: its land, its army, its traits.
+	// The country being hit defends with its own sheet: its land, its army, its traits,
+	// and whatever the news of that country has done to its readiness.
 	const defenderEffects = (await profileOfCountry(db, country.id))?.effects ?? NEUTRAL_EFFECTS;
+	const defenderNews = newsEffectsFor(await activeNews(db, now), country.id);
 
 	const defenses: DefenseUnit[] = [];
 	const tanks: TankUnit[] = [];
@@ -152,7 +156,7 @@ export async function launchAttack(
 		if (item.kind === 'defense' && item.capacity) {
 			defenses.push({
 				tier: item.tier ?? 1,
-				capacity: applyPct(item.capacity, defenderEffects.interceptPct),
+				capacity: applyPct(applyPct(item.capacity, defenderEffects.interceptPct), defenderNews.interceptPct ?? 0),
 				quantity: entry.quantity,
 			});
 		}
@@ -241,6 +245,10 @@ export async function launchAttack(
 
 	// A player whose last country has fallen is out of the game for good.
 	const defenderEliminated = captured && defenderId ? await settleCountryLoss(db, defenderId) : false;
+	if (captured) {
+		// Taking a country is itself the story: war economy, rationing, a new flag.
+		await spawnNews(db, { templateId: 'war-economy', countryId: country.id, severity: 2, now });
+	}
 
 	return {
 		id: battleId,

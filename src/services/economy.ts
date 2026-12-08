@@ -3,6 +3,7 @@ import type { CountryRow, PlayerRow } from '../db';
 import { creditLimitFor, loanRateBp } from './bank';
 import { NEUTRAL_EFFECTS, applyPct, type Effects } from './country-effects';
 import { tickMarket } from './market';
+import { newsEffectsFor, tickNews, type NewsEffects } from './news';
 import { capitalProfile, type CountryProfile } from './profiles';
 
 export interface AccruedPlayer {
@@ -23,6 +24,8 @@ export interface AccruedPlayer {
 	inflationBp: number;
 	profile: CountryProfile | null;
 	effects: Effects;
+	/** What the headlines add to or take from this country right now. */
+	news: NewsEffects;
 }
 
 /**
@@ -45,15 +48,24 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 
 	const profile = await capitalProfile(db, player);
 	const effects = profile?.effects ?? NEUTRAL_EFFECTS;
+	// The headlines move the same levers the national traits do; the trait sheet
+	// sets the base and the news of today scales it.
+	const news = newsEffectsFor(await tickNews(db, now), profile?.countryId ?? null);
 
 	const mineIncomePerDay = applyPct(
-		dailyIncomeOf(results.map((row) => [row.item_id, row.quantity] as [string, number])),
-		effects.incomePct,
+		applyPct(
+			dailyIncomeOf(results.map((row) => [row.item_id, row.quantity] as [string, number])),
+			effects.incomePct,
+		),
+		(news.incomePct ?? 0) + (news.minePct ?? 0),
 	);
 	// Every person pays the same cents a day, so population is what decides the takings.
 	const taxBase = profile ? Math.round((profile.population * player.tax_rate_cents) / 100) : 0;
-	const taxPerDay = applyPct(taxBase, effects.taxPct);
-	const upkeepPerDay = results.reduce((sum, row) => sum + row.quantity * (UPKEEP_PER_DAY[row.item_id] ?? 0), 0);
+	const taxPerDay = applyPct(applyPct(taxBase, effects.taxPct), news.taxPct ?? 0);
+	const upkeepPerDay = applyPct(
+		results.reduce((sum, row) => sum + row.quantity * (UPKEEP_PER_DAY[row.item_id] ?? 0), 0),
+		news.upkeepPct ?? 0,
+	);
 
 	const grossPerDay = mineIncomePerDay + taxPerDay;
 	const netPerDay = grossPerDay - upkeepPerDay;
@@ -100,6 +112,7 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 		inflationBp: state.inflation_bp,
 		profile,
 		effects,
+		news,
 	};
 }
 

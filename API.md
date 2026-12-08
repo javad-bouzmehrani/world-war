@@ -200,6 +200,37 @@ balance cannot pay the bill, the shortfall becomes World Bank debt rather than f
 | D1 / D2 / D3 battery | $200k / $600k / $1.5M |
 | Tank | $250k |
 
+## News
+
+The world wakes up to stories. A **world** story touches every player; a **country** story touches
+only the country it names, so anyone standing on that country feels it. A new world story is filed
+every six hours and a country story every four, the old ones expire on their own after a few hours,
+and at most three world and six country stories run at once. The catalogue of 26 stories and their
+numbers live in `src/news-catalogue.ts`; the running ones in `news_events`.
+
+What they move, on top of the country sheet: mine income, the tax take, army upkeep, missile and air
+defense prices, missile damage, interception capacity and integrity (an earthquake or a flood takes a
+bite out of the bar the moment it is filed). World stories also carry inflation, which reaches every
+price and leaves with the story.
+
+### `GET /api/news`
+
+No auth. Everything running right now; with a player token it also says what the headlines are doing
+to that player's own country.
+
+```json
+{
+  "now": 1796800000,
+  "worldInflationBp": 150,
+  "effects": { "minePct": 25, "inflationBp": 150 },
+  "news": [
+    { "id": "…", "template": "oil-shock", "kind": "economy", "scope": "world", "countryId": null,
+      "severity": 2, "titleFa": "…", "bodyFa": "…", "effects": { "minePct": 25, "inflationBp": 150 },
+      "startedAt": 1796790000, "endsAt": 1796811600 }
+  ]
+}
+```
+
 ## Country sheets and traits
 
 Every country has a real sheet: land area in km², population, climate, regime, GDP per head and

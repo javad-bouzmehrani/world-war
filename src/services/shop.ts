@@ -4,13 +4,17 @@ import { badRequest, insufficientFunds, notFound } from '../http/errors';
 import { applyPct, type Effects } from './country-effects';
 import { accrueIncome } from './economy';
 import { priceOf, recordPurchase } from './market';
+import type { NewsEffects } from './news';
 import { buildPlayerView, type PlayerView } from './players';
 
-/** What a player actually pays for an item once their country's industry is counted. */
-export function priceFor(item: GameItem, effects: Effects, marketPrice?: number): number {
+/**
+ * What a player actually pays for an item: the country's industry (cheaper parts,
+ * domestic assembly) and the headlines of the day (a war scare, a chip shortage).
+ */
+export function priceFor(item: GameItem, effects: Effects, marketPrice?: number, news: NewsEffects = {}): number {
 	const base = marketPrice ?? item.price;
-	if (item.kind === 'missile') return applyPct(base, effects.missileCostPct);
-	if (item.kind === 'defense') return applyPct(base, effects.defenseCostPct);
+	if (item.kind === 'missile') return applyPct(applyPct(base, effects.missileCostPct), news.missileCostPct ?? 0);
+	if (item.kind === 'defense') return applyPct(applyPct(base, effects.defenseCostPct), news.defenseCostPct ?? 0);
 	return base;
 }
 
@@ -35,9 +39,9 @@ export async function buyItem(
 	const item = getItem(itemId);
 	if (!item) throw notFound(`Unknown item: ${itemId}`);
 
-	const { player, effects } = await accrueIncome(db, playerInput, now);
+	const { player, effects, news } = await accrueIncome(db, playerInput, now);
 	const marketPrice = await priceOf(db, item.id, now);
-	const cost = priceFor(item, effects, marketPrice) * quantity;
+	const cost = priceFor(item, effects, marketPrice, news) * quantity;
 	if (cost > player.money) {
 		throw insufficientFunds(`This costs $${cost.toLocaleString('en-US')} and you have $${player.money.toLocaleString('en-US')}`);
 	}

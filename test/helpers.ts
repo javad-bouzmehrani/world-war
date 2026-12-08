@@ -4,6 +4,7 @@ import initSql from '../migrations/0001_init.sql';
 import seedSql from '../migrations/0002_seed_countries.sql';
 import profilesSql from '../migrations/0003_country_profiles.sql';
 import economySql from '../migrations/0004_economy.sql';
+import newsSql from '../migrations/0005_news.sql';
 
 export const ADMIN_TOKEN = 'test-admin-token';
 
@@ -15,6 +16,8 @@ const TABLES = [
 	'country_profiles',
 	'market_prices',
 	'economy_state',
+	'news_state',
+	'news_events',
 	'referral_codes',
 	'countries',
 	'players',
@@ -40,6 +43,7 @@ export async function resetDatabase(): Promise<void> {
 	for (const statement of splitStatements(seedSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(profilesSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(economySql)) await env.DB.prepare(statement).run();
+	for (const statement of splitStatements(newsSql)) await env.DB.prepare(statement).run();
 }
 
 export interface ApiOptions {

@@ -106,8 +106,9 @@ describe('economy', () => {
 		const me = await api('/api/me', { token: player.token });
 		// Twelve hours of mine income plus the capital's tax, within a second of drift.
 		const halfDay = Math.floor(me.body.incomePerDay / 2);
+		const oneSecond = Math.ceil(me.body.incomePerDay / 86_400);
 		expect(me.body.money).toBeGreaterThanOrEqual(400_000_000 + halfDay - 5_000);
-		expect(me.body.money).toBeLessThanOrEqual(400_000_000 + halfDay);
+		expect(me.body.money).toBeLessThanOrEqual(400_000_000 + halfDay + oneSecond);
 	});
 
 	it('refuses a purchase the player cannot afford', async () => {

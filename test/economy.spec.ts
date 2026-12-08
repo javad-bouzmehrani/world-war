@@ -129,7 +129,10 @@ describe('the World Bank', () => {
 
 		expect(repayment.status).toBe(200);
 		expect(repayment.body.repaid).toBe(40_000_000);
-		expect(repayment.body.debt).toBe(60_000_000);
+		// The balance carries whatever interest the second between the two calls added.
+		const oneSecondOfInterest = Math.ceil((60_000_000 * repayment.body.rateBpPerDay) / 10_000 / 86_400) + 1;
+		expect(repayment.body.debt).toBeGreaterThanOrEqual(60_000_000);
+		expect(repayment.body.debt).toBeLessThanOrEqual(60_000_000 + oneSecondOfInterest);
 		expect(repayment.body.money).toBe(560_000_000);
 	});
 });

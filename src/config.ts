@@ -109,6 +109,18 @@ export const LOAN_INCOME_DAYS = 90;
 export const LOAN_LIMIT_CAP = 3_000_000_000;
 export const LOAN_MIN_AMOUNT = 10_000_000;
 
+/**
+ * The world news: a new world event every six hours and a new country event every
+ * four, at most a few active at once, and a battle headline whenever a country is
+ * captured. Severity scales the effects of a template.
+ */
+export const NEWS_WORLD_INTERVAL_SECONDS = 6 * 60 * 60;
+export const NEWS_COUNTRY_INTERVAL_SECONDS = 4 * 60 * 60;
+export const NEWS_MAX_ACTIVE_WORLD = 3;
+export const NEWS_MAX_ACTIVE_COUNTRY = 6;
+export const NEWS_HISTORY_SECONDS = 24 * 60 * 60;
+export const NEWS_SEVERITY_SCALE: Record<number, number> = { 1: 0.6, 2: 1, 3: 1.5 };
+
 export type ItemKind = 'mine' | 'missile' | 'defense' | 'tank';
 
 export interface GameItem {

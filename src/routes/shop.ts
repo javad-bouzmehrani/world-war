@@ -6,6 +6,7 @@ import type { Router } from '../http/router';
 import { intField, requireObject, stringField } from '../http/validate';
 import { capitalProfile } from '../services/profiles';
 import { marketQuotes } from '../services/market';
+import { activeNews, newsEffectsFor } from '../services/news';
 import { buyItem, priceFor } from '../services/shop';
 
 export function registerShopRoutes(router: Router): void {
@@ -14,16 +15,18 @@ export function registerShopRoutes(router: Router): void {
 		const quotes = await marketQuotes(c.env.DB, now);
 		const market = new Map(quotes.items.map((quote) => [quote.itemId, quote.price]));
 		const player = await optionalPlayer(c);
-		// A signed-in player sees their own prices: industry turns some items cheaper.
+		// A signed-in player sees their own prices: industry turns some items cheaper,
+		// and the news of their capital makes them dearer.
 		const profile = player ? await capitalProfile(c.env.DB, player) : null;
 		const effects = profile?.effects;
+		const news = newsEffectsFor(await activeNews(c.env.DB, now), profile?.countryId ?? null);
 
 		return json({
 			inflationBp: quotes.inflationBp,
 			items: CATALOG.map((item) => {
 				const marketPrice = market.get(item.id) ?? item.price;
 				return effects
-					? { ...item, price: priceFor(item, effects, marketPrice), basePrice: marketPrice }
+					? { ...item, price: priceFor(item, effects, marketPrice, news), basePrice: marketPrice }
 					: { ...item, price: marketPrice };
 			}),
 		});

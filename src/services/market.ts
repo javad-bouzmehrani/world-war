@@ -21,6 +21,7 @@ import {
 	SECONDS_PER_DAY,
 	getItem,
 } from '../config';
+import { activeNews, worldInflationBp } from './news';
 
 export interface MarketRow {
 	item_id: string;
@@ -74,8 +75,12 @@ export async function economyState(db: D1Database): Promise<EconomyStateRow> {
  */
 export async function tickMarket(db: D1Database, now: number): Promise<EconomyStateRow> {
 	const state = await economyState(db);
+	// World news is a price shock on top of the money in circulation: it is added
+	// when a price is stamped, never saved, so it leaves with the story.
+	const newsBp = worldInflationBp(await activeNews(db, now));
+	const withNews = clamp(state.inflation_bp + newsBp, 0, INFLATION_MAX_BP);
 	const elapsed = now - state.updated_at;
-	if (elapsed < MARKET_TICK_SECONDS) return state;
+	if (elapsed < MARKET_TICK_SECONDS) return { ...state, inflation_bp: withNews };
 
 	const days = elapsed / SECONDS_PER_DAY;
 	const hours = elapsed / 3600;
@@ -87,11 +92,12 @@ export async function tickMarket(db: D1Database, now: number): Promise<EconomySt
 
 	const moneySupply = money[0]?.total ?? 0;
 	const printedShare = state.printed / Math.max(moneySupply, 1);
-	const inflationBp = clamp(
+	const monetaryBp = clamp(
 		state.inflation_bp - Math.round(INFLATION_DECAY_BP_PER_DAY * days) + Math.round(printedShare * 10_000 * INFLATION_PRINT_FACTOR),
 		0,
 		INFLATION_MAX_BP,
 	);
+	const inflationBp = clamp(monetaryBp + newsBp, 0, INFLATION_MAX_BP);
 
 	const statements = rows.map((row) => {
 		const supply = Math.min(MARKET_DAILY_SUPPLY, row.supply + MARKET_DAILY_SUPPLY * days);
@@ -104,7 +110,7 @@ export async function tickMarket(db: D1Database, now: number): Promise<EconomySt
 	statements.push(
 		db
 			.prepare('UPDATE economy_state SET inflation_bp = ?, printed = 0, money_supply = ?, updated_at = ? WHERE id = 1')
-			.bind(inflationBp, moneySupply, now),
+			.bind(monetaryBp, moneySupply, now),
 	);
 	await db.batch(statements);
 
@@ -119,9 +125,10 @@ export async function recordPurchase(db: D1Database, itemId: string, quantity: n
 	const supply = Math.max(0, row.supply - quantity);
 	const demand = row.demand + quantity;
 	const base = getItem(itemId)?.price ?? row.price;
+	const inflation = clamp(state.inflation_bp + worldInflationBp(await activeNews(db, now)), 0, INFLATION_MAX_BP);
 	await db
 		.prepare('UPDATE market_prices SET price = ?, supply = ?, demand = ?, updated_at = ? WHERE item_id = ?')
-		.bind(priceFrom(base, state.inflation_bp, demand, supply), supply, demand, now, itemId)
+		.bind(priceFrom(base, inflation, demand, supply), supply, demand, now, itemId)
 		.run();
 }
 
