@@ -8,11 +8,16 @@ import newsSql from '../migrations/0005_news.sql';
 import peopleSql from '../migrations/0006_people.sql';
 import diplomacySql from '../migrations/0007_diplomacy.sql';
 import warSql from '../migrations/0008_war.sql';
+import eventsSql from '../migrations/0009_events.sql';
 
 export const ADMIN_TOKEN = 'test-admin-token';
 
 const TABLES = [
 	'idempotency_keys',
+	'event_responses',
+	'event_memory',
+	'world_events',
+	'event_state',
 	'battles',
 	'invasions',
 	'war_crimes',
@@ -61,6 +66,7 @@ export async function resetDatabase(): Promise<void> {
 	for (const statement of splitStatements(peopleSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(diplomacySql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(warSql)) await env.DB.prepare(statement).run();
+	for (const statement of splitStatements(eventsSql)) await env.DB.prepare(statement).run();
 }
 
 export interface ApiOptions {

@@ -647,6 +647,97 @@ on record (`crimes`) and the last 20 ground battles (`invasions`).
 Tribute is `TRIBUTE_DAILY_BP` (0.01%) of the occupied province's wealth a day and is credited with
 the rest of the income; `GET /api/me` reports it as `tributePerDay`.
 
+## World events
+
+The event engine (`src/event-catalogue*.ts` hold the stories, `src/services/events.ts` the rules)
+files what the world throws at a country: earthquakes, floods, droughts, heatwaves, wildfires,
+volcanic eruptions, tsunamis, blizzards, landslides, outbreaks, pandemics, elections, coups, protests,
+corruption, separatism, refugee waves, mineral and oil finds, harvests, currency crashes, bank runs,
+tech booms, tourist seasons, brain drain, ageing, cyber attacks, constitutional crises, foreign
+investment, returning refugees, and world-wide shocks (recession, oil price, climate summit, solar
+storm, food crisis, AI boom, a global sports festival).
+
+Every template carries the real condition that makes it possible — a fault belt (`iran`, `japan`,
+`turkey`…), a monsoon or desert climate, a densely populated country, a democracy for elections, a
+poor country for cholera, a coastline for a tsunami, the season (July for a heatwave in Iran, January
+for Australia). `match` is the only gate: if the world does not fit, the event cannot happen.
+
+Each event lands with an immediate effect — `populationPct` killed, `moneyPct` off the treasury,
+health points off every asset, defence integrity, mood, inflation, world standing — and stays open for
+`EVENT_RESPONSE_WINDOW_SECONDS` (3 days) with 1–3 answers, each with a price and a consequence. The
+engine files a world event every 3 days and reaches each owned country about once a day, always the
+two countries that waited longest first (`tickEvents`, called from the daily economy tick). Every
+template has its own cooldown per country, so the same earthquake cannot return next week.
+
+### `GET /api/events`
+
+Player auth. Refreshes the daily tick and returns the desk:
+
+```json
+{
+  "world": [],
+  "country": [
+    {
+      "id": "ev_m4x2kq7a",
+      "template": "virus-outbreak",
+      "kind": "health",
+      "scope": "country",
+      "countryId": "iran",
+      "severity": 2,
+      "titleFa": "شیوع ویروس",
+      "bodyFa": "ویروسی واگیر در ایران شایع شد؛ بیمارستان‌ها پر شدند و بازارها خلوت.",
+      "effects": { "populationPct": -0.02, "happiness": -8, "moneyPct": -0.8 },
+      "choices": [
+        {
+          "id": "vaccine",
+          "labelFa": "ساخت پادزهر و واکسن",
+          "descFa": "سرمایه‌گذاری روی آزمایشگاه؛ بعد از ساخت، واکسن را به کشورهای درگیر هم می‌فروشی.",
+          "costPct": 6,
+          "outcomeFa": "واکسن ساخته شد و به کشورهای همسایه فروش رفت؛ کشور از این بحران سود هم کرد.",
+          "effects": { "moneyPct": 10, "happiness": 7, "standing": 4 }
+        },
+        { "id": "quarantine", "labelFa": "قرنطینه سراسری", "costPct": 1.5, "…": "…" },
+        { "id": "none", "labelFa": "بی‌تفاوتی", "…": "…" }
+      ],
+      "startedAt": 1796730512,
+      "expiresAt": 1796989712,
+      "resolvedAt": null,
+      "answered": false
+    }
+  ],
+  "recent": []
+}
+```
+
+`answered` tells the player whether they already replied; `recent` holds the last 15 events on record.
+
+### `POST /api/events/:id/respond`
+
+Player auth, `Idempotency-Key` supported. Body `{ "choiceId": "vaccine" }`. The price is
+`cost + costPct% of the treasury`, taken before the answer's effects land: paying 6% for the labs and
+then selling the vaccine for 10% of the treasury leaves the country richer, with better mood and
+standing.
+
+```json
+{
+  "eventId": "ev_m4x2kq7a",
+  "choiceId": "vaccine",
+  "outcomeFa": "واکسن ساخته شد و به کشورهای همسایه فروش رفت؛ کشور از این بحران سود هم کرد.",
+  "cost": 30000000,
+  "effects": { "moneyPct": 10, "happiness": 7, "standing": 4 },
+  "money": 520000000
+}
+```
+
+A country event closes once answered (`resolvedAt`, `resolvedBy`) and then appears under `recent`. A
+world event is answered country by country: every player may reply once, each to its own country
+(effects are computed per country, so an oil shock enriches exporters and hurts importers in the same
+tick).
+
+Errors: `404` for an unknown event, `409` for one already answered or past its window, `403` for an
+event in a country you do not hold, `400` for an answer that is not on the list, `402` when the
+treasury cannot pay.
+
 ## Leaderboard
 
 ### `GET /api/leaderboard`

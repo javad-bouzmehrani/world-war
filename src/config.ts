@@ -381,3 +381,17 @@ export const ATROCITY_STANDING_COST = 35;
 export const ATROCITY_SANCTION_SEVERITY = 2;
 /** The attacker's own people blame their government for a bloody war. */
 export const WAR_WEARINESS_HAPPINESS = 8;
+
+/**
+ * The event engine. The world throws something at the players every few days,
+ * and a country is hit about once a day; every event repeats only after its own
+ * cooldown, so the same earthquake does not come back next week.
+ */
+export const EVENT_WORLD_INTERVAL_SECONDS = 3 * SECONDS_PER_DAY;
+export const EVENT_COUNTRY_INTERVAL_SECONDS = SECONDS_PER_DAY;
+export const EVENT_MAX_OPEN_WORLD = 2;
+export const EVENT_HISTORY_SECONDS = 30 * SECONDS_PER_DAY;
+/** How long a country has to answer an event before it closes itself. */
+export const EVENT_RESPONSE_WINDOW_SECONDS = 3 * SECONDS_PER_DAY;
+/** Chance that a country whose day has come actually gets an event. */
+export const EVENT_COUNTRY_CHANCE = 0.6;

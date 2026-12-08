@@ -12,6 +12,7 @@ import { sanctionEffectsFor } from './diplomacy';
 import { NEUTRAL_EFFECTS, applyPct, type Effects } from './country-effects';
 import { tickMarket } from './market';
 import { newsEffectsFor, tickNews, type NewsEffects } from './news';
+import { tickEvents } from './events';
 import { tickPeople, type PeopleSnapshot } from './people';
 import { capitalProfile, type CountryProfile } from './profiles';
 import { NO_WAR_EFFECTS, tributeOf, warEffectsFor, type WarEffects } from './war';
@@ -56,6 +57,8 @@ export interface AccruedPlayer {
  */
 export async function accrueIncome(db: D1Database, player: PlayerRow, now: number): Promise<AccruedPlayer> {
 	const state = await tickMarket(db, now);
+	// The event engine files what the world throws at the players, once a day.
+	await tickEvents(db, now);
 
 	const { results } = await db
 		.prepare('SELECT item_id, quantity FROM inventory WHERE player_id = ? AND quantity > 0')
