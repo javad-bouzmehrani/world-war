@@ -253,6 +253,18 @@ export const APP_JS_VIEWS = String.raw`
 			'<div class="globe__hud"><span class="globe__stat">فعال <b id="globe-active">۰</b></span><span class="globe__stat">آزاد <b id="globe-free">۰</b></span></div>' +
 			'<canvas class="globe__canvas" id="globe-canvas" role="img" aria-label="کرهٔ سه‌بعدی کشورهای بازی؛ بکش تا بچرخد و روی کشور بزن تا هدف را انتخاب کنی"></canvas>' +
 			'<div class="globe__legend" id="globe-legend"></div>' +
+			'<div class="globe__traffic" id="globe-traffic">' +
+			'<div class="globe__filters" role="group" aria-label="لایه‌های نقشه">' +
+			'<button type="button" class="globe__chip is-on" data-globe-layer="provinces" aria-pressed="true">استان‌ها</button>' +
+			'<button type="button" class="globe__chip is-on" data-globe-layer="routes" aria-pressed="true">مسیرها</button>' +
+			'<button type="button" class="globe__chip is-on" data-globe-layer="sea" aria-pressed="true">کشتی</button>' +
+			'<button type="button" class="globe__chip is-on" data-globe-layer="land" aria-pressed="true">زمینی</button>' +
+			'<button type="button" class="globe__chip is-on" data-globe-layer="air" aria-pressed="true">هوایی</button>' +
+			'<button type="button" class="globe__chip is-on" data-globe-layer="fighters" aria-pressed="true">جنگنده</button>' +
+			'</div>' +
+			'<div class="globe__sat" id="globe-sat"></div>' +
+			'</div>' +
+			'<div class="globe__ship" id="globe-ship"></div>' +
 			'<p class="globe__hint" id="globe-hint" hidden>بکش تا بچرخد · روی کشور بزن</p>' +
 			'</div>'
 		);

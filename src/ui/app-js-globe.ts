@@ -405,6 +405,456 @@ export const APP_JS_GLOBE = String.raw`
 		ctx.fillText(text, cx, top + 12);
 	}
 
+	/* ---------- traffic layer: provinces, convoys, routes, fighters ---------- */
+
+	var GLOBE_MODE_COLOR = { sea: '#38bdf8', land: '#fbbf24', air: '#c084fc' };
+	var GLOBE_MODE_NAME = { sea: 'کشتی', land: 'زمینی', air: 'هوایی' };
+	var GLOBE_FIGHTER = '#ff6b6b';
+	var GLOBE_PROVINCE = '#a9bccd';
+	var GLOBE_PROVINCE_MINE = '#ffd0aa';
+	var GLOBE_OCCUPIED = '#ef4444';
+	var GLOBE_LAYER_REFRESH_MS = 20000;
+
+	var layer = {
+		data: null,
+		loadedAt: 0,
+		loading: false,
+		spots: null,
+		filters: { provinces: true, routes: true, sea: true, land: true, air: true, fighters: true }
+	};
+
+	function globeLayerLoad(force) {
+		if (layer.loading) return;
+		if (!force && layer.data && Date.now() - layer.loadedAt < GLOBE_LAYER_REFRESH_MS) return;
+		layer.loading = true;
+		api('/logistics')
+			.then(function (data) {
+				layer.data = data || null;
+				layer.loadedAt = Date.now();
+				layer.spots = null;
+			})
+			.catch(function () {
+				// Keep the last snapshot on the globe and try again next cycle.
+				layer.loadedAt = Date.now();
+			})
+			.then(function () {
+				layer.loading = false;
+				globeLayerChrome();
+			});
+	}
+
+	function globeLayerChrome() {
+		var sat = document.getElementById('globe-sat');
+		var data = layer.data;
+		if (sat) {
+			if (!data) {
+				sat.innerHTML = '<span class="globe__satnote">لایهٔ ترافیک در حال بارگذاری…</span>';
+			} else if (data.satellite && data.satellite.owned) {
+				sat.innerHTML =
+					'<span class="globe__satnote is-live">ماهواره در مدار · ' +
+					fmt.format((data.shipments || []).length) +
+					' محموله · ' +
+					fmt.format((data.fighters || []).length) +
+					' جنگنده</span>';
+			} else {
+				sat.innerHTML =
+					'<span class="globe__satnote">بدون ماهواره فقط محموله‌های خودت را می‌بینی.</span>' +
+					'<button type="button" class="globe__buy" data-globe-buy="satellite">خرید ماهواره · ' +
+					money(data.satellite.price) +
+					'</button>';
+			}
+		}
+		globeShipForm();
+	}
+
+	/** The little dispatch desk under the globe: pick cargo, port and transport. */
+	function globeShipForm() {
+		var host = document.getElementById('globe-ship');
+		if (!host) return;
+		var data = layer.data;
+		if (!data || !data.commodities || !data.commodities.length) return;
+		if (host.getAttribute('data-built') === '1') return;
+		var countries = (data.countries || []).filter(function (country) {
+			return !country.mine;
+		});
+		if (!countries.length) return;
+		var mine = (data.countries || []).filter(function (country) {
+			return country.mine;
+		})[0];
+		var canSail = !mine || mine.seaAccess;
+		var defaultTo = '';
+		for (var i = 0; i < countries.length; i++) {
+			if (countries[i].seaAccess) {
+				defaultTo = countries[i].id;
+				break;
+			}
+		}
+		if (!canSail && countries.length) defaultTo = countries[0].id;
+		var commodityOptions = data.commodities
+			.map(function (item) {
+				return '<option value="' + esc(item.id) + '">' + esc(item.nameFa) + ' · ' + money(item.price) + '</option>';
+			})
+			.join('');
+		var countryOptions = countries
+			.map(function (country) {
+				var chosen = country.id === defaultTo ? ' selected' : '';
+				var shore = country.seaAccess ? '' : ' · بی‌دریا';
+				return (
+					'<option value="' + esc(country.id) + '"' + chosen + '>' +
+					esc(country.flag || '🏳️') + ' ' + esc(country.nameFa) + shore +
+					'</option>'
+				);
+			})
+			.join('');
+		var modeOptions = (data.modes || [])
+			.map(function (mode) {
+				var chosen = !canSail && mode.id === 'sea' ? '' : mode.id === (canSail ? 'sea' : 'land') ? ' selected' : '';
+				return (
+					'<option value="' + esc(mode.id) + '"' + chosen + '>' + esc(mode.nameFa) +
+					' · ' + fmt.format(mode.capacity) + ' واحد</option>'
+				);
+			})
+			.join('');
+		host.innerHTML =
+			'<h4 class="globe__shiptitle">ارسال محموله</h4>' +
+			'<div class="globe__shipgrid">' +
+			'<div class="field"><label for="ship-commodity">کالا</label><select id="ship-commodity">' + commodityOptions + '</select></div>' +
+			'<div class="field"><label for="ship-qty">مقدار</label><input id="ship-qty" type="number" min="1" value="40" inputmode="numeric"></div>' +
+			'<div class="field"><label for="ship-to">کشور مقصد</label><select id="ship-to">' + countryOptions + '</select></div>' +
+			'<div class="field"><label for="ship-mode">وسیله</label><select id="ship-mode">' + modeOptions + '</select></div>' +
+			'</div>' +
+			'<button type="button" class="btn btn--ghost globe__send" data-globe-send="1">فرستادن محموله</button>' +
+			'<p class="globe__shipnote">کشتی ارزان و پرحجم اما کند است، زمینی سریع‌تر و کم‌حجم‌تر و بدون نیاز به دریا، هوایی سریع و گران. پول فقط وقتی می‌رسد که محموله برسد.</p>';
+		host.setAttribute('data-built', '1');
+	}
+
+	function globeSendShipment(button) {
+		var commodity = document.getElementById('ship-commodity');
+		var quantity = document.getElementById('ship-qty');
+		var target = document.getElementById('ship-to');
+		var mode = document.getElementById('ship-mode');
+		if (!commodity || !quantity || !target || !mode) return;
+		button.disabled = true;
+		api('/logistics/shipments', {
+			method: 'POST',
+			body: {
+				commodityId: commodity.value,
+				quantity: Number(quantity.value),
+				toCountryId: target.value,
+				mode: mode.value
+			}
+		})
+			.then(function (result) {
+				var minutes = Math.max(1, Math.round((result.shipment.arriveAt - result.shipment.departAt) / 60));
+				toast('محموله راه افتاد؛ حدود ' + fmt.format(minutes) + ' دقیقه تا رسیدن.');
+				if (state.me) {
+					state.me.money = result.money;
+					paintMoney();
+				}
+				globeLayerLoad(true);
+			})
+			.catch(function (error) {
+				toast(errText(error), 'error');
+			})
+			.then(function () {
+				button.disabled = false;
+			});
+	}
+
+	function globeAnchorOf(id) {
+		var centers = globeCentroids();
+		if (!centers || !centers[id]) return null;
+		return centers[id];
+	}
+
+	function globeArcPoints(from, to, steps) {
+		var a = [Math.cos(from[1]) * Math.sin(from[0]), Math.sin(from[1]), Math.cos(from[1]) * Math.cos(from[0])];
+		var b = [Math.cos(to[1]) * Math.sin(to[0]), Math.sin(to[1]), Math.cos(to[1]) * Math.cos(to[0])];
+		var dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+		var angle = Math.acos(Math.max(-1, Math.min(1, dot)));
+		var sin = Math.sin(angle);
+		var out = [];
+		for (var i = 0; i <= steps; i++) {
+			var t = i / steps;
+			var s1 = angle < 0.0001 ? 1 - t : Math.sin((1 - t) * angle) / sin;
+			var s2 = angle < 0.0001 ? t : Math.sin(t * angle) / sin;
+			var x = a[0] * s1 + b[0] * s2;
+			var y = a[1] * s1 + b[1] * s2;
+			var z = a[2] * s1 + b[2] * s2;
+			out.push({ lon: Math.atan2(x, z), lat: Math.asin(Math.max(-1, Math.min(1, y))) });
+		}
+		return out;
+	}
+
+	function globeArcXY(arc, t, radius, cx, cy) {
+		var n = arc.length;
+		if (!n) return null;
+		var idx = Math.max(0, Math.min(n - 1, t * (n - 1)));
+		var lower = Math.floor(idx);
+		var upper = Math.min(n - 1, lower + 1);
+		var frac = idx - lower;
+		var lon = arc[lower].lon + (arc[upper].lon - arc[lower].lon) * frac;
+		var lat = arc[lower].lat + (arc[upper].lat - arc[lower].lat) * frac;
+		var point = globeProject(lon, lat, radius, cx, cy);
+		if (point[2] <= 0.02) return null;
+		return point;
+	}
+
+	function globePathArc(ctx, arc, progress, radius, cx, cy, width, color, dash, alpha) {
+		ctx.save();
+		ctx.strokeStyle = color;
+		ctx.lineWidth = width;
+		ctx.globalAlpha = alpha;
+		ctx.setLineDash(dash || []);
+		ctx.beginPath();
+		var drawing = false;
+		for (var i = 0; i < arc.length; i++) {
+			if (i / (arc.length - 1) > progress + 0.0001) break;
+			var point = globeProject(arc[i].lon, arc[i].lat, radius, cx, cy);
+			if (point[2] <= 0.02) {
+				drawing = false;
+				continue;
+			}
+			if (!drawing) {
+				ctx.moveTo(point[0], point[1]);
+				drawing = true;
+			} else ctx.lineTo(point[0], point[1]);
+		}
+		ctx.stroke();
+		ctx.restore();
+	}
+
+	/**
+	 * Provinces are not in the outline data, so each one is dropped inside its
+	 * own country's polygon by a seeded spiral that always lands on the same
+	 * spot: the map stays stable between reloads.
+	 */
+	function globeProvinceSpots() {
+		if (layer.spots) return layer.spots;
+		var rings = globeRings();
+		var centers = globeCentroids();
+		if (!rings || !centers || !layer.data || !layer.data.provinces) return null;
+		var spots = {};
+		Object.keys(layer.data.provinces).forEach(function (id) {
+			var polys = rings[id];
+			var anchor = centers[id];
+			var list = layer.data.provinces[id] || [];
+			if (!polys || !anchor || !list.length) return;
+			var placed = [];
+			for (var i = 0; i < list.length; i++) {
+				var seed = 17;
+				var key = String(list[i].id || '');
+				for (var s = 0; s < key.length; s++) seed = (seed * 37 + key.charCodeAt(s)) % 65521;
+				var found = null;
+				for (var attempt = 0; attempt < 28; attempt++) {
+					var angle = (seed % 628) / 100 + attempt * 2.39996;
+					var step = 0.0045 + attempt * 0.0018;
+					var lon = anchor[0] + step * Math.cos(angle) * 1.7;
+					var lat = anchor[1] + step * Math.sin(angle);
+					if (globeInsideRings(polys, lon, lat)) {
+						found = [lon, lat];
+						break;
+					}
+				}
+				placed.push({ province: list[i], at: found || anchor });
+			}
+			spots[id] = placed;
+		});
+		layer.spots = spots;
+		return spots;
+	}
+
+	function globeDrawProvinces(ctx, cx, cy, radius) {
+		if (!layer.filters.provinces) return;
+		var spots = globeProvinceSpots();
+		if (!spots) return;
+		Object.keys(spots).forEach(function (id) {
+			var country = globeCountryById(id);
+			var mine = state.me && country && country.ownerId === state.me.id;
+			var list = spots[id];
+			for (var i = 0; i < list.length; i++) {
+				var point = globeProject(list[i].at[0], list[i].at[1], radius, cx, cy);
+				if (point[2] <= 0.05) continue;
+				var occupied = list[i].province.occupiedBy;
+				var size = list[i].province.capital ? 3.2 : 2.1;
+				ctx.beginPath();
+				ctx.arc(point[0], point[1], size, 0, Math.PI * 2);
+				ctx.fillStyle = occupied ? GLOBE_OCCUPIED : mine ? GLOBE_PROVINCE_MINE : GLOBE_PROVINCE;
+				ctx.globalAlpha = occupied ? 1 : mine ? 0.85 : 0.62;
+				ctx.fill();
+				ctx.globalAlpha = 1;
+				if (occupied) {
+					ctx.beginPath();
+					ctx.arc(point[0], point[1], size + 2.4, 0, Math.PI * 2);
+					ctx.strokeStyle = 'rgba(239, 68, 68, 0.55)';
+					ctx.lineWidth = 1;
+					ctx.stroke();
+				}
+			}
+		});
+	}
+
+	/** Small three-quarter-view sprites so a convoy reads as an object, not a dot. */
+	function globeSprite(ctx, kind, x, y, heading, scale) {
+		ctx.save();
+		ctx.translate(x, y);
+		ctx.rotate(heading);
+		ctx.scale(scale, scale);
+		ctx.lineJoin = 'round';
+		ctx.lineCap = 'round';
+		if (kind === 'sea') {
+			ctx.beginPath();
+			ctx.moveTo(5, 0);
+			ctx.lineTo(1.8, 2.5);
+			ctx.lineTo(-4, 2.1);
+			ctx.lineTo(-4.4, 0);
+			ctx.lineTo(-4, -2.1);
+			ctx.lineTo(1.8, -2.5);
+			ctx.closePath();
+			ctx.fillStyle = '#0d2c40';
+			ctx.fill();
+			ctx.strokeStyle = '#38bdf8';
+			ctx.lineWidth = 0.7;
+			ctx.stroke();
+			ctx.beginPath();
+			ctx.moveTo(-1.4, -1.5);
+			ctx.lineTo(1.6, 0);
+			ctx.lineTo(-1.4, 1.5);
+			ctx.closePath();
+			ctx.fillStyle = '#bae6fd';
+			ctx.fill();
+			ctx.beginPath();
+			ctx.moveTo(-4.6, 0);
+			ctx.lineTo(-8.2, 0);
+			ctx.strokeStyle = 'rgba(125, 211, 252, 0.45)';
+			ctx.lineWidth = 0.9;
+			ctx.stroke();
+		} else if (kind === 'land') {
+			ctx.beginPath();
+			ctx.rect(-3.6, -1.8, 5.2, 3.2);
+			ctx.fillStyle = '#3d2c08';
+			ctx.fill();
+			ctx.strokeStyle = '#fbbf24';
+			ctx.lineWidth = 0.65;
+			ctx.stroke();
+			ctx.beginPath();
+			ctx.rect(1.5, -1.3, 2.2, 2.4);
+			ctx.fillStyle = '#fcd34d';
+			ctx.fill();
+			ctx.fillStyle = '#150e04';
+			ctx.beginPath();
+			ctx.arc(-2, 2, 0.85, 0, Math.PI * 2);
+			ctx.arc(2.4, 2, 0.85, 0, Math.PI * 2);
+			ctx.fill();
+		} else if (kind === 'air') {
+			ctx.beginPath();
+			ctx.moveTo(5.4, 0);
+			ctx.lineTo(-0.6, 1.1);
+			ctx.lineTo(-1.6, 4.4);
+			ctx.lineTo(-2.9, 4.4);
+			ctx.lineTo(-2.2, 1.1);
+			ctx.lineTo(-4.6, 0.9);
+			ctx.lineTo(-4.6, -0.9);
+			ctx.lineTo(-2.2, -1.1);
+			ctx.lineTo(-2.9, -4.4);
+			ctx.lineTo(-1.6, -4.4);
+			ctx.lineTo(-0.6, -1.1);
+			ctx.closePath();
+			ctx.fillStyle = '#2e1065';
+			ctx.fill();
+			ctx.strokeStyle = '#c084fc';
+			ctx.lineWidth = 0.65;
+			ctx.stroke();
+			ctx.beginPath();
+			ctx.moveTo(-4.8, 0);
+			ctx.lineTo(-7.4, 0);
+			ctx.strokeStyle = 'rgba(192, 132, 252, 0.5)';
+			ctx.lineWidth = 0.8;
+			ctx.stroke();
+		} else {
+			ctx.beginPath();
+			ctx.moveTo(5.6, 0);
+			ctx.lineTo(-2.2, 1.6);
+			ctx.lineTo(-1.2, 4.2);
+			ctx.lineTo(-2.6, 4.2);
+			ctx.lineTo(-4, 1.4);
+			ctx.lineTo(-4, -1.4);
+			ctx.lineTo(-2.6, -4.2);
+			ctx.lineTo(-1.2, -4.2);
+			ctx.lineTo(-2.2, -1.6);
+			ctx.closePath();
+			ctx.fillStyle = '#3b0b0b';
+			ctx.fill();
+			ctx.strokeStyle = GLOBE_FIGHTER;
+			ctx.lineWidth = 0.7;
+			ctx.stroke();
+			ctx.beginPath();
+			ctx.moveTo(-4.2, 0);
+			ctx.lineTo(-7.6, 0);
+			ctx.strokeStyle = 'rgba(255, 138, 61, 0.7)';
+			ctx.lineWidth = 1.1;
+			ctx.stroke();
+		}
+		ctx.restore();
+	}
+
+	function globeConvoys(ctx, cx, cy, radius, nowSec) {
+		var list = (layer.data && layer.data.shipments) || [];
+		for (var i = 0; i < list.length; i++) {
+			var ship = list[i];
+			if (!layer.filters[ship.mode]) continue;
+			var from = globeAnchorOf(ship.from);
+			var to = globeAnchorOf(ship.to);
+			if (!from || !to) continue;
+			var arc = globeArcPoints(from, to, 44);
+			var span = ship.arriveAt - ship.departAt;
+			var t = span > 0 ? (nowSec - ship.departAt) / span : 1;
+			t = Math.max(0, Math.min(1, t));
+			var color = GLOBE_MODE_COLOR[ship.mode] || GLOBE_PROVINCE;
+			if (layer.filters.routes) {
+				globePathArc(ctx, arc, 1, radius, cx, cy, 1.1, color, [3, 4], 0.3);
+				globePathArc(ctx, arc, t, radius, cx, cy, 1.9, color, [], 0.9);
+			}
+			var point = globeArcXY(arc, t, radius, cx, cy);
+			if (!point) continue;
+			var ahead = globeArcXY(arc, Math.min(1, t + 0.05), radius, cx, cy);
+			var heading = ahead ? Math.atan2(ahead[1] - point[1], ahead[0] - point[0]) : 0;
+			globeSprite(ctx, ship.mode, point[0], point[1], heading, radius / 170);
+		}
+	}
+
+	function globeFighters(ctx, cx, cy, radius, nowSec) {
+		if (!layer.filters.fighters) return;
+		var list = (layer.data && layer.data.fighters) || [];
+		for (var i = 0; i < list.length; i++) {
+			var flight = list[i];
+			var from = globeAnchorOf(flight.from);
+			var to = globeAnchorOf(flight.to);
+			if (!from || !to) continue;
+			var arc = globeArcPoints(from, to, 36);
+			var cycle = Math.max(20, flight.durationSeconds || 60);
+			var phase = ((nowSec - flight.launchedAt) / cycle) % 2;
+			if (phase < 0) phase += 2;
+			// There and back again, so the pair keeps flying over the front.
+			var t = phase <= 1 ? phase : 2 - phase;
+			var point = globeArcXY(arc, t, radius, cx, cy);
+			if (!point) continue;
+			var next = globeArcXY(arc, Math.min(1, t + 0.06), radius, cx, cy);
+			var back = globeArcXY(arc, Math.max(0, t - 0.06), radius, cx, cy);
+			var heading = 0;
+			var forward = phase <= 1 ? next : back;
+			if (forward) heading = Math.atan2(forward[1] - point[1], forward[0] - point[0]);
+			else if (phase > 1) heading = Math.PI;
+			globeSprite(ctx, 'fighter', point[0], point[1], heading, (radius / 170) * 1.05);
+		}
+	}
+
+	function globeDrawTraffic(ctx, cx, cy, radius, nowSec) {
+		if (!layer.data) return;
+		globeConvoys(ctx, cx, cy, radius, nowSec);
+		globeFighters(ctx, cx, cy, radius, nowSec);
+	}
+
 	function globeFrame(now) {
 		var ctx = globe.ctx;
 		if (!ctx || !globe.canvas) return;
@@ -416,6 +866,7 @@ export const APP_JS_GLOBE = String.raw`
 		var delta = globe.last ? Math.min(64, now - globe.last) : 16;
 		globe.last = now;
 		if (!globe.drag) globe.yaw += globe.spin * delta;
+		if (!layer.loading && (!layer.loadedAt || Date.now() - layer.loadedAt > GLOBE_LAYER_REFRESH_MS)) globeLayerLoad(false);
 
 		ctx.clearRect(0, 0, globe.width, globe.height);
 		var radius = Math.min(globe.width, globe.height) * 0.45;
@@ -429,6 +880,8 @@ export const APP_JS_GLOBE = String.raw`
 		ctx.clip();
 		globeDrawGraticule(ctx, cx, cy, radius);
 		globeDrawCountries(ctx, cx, cy, radius);
+		globeDrawProvinces(ctx, cx, cy, radius);
+		globeDrawTraffic(ctx, cx, cy, radius, Date.now() / 1000);
 		globeDrawShade(ctx, cx, cy, radius);
 		ctx.restore();
 		globeDrawLabel(ctx, cx, cy, radius);
@@ -601,6 +1054,39 @@ export const APP_JS_GLOBE = String.raw`
 		globe.canvas = canvas;
 		globe.ctx = canvas.getContext('2d');
 		globeFillLegend();
+		globeLayerChrome();
+		globeLayerLoad(true);
+
+		var traffic = document.getElementById('globe-card');
+		if (traffic) {
+			traffic.addEventListener('click', function (event) {
+				var target = event.target;
+				var chip = target && target.closest ? target.closest('[data-globe-layer]') : null;
+				if (chip) {
+					var key = chip.getAttribute('data-globe-layer');
+					layer.filters[key] = !layer.filters[key];
+					chip.classList.toggle('is-on', layer.filters[key]);
+					chip.setAttribute('aria-pressed', layer.filters[key] ? 'true' : 'false');
+					return;
+				}
+				var buy = target && target.closest ? target.closest('[data-globe-buy]') : null;
+				if (buy) {
+					buy.disabled = true;
+					api('/logistics/satellite', { method: 'POST', body: {} })
+						.then(function () {
+							toast('ماهواره در مدار است؛ حالا ترافیک کل جهان را می‌بینی.');
+							globeLayerLoad(true);
+						})
+						.catch(function (error) {
+							buy.disabled = false;
+							toast(errText(error), 'error');
+						});
+					return;
+				}
+				var send = target && target.closest ? target.closest('[data-globe-send]') : null;
+				if (send) globeSendShipment(send);
+			});
+		}
 		var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 		globe.spin = reduceMotion ? 0 : 0.00006;
 

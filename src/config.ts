@@ -475,3 +475,97 @@ export const RESEARCH_TECH_COST_PER_DAY = 25_000_000;
 /** Distance matters: an army that marches a long way arrives weaker. */
 export const LOGISTICS_MAX_PENALTY_PCT = 50;
 export const LOGISTICS_FULL_PENALTY_KM = 12_000;
+
+/**
+ * Cargo on the globe. Distance is real great-circle kilometres, and each way of
+ * moving freight has the speed, the appetite and the price tag it has in life:
+ * a ship is slow and cheap and swallows a whole silo, a plane is fast, tiny and
+ * ruinous, and a truck sits between them but cannot cross water.
+ *
+ * Seconds are real time, so the speeds are compressed: a container ship that
+ * really does 40 km/h covers 16 km of map per second, which turns Tokyo to
+ * Tehran into an eight minute voyage instead of eleven days.
+ */
+export interface CargoModeSpec {
+	id: 'sea' | 'land' | 'air';
+	nameFa: string;
+	/** Map kilometres covered per second of real time. */
+	speedKmPerSecond: number;
+	/** Time in port, at the border or on the apron before it leaves. */
+	handlingSeconds: number;
+	/** Units one shipment may carry. */
+	capacity: number;
+	/** Share of the cargo's value the carrier charges. */
+	freightPct: number;
+	/** Cents of freight per kilometre, before the minimum applies. */
+	freightPerKm: number;
+	minFreight: number;
+}
+
+export const CARGO_MODES: CargoModeSpec[] = [
+	{ id: 'sea', nameFa: 'کشتی', speedKmPerSecond: 16, handlingSeconds: 20, capacity: 600, freightPct: 5, freightPerKm: 1, minFreight: 25_000 },
+	{ id: 'land', nameFa: 'زمینی', speedKmPerSecond: 26, handlingSeconds: 12, capacity: 150, freightPct: 13, freightPerKm: 3, minFreight: 60_000 },
+	{ id: 'air', nameFa: 'هوایی', speedKmPerSecond: 190, handlingSeconds: 8, capacity: 30, freightPct: 45, freightPerKm: 40, minFreight: 250_000 },
+];
+
+export const CARGO_MODE_BY_ID = new Map(CARGO_MODES.map((mode) => [mode.id, mode]));
+/** How many convoys one player may have at sea, on the road or in the air. */
+export const SHIPMENTS_IN_FLIGHT_MAX = 6;
+
+/** Countries with no ocean shore: freight leaves them by road, rail or air. */
+export const LANDLOCKED_COUNTRIES = ['afghanistan', 'azerbaijan'];
+
+/** Who shares a land border with whom: freight can only roll between these. */
+export const LAND_BORDERS: Record<string, string[]> = {
+	iran: ['iraq', 'turkey', 'azerbaijan', 'afghanistan', 'pakistan'],
+	iraq: ['iran', 'turkey', 'saudi-arabia', 'kuwait'],
+	turkey: ['iran', 'iraq', 'greece', 'azerbaijan'],
+	'saudi-arabia': ['iraq', 'kuwait', 'qatar', 'uae', 'oman'],
+	uae: ['saudi-arabia', 'oman'],
+	qatar: ['saudi-arabia'],
+	oman: ['saudi-arabia', 'uae'],
+	kuwait: ['iraq', 'saudi-arabia'],
+	egypt: ['israel'],
+	israel: ['egypt'],
+	russia: ['china', 'north-korea', 'ukraine', 'poland', 'azerbaijan'],
+	germany: ['france', 'poland'],
+	france: ['germany', 'italy', 'spain'],
+	italy: ['france'],
+	spain: ['france'],
+	greece: ['turkey'],
+	poland: ['germany', 'russia', 'ukraine'],
+	ukraine: ['russia', 'poland'],
+	'united-states': ['canada', 'mexico'],
+	canada: ['united-states'],
+	mexico: ['united-states'],
+	brazil: ['argentina'],
+	argentina: ['brazil'],
+	china: ['russia', 'north-korea', 'india', 'pakistan', 'afghanistan', 'vietnam'],
+	japan: [],
+	'south-korea': ['north-korea'],
+	'north-korea': ['south-korea', 'china', 'russia'],
+	india: ['china', 'pakistan'],
+	pakistan: ['iran', 'afghanistan', 'china', 'india'],
+	afghanistan: ['iran', 'pakistan', 'china'],
+	australia: [],
+	indonesia: ['malaysia'],
+	malaysia: ['indonesia', 'thailand', 'singapore'],
+	vietnam: ['china'],
+	thailand: ['malaysia'],
+	singapore: ['malaysia'],
+	'south-africa': [],
+	nigeria: [],
+	azerbaijan: ['iran', 'turkey', 'russia'],
+};
+
+/**
+ * A satellite is what turns the globe from a map into a radar: buys the right
+ * to see every convoy and every fighter in the air. Cheap on purpose, so any
+ * player can afford one.
+ */
+export const SATELLITE_PRICE = 30_000_000;
+export const SATELLITE_NAME_FA = 'ماهواره جاسوسی';
+
+/** How long a strike keeps its fighters in the air over the front. */
+export const FIGHTER_WINDOW_SECONDS = 900;
+export const FIGHTERS_MAX = 12;

@@ -9,6 +9,7 @@ import { registerNewsRoutes } from './routes/news';
 import { registerPeopleRoutes } from './routes/people';
 import { registerDiplomacyRoutes } from './routes/diplomacy';
 import { registerIndustryRoutes } from './routes/industry';
+import { registerLogisticsRoutes } from './routes/logistics';
 import { registerPlayerRoutes } from './routes/players';
 import { registerPublicRoutes } from './routes/public';
 import { registerShopRoutes } from './routes/shop';
@@ -33,6 +34,7 @@ registerWarRoutes(router);
 registerEventRoutes(router);
 registerStatecraftRoutes(router);
 registerIndustryRoutes(router);
+registerLogisticsRoutes(router);
 registerAdminRoutes(router);
 
 export default {

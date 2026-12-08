@@ -248,6 +248,86 @@ export const APP_CSS = String.raw`
 	font-size: 11px;
 	color: rgba(180, 205, 225, 0.55);
 }
+.globe__traffic {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--s2);
+	padding: 8px var(--s3) var(--s3);
+	position: relative;
+	z-index: 2;
+}
+.globe__filters { display: flex; flex-wrap: wrap; gap: 5px; }
+.globe__chip {
+	appearance: none;
+	border: 1px solid rgba(90, 184, 255, 0.22);
+	background: rgba(8, 14, 22, 0.72);
+	color: rgba(190, 212, 232, 0.62);
+	font: inherit;
+	font-size: 10.5px;
+	line-height: 1;
+	padding: 6px 9px;
+	border-radius: 999px;
+	cursor: pointer;
+	transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.globe__chip.is-on {
+	color: #e8f4ff;
+	border-color: rgba(90, 184, 255, 0.55);
+	background: rgba(30, 79, 122, 0.55);
+	box-shadow: inset 0 0 8px rgba(90, 184, 255, 0.18);
+}
+.globe__chip::before {
+	content: '';
+	display: inline-block;
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	margin-inline-end: 5px;
+	background: currentColor;
+	opacity: 0.7;
+}
+.globe__chip.is-on::before { opacity: 1; }
+.globe__sat { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: auto; }
+.globe__satnote { font-size: 10.5px; line-height: 1.7; color: rgba(180, 205, 225, 0.6); }
+.globe__satnote.is-live { color: #6ee7b7; }
+.globe__buy {
+	appearance: none;
+	border: 1px solid rgba(255, 138, 61, 0.45);
+	background: rgba(255, 138, 61, 0.12);
+	color: #ffbb8a;
+	font: inherit;
+	font-size: 10.5px;
+	padding: 6px 10px;
+	border-radius: 999px;
+	cursor: pointer;
+}
+.globe__buy:disabled { opacity: 0.5; cursor: default; }
+.globe__ship {
+	display: grid;
+	gap: var(--s2);
+	margin: 0 var(--s3) var(--s3);
+	padding-top: var(--s3);
+	border-top: 1px solid rgba(90, 184, 255, 0.12);
+}
+.globe__ship[data-built='1'] { display: grid; }
+.globe__shiptitle { margin: 0; line-height: 1.7; font-size: 11px; letter-spacing: 0.04em; color: rgba(180, 205, 225, 0.7); }
+.globe__shipgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
+.globe__shipgrid select,
+.globe__shipgrid input {
+	width: 100%;
+	min-width: 0;
+	background: rgba(8, 14, 22, 0.8);
+	border: 1px solid rgba(90, 184, 255, 0.18);
+	border-radius: var(--r-sm, 8px);
+	color: inherit;
+	font: inherit;
+	font-size: 12px;
+	padding: 8px;
+}
+.globe__send { justify-self: start; font-size: 12px; padding: 8px 14px; }
+.globe__shipnote { margin: 0; font-size: 10.5px; line-height: 1.7; color: rgba(180, 205, 225, 0.5); }
+@media (max-width: 380px) { .globe__shipgrid { grid-template-columns: 1fr; } }
 @media (min-width: 900px) { .globe__canvas { height: 440px; } }
 
 /* ---------- map ---------- */

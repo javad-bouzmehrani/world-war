@@ -77,7 +77,7 @@ export const COMMODITIES: CommodityDefinition[] = [
 	},
 ];
 
-const COMMODITY_BY_ID = new Map(COMMODITIES.map((commodity) => [commodity.id, commodity]));
+export const COMMODITY_BY_ID = new Map(COMMODITIES.map((commodity) => [commodity.id, commodity]));
 
 /** What this country's soil and fields give it every day, per commodity. */
 export function productionOf(profile: CountryProfile, population: number): Record<string, number> {

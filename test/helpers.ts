@@ -10,10 +10,13 @@ import diplomacySql from '../migrations/0007_diplomacy.sql';
 import warSql from '../migrations/0008_war.sql';
 import eventsSql from '../migrations/0009_events.sql';
 import empireSql from '../migrations/0010_empire.sql';
+import logisticsSql from '../migrations/0011_logistics.sql';
 
 export const ADMIN_TOKEN = 'test-admin-token';
 
 const TABLES = [
+	'satellites',
+	'shipments',
 	'idempotency_keys',
 	'event_responses',
 	'event_memory',
@@ -82,6 +85,7 @@ export async function resetDatabase(): Promise<void> {
 	for (const statement of splitStatements(warSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(eventsSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(empireSql)) await env.DB.prepare(statement).run();
+	for (const statement of splitStatements(logisticsSql)) await env.DB.prepare(statement).run();
 }
 
 export interface ApiOptions {
