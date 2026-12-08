@@ -115,3 +115,15 @@ describe('economy', () => {
 		expect((await buy(player.token, 'mine_gold', 0)).status).toBe(400);
 	});
 });
+
+describe('errors', () => {
+	it('turns an unexpected failure into a generic 500', async () => {
+		await env.DB.exec('DROP TABLE countries');
+
+		const response = await api('/api/countries');
+		expect(response.status).toBe(500);
+		expect(response.body.error.code).toBe('internal_error');
+		expect(response.body.error.message).toBe('Something went wrong on the server');
+		expect(JSON.stringify(response.body)).not.toContain('no such table');
+	});
+});

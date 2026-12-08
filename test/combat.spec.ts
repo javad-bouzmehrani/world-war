@@ -107,6 +107,7 @@ describe('attacking a country', () => {
 		expect(response.status).toBe(201);
 		expect(response.body.captured).toBe(true);
 		expect(response.body.ownerIdAfter).toBe(attacker.id);
+		expect(response.body.integrityAfter).toBe(5_000);
 
 		const country = await api('/api/countries/japan');
 		expect(country.body.ownerId).toBe(attacker.id);

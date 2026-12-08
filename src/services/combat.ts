@@ -151,6 +151,9 @@ export async function launchAttack(
 	const integrityBefore = projectedIntegrity(country, now);
 	const integrityAfter = Math.max(0, integrityBefore - resolution.damage);
 	const captured = integrityAfter === 0;
+	// A captured country changes hands at full integrity: that is the number the
+	// report shows and the number the battle row keeps.
+	const finalIntegrity = captured ? country.max_integrity : integrityAfter;
 	const battleId = crypto.randomUUID();
 
 	const statements: D1PreparedStatement[] = request.missiles.map((launch) =>
@@ -216,7 +219,7 @@ export async function launchAttack(
 				resolution.damage,
 				resolution.tanksLost,
 				captured ? 1 : 0,
-				integrityAfter,
+				finalIntegrity,
 			),
 	);
 
@@ -234,7 +237,7 @@ export async function launchAttack(
 		damage: resolution.damage,
 		tanksLost: resolution.tanksLost,
 		integrityBefore,
-		integrityAfter,
+		integrityAfter: finalIntegrity,
 		captured,
 		ownerIdAfter: captured ? attacker.id : (defenderId ?? ''),
 	};
