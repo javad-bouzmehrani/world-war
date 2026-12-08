@@ -121,6 +121,10 @@ export const APP_JS_CORE = String.raw`
 		return ERROR_TEXT[err.code] || err.message || 'مشکلی پیش آمد.';
 	}
 
+	function isSessionError(err) {
+		return !!err && (err.code === 'unauthorized' || err.code === 'forbidden');
+	}
+
 	function api(path, options) {
 		options = options || {};
 		var headers = {};

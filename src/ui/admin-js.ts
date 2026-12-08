@@ -59,13 +59,17 @@ export const ADMIN_JS = String.raw`
 		return dateFmt.format(new Date(unixSeconds * 1000));
 	}
 
+	function isSessionError(err) {
+		return !!err && (err.code === 'unauthorized' || err.code === 'forbidden');
+	}
+
 	function errorText(err) {
 		if (!err) return 'مشکلی پیش آمد.';
-		if (err.status === 0) return 'به سرور وصل نشدیم؛ اینترنت را چک کن.';
-		if (err.status === 401 || err.status === 403) return 'کد مدیریت معتبر نیست یا نشست تمام شده.';
-		if (err.status === 409) return 'این مورد از قبل وجود دارد.';
-		if (err.status === 404) return 'پیدا نشد؛ کشور یا کد را چک کن.';
-		if (err.code === 'bad_request') return 'ورودی معتبر نیست؛ فیلدها را چک کن.';
+		if (err.code === 'offline') return 'به سرور وصل نشدیم؛ اینترنت را چک کن.';
+		if (isSessionError(err)) return 'کد مدیریت معتبر نیست یا نشست تمام شده.';
+		if (err.code === 'conflict') return 'این مورد از قبل وجود دارد.';
+		if (err.code === 'not_found') return 'پیدا نشد؛ کشور یا کد را چک کن.';
+		if (err.code === 'bad_request' || err.code === 'invalid_json') return 'ورودی معتبر نیست؛ فیلدها را چک کن.';
 		return err.message || 'مشکلی پیش آمد.';
 	}
 
@@ -303,7 +307,7 @@ export const ADMIN_JS = String.raw`
 					if (box) box.scrollIntoView({ block: 'center' });
 				})
 				.catch(function (err) {
-					if (err.status === 401 || err.status === 403) return logoutToLogin(errorText(err));
+					if (isSessionError(err)) return logoutToLogin(errorText(err));
 					toast(errorText(err), 'error');
 					if (button) {
 						button.disabled = false;
@@ -381,7 +385,7 @@ export const ADMIN_JS = String.raw`
 					renderOverview();
 				})
 				.catch(function (err) {
-					if (err.status === 401 || err.status === 403) return logoutToLogin(errorText(err));
+					if (isSessionError(err)) return logoutToLogin(errorText(err));
 					toast(errorText(err), 'error');
 					if (button) {
 						button.disabled = false;
@@ -432,7 +436,7 @@ export const ADMIN_JS = String.raw`
 				else renderCountry();
 			},
 			function (err) {
-				if (err.status === 401 || err.status === 403) return logoutToLogin(errorText(err));
+				if (isSessionError(err)) return logoutToLogin(errorText(err));
 				state.err[view] = errorText(err);
 				if (view === 'overview') renderOverview();
 				else if (view === 'codes') renderCodes();
@@ -490,7 +494,7 @@ export const ADMIN_JS = String.raw`
 			function (err) {
 				loginBtn.disabled = false;
 				loginBtn.textContent = 'ورود به پنل';
-				loginError.textContent = err.status === 401 || err.status === 403 ? 'این کد معتبر نیست.' : errorText(err);
+				loginError.textContent = isSessionError(err) ? 'این کد معتبر نیست.' : errorText(err);
 				codeInput.setAttribute('aria-invalid', 'true');
 				codeInput.focus();
 			}

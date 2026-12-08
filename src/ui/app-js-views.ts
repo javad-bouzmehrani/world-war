@@ -456,7 +456,7 @@ export const APP_JS_VIEWS = String.raw`
 				renderTab(tab);
 			},
 			function (err) {
-				if (err.status === 401) {
+				if (isSessionError(err)) {
 					logout();
 					toast('نشست منقضی شد؛ دوباره با کد رفرال وارد شو.', 'error');
 					return;

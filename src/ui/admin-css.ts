@@ -40,7 +40,7 @@ export const ADMIN_CSS = String.raw`
 .code-row__id { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
 .code-row__meta { font-size: var(--fs-xs); color: var(--faint); display: flex; gap: var(--s3); flex-wrap: wrap; }
 
-.code-value { font-family: var(--font-data); font-size: var(--fs-lg); font-weight: 700; letter-spacing: 0.16em; }
+.code-value { font-family: var(--font-data); font-size: clamp(15px, 4.2vw, 18px); font-weight: 700; letter-spacing: 0.12em; }
 
 .result-box {
 	display: grid;
