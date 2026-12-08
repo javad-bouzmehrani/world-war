@@ -270,6 +270,43 @@ Optional player token; `?country=` names the country, otherwise the player's cap
 }
 ```
 
+## Diplomacy
+
+A player speaks through their capital country. Trust between two countries runs -100..+100 and drifts
+back toward 0 by 2 a day. Treaties (`non-aggression`, `trade-pact`, `defense-pact`, `alliance`) cost
+$1M..$6M a day and need 0/10/40/60 trust; an unpaid or broken treaty costs trust (and breaking one
+costs 15 world standing).
+
+Sanctions come in 3 levels at $50M a level: every level cuts the target's income 6%, tax 4% and mood
+3, for 7 days. A Security Council resolution needs 10 voters and 60% of them; one veto kills a
+sanction or expulsion. `sanction` imposes a level-3 embargo, `ceasefire` ends the named country's
+wars, `condemn` costs 10 standing, `aid` pays $100M, `expel` drops standing to zero.
+
+War is declared with `POST /api/diplomacy/war-declarations` (8 standing) or by striking unannounced:
+a surprise attack on a country at peace costs **25 standing**, a normal strike 3. Standing below 15
+makes a player an outcast. Spy networks cost $10M/$30M/$80M to set up and $1.5M/$4M/$9M a day;
+level 1 reports garrisons and tanks, level 2 the arsenal, level 3 intentions.
+
+### Endpoints
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| `GET` | `/api/diplomacy` | The player's seat: relations, treaties, sanctions, open resolutions, spy reports, standing |
+| `GET` | `/api/diplomacy/relations/:a/:b` | Trust and war footing between two countries |
+| `POST` | `/api/diplomacy/treaties` | `{kind, targetId}` — sign a treaty ($10M) |
+| `POST` | `/api/diplomacy/treaties/:id/break` | Break a treaty (-50 trust, -15 standing) |
+| `POST` | `/api/diplomacy/sanctions` | `{targetId, severity 1..3, reason}` ($50M a level) |
+| `POST` | `/api/diplomacy/sanctions/:id/lift` | Lift a sanction you imposed |
+| `GET` | `/api/diplomacy/sanctions` | Active sanctions, `?country=` filters |
+| `POST` | `/api/diplomacy/resolutions` | `{kind, countryId?, titleFa, bodyFa}` ($10M) |
+| `POST` | `/api/diplomacy/resolutions/:id/vote` | `{vote: for/against/abstain/veto}` |
+| `GET` | `/api/diplomacy/resolutions` | `?open=1` for the voting ones |
+| `POST` | `/api/diplomacy/war-declarations` | `{targetId}` — an official war (-8 standing) |
+| `GET`/`POST` | `/api/diplomacy/networks` | Spy networks: list, or `{targetId, level 1..3}` |
+
+`POST /api/attacks` now takes `declared: true`, answers with `surprise: false`, and the world
+remembers everything in `players.world_standing`.
+
 ## Country sheets and traits
 
 Every country has a real sheet: land area in km², population, climate, regime, GDP per head and

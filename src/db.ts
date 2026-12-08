@@ -16,6 +16,7 @@ export interface PlayerRow {
 	attacks_lost: number;
 	/** The country whose traits and people the player commands. */
 	capital_country_id: string | null;
+	world_standing: number;
 	/** What the player owes the World Bank, interest included. */
 	debt: number;
 	/** Tax the country charges each person, in cents per day. */

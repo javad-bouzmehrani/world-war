@@ -6,6 +6,7 @@ import { registerFontRoutes } from './routes/fonts';
 import { registerGlobeRoutes } from './routes/globe';
 import { registerNewsRoutes } from './routes/news';
 import { registerPeopleRoutes } from './routes/people';
+import { registerDiplomacyRoutes } from './routes/diplomacy';
 import { registerPlayerRoutes } from './routes/players';
 import { registerPublicRoutes } from './routes/public';
 import { registerShopRoutes } from './routes/shop';
@@ -22,6 +23,7 @@ registerShopRoutes(router);
 registerEconomyRoutes(router);
 registerNewsRoutes(router);
 registerPeopleRoutes(router);
+registerDiplomacyRoutes(router);
 registerCombatRoutes(router);
 registerAdminRoutes(router);
 

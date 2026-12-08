@@ -1,7 +1,14 @@
 import { ATTACK_COOLDOWN_SECONDS, BATTERY_LOSS_DAMAGE_SHARE, MASS_CASUALTY_SHARE, MAX_MISSILES_PER_ATTACK, getItem } from '../config';
 import { findCountry, listInventory, type CountryRow, type MissileLaunch, type PlayerRow } from '../db';
 import { badRequest, forbidden, notFound, tooManyRequests } from '../http/errors';
+import {
+	ATTACK_STANDING_COST,
+	DECLARED_WAR_STANDING_COST,
+	SURPRISE_ATTACK_STANDING_COST,
+	TRUST_HOSTILE_THRESHOLD,
+} from '../config';
 import { NEUTRAL_EFFECTS, applyPct, captureThreshold } from './country-effects';
+import { changeWorldStanding, relationOf, setAtWar, setTrust } from './diplomacy';
 import { accrueIncome, projectedIntegrity } from './economy';
 import { activeNews, newsEffectsFor, spawnNews } from './news';
 import { recordWarLosses } from './people';
@@ -80,6 +87,31 @@ export function resolveAttack(missiles: IncomingMissile[], defenses: DefenseUnit
 export interface AttackRequest {
 	countryId: string;
 	missiles: MissileLaunch[];
+	/** True to declare war first: honest, and cheaper in world standing. */
+	declared?: boolean;
+}
+
+/** A surprise attack is a strike on a country you were at peace with. */
+async function isSurpriseAttack(db: D1Database, attackerCountryId: string, targetId: string): Promise<boolean> {
+	const row = await db
+		.prepare('SELECT at_war, trust FROM diplomacy_relations WHERE observer_id = ? AND subject_id = ?')
+		.bind(attackerCountryId, targetId)
+		.first<{ at_war: number; trust: number }>();
+	return !row || row.at_war === 0;
+}
+
+/** Declaring war makes the state of war official before the first missile flies. */
+export async function declareWar(db: D1Database, player: PlayerRow, attackerCountryId: string, targetId: string, now: number): Promise<void> {
+	await relationOf(db, attackerCountryId, targetId, now);
+	await setAtWar(db, attackerCountryId, targetId, true, now);
+	await db.prepare('UPDATE countries SET war_with = ? WHERE id = ?').bind(targetId, attackerCountryId).run();
+	await db.prepare('UPDATE countries SET war_with = ? WHERE id = ?').bind(attackerCountryId, targetId).run();
+	// Treaties with the target die the moment war is declared.
+	await db
+		.prepare("UPDATE diplomacy_treaties SET status = 'broken', broken_at = ?, broken_by = ? WHERE status = 'active' AND ((a_id = ? AND b_id = ?) OR (a_id = ? AND b_id = ?))")
+		.bind(now, attackerCountryId, attackerCountryId, targetId, targetId, attackerCountryId)
+		.run();
+	await setTrust(db, attackerCountryId, targetId, TRUST_HOSTILE_THRESHOLD, now);
 }
 
 export interface BattleOutcome {
@@ -101,6 +133,8 @@ export interface BattleOutcome {
 	/** Soldiers killed with the tanks and batteries that burned. */
 	militaryLosses: number;
 	people: { population: number; happiness: number };
+	/** True when the attacker struck a country they were at peace with. */
+	surprise: boolean;
 	ownerIdAfter: string;
 	/** True when that was the defender's last country, so they left the game. */
 	defenderEliminated: boolean;
@@ -125,6 +159,26 @@ export async function launchAttack(
 	const country = await findCountry(db, request.countryId);
 	if (!country) throw notFound('Country not found');
 	if (country.owner_id === attacker.id) throw forbidden('You cannot attack a country you own');
+	const defenderId = country.owner_id;
+
+	// Diplomacy decides how the world reads this strike. An attack on a country
+	// at war with you is war; a strike on a neutral with no declaration is a
+	// surprise attack, and the world remembers it.
+	const attackerCountry = attacker.capital_country_id;
+	const surprise = request.declared === true ? false : attackerCountry ? await isSurpriseAttack(db, attackerCountry, country.id) : true;
+
+	if (attackerCountry && defenderId) {
+		if (request.declared === true) {
+			await declareWar(db, attacker, attackerCountry, country.id, now);
+			await changeWorldStanding(db, attacker.id, -DECLARED_WAR_STANDING_COST, now);
+		} else if (surprise) {
+			// The world remembers a sneak attack longer than the war itself.
+			await changeWorldStanding(db, attacker.id, -SURPRISE_ATTACK_STANDING_COST, now);
+		} else {
+			await changeWorldStanding(db, attacker.id, -ATTACK_STANDING_COST, now);
+		}
+	}
+	const wasSurprise = surprise;
 
 	const available = new Map((await listInventory(db, attacker.id)).map((row) => [row.itemId, row.quantity]));
 	const missiles: IncomingMissile[] = [];
@@ -147,7 +201,6 @@ export async function launchAttack(
 		throw badRequest(`At most ${MAX_MISSILES_PER_ATTACK} missiles can be sent in one attack`);
 	}
 
-	const defenderId = country.owner_id;
 	const defenderInventory = defenderId ? await listInventory(db, defenderId) : [];
 	// The country being hit defends with its own sheet: its land, its army, its traits,
 	// and whatever the news of that country has done to its readiness.
@@ -277,8 +330,8 @@ export async function launchAttack(
 		db
 			.prepare(
 				`INSERT INTO battles (id, attacker_id, defender_id, country_id, created_at, missiles_json, intercepted,
-				 raw_damage, damage, tanks_lost, captured, integrity_after, civilian_losses, military_losses)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				 raw_damage, damage, tanks_lost, captured, integrity_after, civilian_losses, military_losses, surprise)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			)
 			.bind(
 				battleId,
@@ -295,6 +348,7 @@ export async function launchAttack(
 				finalIntegrity,
 				losses.civilianDeaths,
 				losses.soldierDeaths,
+				wasSurprise ? 1 : 0,
 			),
 	);
 
@@ -329,6 +383,7 @@ export async function launchAttack(
 		civilianLosses: losses.civilianDeaths,
 		militaryLosses: losses.soldierDeaths,
 		people: { population: losses.population, happiness: losses.happiness },
+		surprise: wasSurprise,
 		ownerIdAfter: captured ? attacker.id : (defenderId ?? ''),
 		defenderEliminated,
 	};

@@ -8,6 +8,7 @@ import {
 } from '../config';
 import type { CountryRow, PlayerRow } from '../db';
 import { creditLimitFor, loanRateBp } from './bank';
+import { sanctionEffectsFor } from './diplomacy';
 import { NEUTRAL_EFFECTS, applyPct, type Effects } from './country-effects';
 import { tickMarket } from './market';
 import { newsEffectsFor, tickNews, type NewsEffects } from './news';
@@ -61,29 +62,34 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 	// The headlines move the same levers the national traits do; the trait sheet
 	// sets the base and the news of today scales it.
 	const news = newsEffectsFor(await tickNews(db, now), profile?.countryId ?? null);
+	// Sanctions squeeze the country they name, on top of the headlines.
+	const sanctions = profile ? await sanctionEffectsFor(db, profile.countryId) : { incomePct: 0, taxPct: 0, happiness: 0 };
 	const people = profile
 		? await tickPeople(db, {
 				profile,
 				taxRateCents: player.tax_rate_cents,
 				inflationBp: state.inflation_bp,
-				news,
+				news: { ...news, happinessPct: (news.happinessPct ?? 0) + sanctions.happiness },
 				now,
 			})
 		: null;
 
 	const mineIncomePerDay = applyPct(
 		applyPct(
-			dailyIncomeOf(results.map((row) => [row.item_id, row.quantity] as [string, number])),
-			effects.incomePct,
+			applyPct(
+				dailyIncomeOf(results.map((row) => [row.item_id, row.quantity] as [string, number])),
+				effects.incomePct,
+			),
+			(news.incomePct ?? 0) + (news.minePct ?? 0),
 		),
-		(news.incomePct ?? 0) + (news.minePct ?? 0),
+		sanctions.incomePct,
 	);
 	// Every living person pays the same cents a day, so the takings follow the
 	// population that is left — and a people who hate their government pay less.
 	const population = people?.population ?? profile?.population ?? 0;
 	const taxBase = profile ? Math.round((population * player.tax_rate_cents) / 100) : 0;
 	const taxed = applyPct(applyPct(taxBase, effects.taxPct), news.taxPct ?? 0);
-	const taxPerDay = people ? Math.round((taxed * people.happiness) / HAPPINESS_START) : taxed;
+	const taxPerDay = people ? Math.round((applyPct(taxed, sanctions.taxPct) * people.happiness) / HAPPINESS_START) : taxed;
 	const upkeepPerDay = applyPct(
 		results.reduce((sum, row) => sum + row.quantity * (UPKEEP_PER_DAY[row.item_id] ?? 0), 0),
 		news.upkeepPct ?? 0,

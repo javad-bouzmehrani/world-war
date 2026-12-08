@@ -276,3 +276,55 @@ export const MASS_CASUALTY_SHARE = 0.0002;
  * of the integrity bar takes one with it, and heavier damage takes more.
  */
 export const BATTERY_LOSS_DAMAGE_SHARE = 0.1;
+
+/**
+ * Diplomacy. Trust runs -100..100 and drifts back toward 0; treaties cost money
+ * every day and pay back in trust, trade and warning of an attack. Sanctions
+ * squeeze the target's economy in proportion to their severity, and the world
+ * remembers an unprovoked war.
+ */
+export const TRUST_MIN = -100;
+export const TRUST_MAX = 100;
+export const TRUST_DRIFT_PER_DAY = 2;
+export const TRUST_ALLY_THRESHOLD = 60;
+export const TRUST_HOSTILE_THRESHOLD = -40;
+
+export const TREATY_KINDS = ['non-aggression', 'trade-pact', 'defense-pact', 'alliance'] as const;
+export type TreatyKind = (typeof TREATY_KINDS)[number];
+/** Daily price of keeping the paper, and the trust it builds when signed. */
+export const TREATY_TERMS: Record<TreatyKind, { dailyCost: number; trustGain: number; minTrust: number }> = {
+	'non-aggression': { dailyCost: 1_000_000, trustGain: 10, minTrust: 0 },
+	'trade-pact': { dailyCost: 2_000_000, trustGain: 15, minTrust: 10 },
+	'defense-pact': { dailyCost: 4_000_000, trustGain: 25, minTrust: 40 },
+	'alliance': { dailyCost: 6_000_000, trustGain: 40, minTrust: 60 },
+};
+export const TREATY_PROPOSAL_FEE = 10_000_000;
+
+export const SANCTION_SEVERITY_MAX = 3;
+/** Effect per severity level: income and tax shrink, the mood sours. */
+export const SANCTION_INCOME_PCT_PER_LEVEL = -6;
+export const SANCTION_TAX_PCT_PER_LEVEL = -4;
+export const SANCTION_HAPPINESS_PER_LEVEL = -3;
+export const SANCTION_COST_PER_LEVEL = 50_000_000;
+export const SANCTION_DAYS = 7;
+
+export const COUNCIL_SIZE = 10;
+export const COUNCIL_VETO_PLAYERS = 3;
+export const RESOLUTION_PASS_SHARE = 0.6;
+export const RESOLUTION_VOTING_SECONDS = 48 * 3600;
+
+/** A declared war is honest; a surprise attack is not. */
+export const SURPRISE_ATTACK_STANDING_COST = 25;
+export const DECLARED_WAR_STANDING_COST = 8;
+export const ATTACK_STANDING_COST = 3;
+export const STANDING_DRIFT_PER_DAY = 4;
+export const STANDING_OUTCAST_AT = 15;
+export const PEACE_STANDING_REWARD = 5;
+
+/** Spies: an intel level costs money every day and can be burned by counter-intel. */
+export const INTEL_LEVELS = [
+	{ level: 1, dailyCost: 1_500_000, setupCost: 10_000_000 },
+	{ level: 2, dailyCost: 4_000_000, setupCost: 30_000_000 },
+	{ level: 3, dailyCost: 9_000_000, setupCost: 80_000_000 },
+] as const;
+export const INTEL_MAX_LEVEL = 3;
