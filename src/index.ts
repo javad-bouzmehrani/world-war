@@ -11,6 +11,7 @@ import { registerPlayerRoutes } from './routes/players';
 import { registerPublicRoutes } from './routes/public';
 import { registerShopRoutes } from './routes/shop';
 import { registerUiRoutes } from './routes/ui';
+import { registerWarRoutes } from './routes/war';
 
 const router = new Router();
 
@@ -25,6 +26,7 @@ registerNewsRoutes(router);
 registerPeopleRoutes(router);
 registerDiplomacyRoutes(router);
 registerCombatRoutes(router);
+registerWarRoutes(router);
 registerAdminRoutes(router);
 
 export default {

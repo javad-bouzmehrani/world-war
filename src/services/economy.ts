@@ -14,6 +14,7 @@ import { tickMarket } from './market';
 import { newsEffectsFor, tickNews, type NewsEffects } from './news';
 import { tickPeople, type PeopleSnapshot } from './people';
 import { capitalProfile, type CountryProfile } from './profiles';
+import { NO_WAR_EFFECTS, tributeOf, warEffectsFor, type WarEffects } from './war';
 
 export interface AccruedPlayer {
 	player: PlayerRow;
@@ -21,6 +22,8 @@ export interface AccruedPlayer {
 	incomePerDay: number;
 	mineIncomePerDay: number;
 	taxPerDay: number;
+	/** What the provinces this player occupies pay every day. */
+	tributePerDay: number;
 	/** Salaries, fuel and parts for every missile, battery and tank. */
 	upkeepPerDay: number;
 	interestPerDay: number;
@@ -35,6 +38,8 @@ export interface AccruedPlayer {
 	effects: Effects;
 	/** What the headlines add to or take from this country right now. */
 	news: NewsEffects;
+	/** What a war has broken: refineries, power plants, ports and barracks. */
+	war: WarEffects;
 	/** The people of the capital: how many, how they feel, what they have lost. */
 	people: PeopleSnapshot | null;
 }
@@ -64,12 +69,17 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 	const news = newsEffectsFor(await tickNews(db, now), profile?.countryId ?? null);
 	// Sanctions squeeze the country they name, on top of the headlines.
 	const sanctions = profile ? await sanctionEffectsFor(db, profile.countryId) : { incomePct: 0, taxPct: 0, happiness: 0 };
+	// A country at war runs on what is still standing: a burnt refinery costs it
+	// money and a dark power plant costs it mood until it pays to rebuild.
+	const war = profile ? await warEffectsFor(db, profile.countryId) : NO_WAR_EFFECTS;
+	// Land an army sits on pays it every day, whether or not the locals agree.
+	const tribute = await tributeOf(db, player.id);
 	const people = profile
 		? await tickPeople(db, {
 				profile,
 				taxRateCents: player.tax_rate_cents,
 				inflationBp: state.inflation_bp,
-				news: { ...news, happinessPct: (news.happinessPct ?? 0) + sanctions.happiness },
+				news: { ...news, happinessPct: (news.happinessPct ?? 0) + sanctions.happiness + war.happiness },
 				now,
 			})
 		: null;
@@ -77,25 +87,28 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 	const mineIncomePerDay = applyPct(
 		applyPct(
 			applyPct(
-				dailyIncomeOf(results.map((row) => [row.item_id, row.quantity] as [string, number])),
-				effects.incomePct,
+				applyPct(
+					dailyIncomeOf(results.map((row) => [row.item_id, row.quantity] as [string, number])),
+					effects.incomePct,
+				),
+				(news.incomePct ?? 0) + (news.minePct ?? 0),
 			),
-			(news.incomePct ?? 0) + (news.minePct ?? 0),
+			sanctions.incomePct,
 		),
-		sanctions.incomePct,
+		war.mineIncomePct,
 	);
 	// Every living person pays the same cents a day, so the takings follow the
 	// population that is left — and a people who hate their government pay less.
 	const population = people?.population ?? profile?.population ?? 0;
 	const taxBase = profile ? Math.round((population * player.tax_rate_cents) / 100) : 0;
 	const taxed = applyPct(applyPct(taxBase, effects.taxPct), news.taxPct ?? 0);
-	const taxPerDay = people ? Math.round((applyPct(taxed, sanctions.taxPct) * people.happiness) / HAPPINESS_START) : taxed;
+	const taxPerDay = people ? Math.round((applyPct(applyPct(taxed, sanctions.taxPct), war.taxPct) * people.happiness) / HAPPINESS_START) : taxed;
 	const upkeepPerDay = applyPct(
 		results.reduce((sum, row) => sum + row.quantity * (UPKEEP_PER_DAY[row.item_id] ?? 0), 0),
 		news.upkeepPct ?? 0,
 	);
 
-	const grossPerDay = mineIncomePerDay + taxPerDay;
+	const grossPerDay = mineIncomePerDay + taxPerDay + tribute.perDay;
 	const netPerDay = grossPerDay - upkeepPerDay;
 	const offlineCapSeconds = Math.round(applyPct(INCOME_OFFLINE_CAP_SECONDS, effects.offlineCapPct));
 	const elapsed = Math.min(Math.max(now - player.last_income_at, 0), offlineCapSeconds);
@@ -129,6 +142,7 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 		incomePerDay: grossPerDay,
 		mineIncomePerDay,
 		taxPerDay,
+		tributePerDay: tribute.perDay,
 		upkeepPerDay,
 		interestPerDay: Math.round((debt * rateBp) / 10_000),
 		netPerDay: netPerDay - Math.round((debt * rateBp) / 10_000),
@@ -141,6 +155,7 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 		profile,
 		effects,
 		news,
+		war,
 		people,
 	};
 }

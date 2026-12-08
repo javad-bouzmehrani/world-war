@@ -71,6 +71,7 @@ The panel accepts the owner code `admin_000_worldwar` out of the box, so a fresh
 - **Cooldown.** One attack every 30 seconds, enforced by the server. Missiles are spent on launch; defenses are reusable.
 - **People.** Every country has live people in `country_people` (`GET /api/people`): population from its real-world figure, births and deaths that follow its wealth, a mood that drifts toward its regime minus taxes and inflation, war dead, refugees and manpower. Tax follows the people left and their mood; below the revolt line the country loses integrity. Every strike kills civilians in proportion to the damage and the crews of the tanks and batteries it burns, a landed 10% strike takes a battery with it, and a captured country loses its garrison — the battle response reports `civilianLosses` and `militaryLosses`.
 - **Diplomacy.** Trust -100..+100 between every pair of countries, four treaty kinds with daily upkeep, three-level sanctions that cut income, tax and mood, a Security Council of 10 with 60% majority and vetoes, official war declarations versus surprise attacks (-8 vs -25 world standing), and three levels of spy networks with daily bills. All of it on `/api/diplomacy*` (`migrations/0007_diplomacy.sql`).
+- **Real war.** Every country is split into its real provinces (245 of them, `migrations/0008_war.sql`), each with a share of the population, an economic weight, a garrison drawn from its own adults and infrastructure in `country_assets`: a refinery, a port, a power plant and barracks in every province, and the government and airport in the capital. A strike can name what it aims at (`targets` in `POST /api/attacks`); broken assets keep cutting income, tax, mood, interception and garrison strength until the owner pays to rebuild them (`POST /api/infrastructure/repair`). Only ground troops take land: `POST /api/invasions` sends soldiers and tanks province by province, the garrison and its barracks defend, a won battle occupies the province, and only when every province has fallen does the country change hands. Occupied land pays tribute every day, and killing too many civilians costs world standing — twice that share brings a Security Council sanction.
 - **News.** 33 stories in `src/news-catalogue.ts`: oil shocks, chip shortages, sanctions, droughts, earthquakes, strikes, coups, a war economy. A world story touches everyone (income, taxes, upkeep, prices, inflation, even the damage a warhead does); a country story touches only the country it names. New stories are filed every few hours, expire on their own and cap at three world and six country stories; `GET /api/news` lists what is running and what it does to your own country (`news_events`, `migrations/0005_news.sql`).
 
 All numbers live in [src/config.ts](src/config.ts): change a price, a damage value or the starting money there, deploy, and the API follows. The traits themselves are in [src/country-traits.ts](src/country-traits.ts).
@@ -90,6 +91,10 @@ The full reference with request and response examples is in [API.md](API.md).
 | `GET` | `/api/countries/:id` | – | One country |
 | `POST` | `/api/attacks` | player | Launch missiles |
 | `GET` | `/api/attacks` | player | Battle reports |
+| `GET` | `/api/countries/:id/provinces` | – | Provinces, garrisons and infrastructure |
+| `POST` | `/api/invasions` | player | Storm one province with troops and tanks |
+| `POST` | `/api/infrastructure/repair` | player | Rebuild what was hit |
+| `GET` | `/api/war` | player | Provinces, occupations, tribute and war crimes |
 | `GET` | `/api/leaderboard` | – | Richest players |
 | `POST` | `/api/admin/referrals` | admin | Create a code |
 | `GET` | `/api/admin/referrals` | admin | List codes and their use |

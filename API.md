@@ -495,6 +495,158 @@ Player auth. Battles where the player attacked or was attacked, newest first. `l
 }
 ```
 
+## War on the ground
+
+A country is not one health bar any more. It is provinces (`country_provinces`, seeded for all 40
+countries in `migrations/0008_war.sql` with their real regions, share of the population and economic
+weight), and every province holds the infrastructure a war aims at in `country_assets`: one
+`refinery` where the country pumps oil, one `port` on the coast, `power-plant` and `barracks` in every
+province, and `capital` plus `airport` in the seat of government. Health runs 100 down to 0 and stays
+there until someone pays to rebuild it.
+
+### `GET /api/countries/:id/provinces`
+
+Public. The provinces of one country with their people, the soldiers who would defend them, who
+occupies them now, and the health of every asset.
+
+```json
+{
+  "countryId": "iran",
+  "provinces": [
+    {
+      "id": "tehran",
+      "nameFa": "تهران",
+      "isCapital": true,
+      "weight": 9,
+      "population": 16482000,
+      "garrison": 59335,
+      "occupiedBy": null,
+      "occupiedByName": null,
+      "assets": [
+        { "id": "iran-tehran-barracks", "kind": "barracks", "nameFa": "پادگان تهران", "health": 100, "destroyed": false },
+        { "id": "iran-tehran-capital", "kind": "capital", "nameFa": "کاخ حکومت تهران", "health": 100, "destroyed": false }
+      ]
+    }
+  ]
+}
+```
+
+The garrison is the province's own adults under arms (`MANPOWER_SHARE × GARRISON_READINESS`), raised
+by a standing barracks and by the capital's prepared defences.
+
+### `POST /api/attacks` with `targets`
+
+The same attack as above, with an optional `targets` list. Every missile that gets through the
+batteries and the tanks is aimed at one of the targets in order (the list is cycled when there are
+more missiles than targets); each takes `damage / ASSET_DAMAGE_PER_MISSILE` health points — 10 for an
+M1, 33 for an M2, 83 for an M3.
+
+```json
+{
+  "countryId": "iraq",
+  "missiles": [{ "itemId": "missile_1", "quantity": 4 }],
+  "targets": [{ "kind": "refinery" }, { "provinceId": "baghdad", "kind": "power-plant" }]
+}
+```
+
+The response carries the ordinary battle fields plus `targets`, one entry per asset that was hit:
+
+```json
+{
+  "targets": [
+    { "assetId": "iraq-eastern-refinery", "kind": "refinery", "nameFa": "پالایشگاه شرقیه",
+      "provinceId": "eastern", "healthBefore": 100, "healthAfter": 60, "destroyed": false }
+  ]
+}
+```
+
+A hit refinery cuts mine income by up to 30%, a destroyed power plant cuts tax by 25% and mood by 12,
+a broken port or airport takes 30% off the country's interception, damaged barracks weaken every
+garrison by up to 35%, and rubble in the capital adds up to 60% more civilian deaths per strike. All
+of it lands on the owner of the country through `GET /api/me` (`war`) and `accrueIncome`. The whole
+country-wide barrage without `targets` behaves exactly as before.
+
+Civilian deaths around the targets are added to the battle's `civilianLosses`, and a strike or battle
+that kills a large share of a nation (`WAR_CRIME_SHARE`, 0.5%) is recorded as a war crime: world
+standing falls, the attacker's own people lose 8 mood, and twice that share (`ATROCITY_SHARE`, 2%)
+also brings a Security Council sanction on the country attacked.
+
+### `POST /api/invasions`
+
+Player auth, `Idempotency-Key` supported. Ground war: only soldiers take land. The attacker sends
+`soldiers` from its own people (`MANPOWER_SHARE` of the home country's population can be called up) and
+`tanks` from its depots (`tank_1`, 400 soldiers of assault strength each). The defender answers with
+the province garrison plus any tanks its owner still has.
+
+```json
+{ "countryId": "kuwait", "provinceId": "capital", "tanks": 2, "troops": 80000 }
+```
+
+```json
+{
+  "id": "inv_lx2k_9a1b",
+  "at": 1796730512,
+  "country": { "id": "kuwait", "name": "Kuwait", "nameFa": "کویت" },
+  "province": { "id": "capital", "nameFa": "العاصمه" },
+  "won": true,
+  "attackerTroops": 80000,
+  "defenderGarrison": 11037,
+  "attackerPower": 80800,
+  "defenderPower": 11037,
+  "tanks": 2,
+  "tanksLost": 1,
+  "attackerLosses": 2694,
+  "defenderLosses": 7726,
+  "civilianLosses": 4914,
+  "occupied": true,
+  "countryCaptured": false
+}
+```
+
+`won` is `attackerPower / (attackerPower + defenderPower) >= INVASION_WIN_RATIO` (0.55) — no dice. A
+won battle marks the province `occupied_by` the attacker and keeps it until the country changes hands.
+When **every** province of a country is occupied by the same player, the country is handed over:
+owner, full integrity, provinces cleared, the defender's `attacks_lost` incremented and, if that was
+their last country, removed from the game. Both sides bury their dead in `country_people`, and the
+civilians of the province are counted against the attacker (same war-crime rules as above).
+
+Errors: `400` without a tank, without `INVASION_MIN_TROOPS` soldiers, for more soldiers than you can
+call up or more tanks than you own, and for your own country or one you already hold; `404` for an
+unknown country or province; `409` for a province your troops already hold.
+
+### `POST /api/infrastructure/repair`
+
+Player auth. Rebuilds an asset in a country you hold: `{ "assetId": "iran-tehran-power", "points": 25 }`
+(`points` optional, capped at 25). Costs `points × $500,000`.
+
+```json
+{ "assetId": "iran-tehran-power", "nameFa": "نیروگاه تهران", "healthBefore": 40,
+  "healthAfter": 65, "points": 25, "cost": 12500000, "money": 487500000 }
+```
+
+Errors: `404` when the asset is not in a country you own, `409` when it is already whole, `400` when
+the balance cannot pay.
+
+### `GET /api/war`
+
+Player auth. Everything a commander needs: the provinces of the countries held (`provinces`), the
+land occupied in other countries (`occupied`), the daily `tribute` those provinces pay, the war crimes
+on record (`crimes`) and the last 20 ground battles (`invasions`).
+
+```json
+{
+  "occupied": [{ "countryId": "kuwait", "countryName": "کویت", "provinceId": "capital",
+    "nameFa": "العاصمه", "since": 1796730512, "garrison": 11037 }],
+  "tribute": { "perDay": 7426190, "provinces": [{ "countryId": "kuwait", "provinceId": "capital",
+    "nameFa": "العاصمه", "perDay": 7426190 }] },
+  "crimes": [{ "kind": "atrocity", "countryId": "iraq", "civilianDeaths": 1000000,
+    "shareBp": 232, "at": 1796730512 }]
+}
+```
+
+Tribute is `TRIBUTE_DAILY_BP` (0.01%) of the occupied province's wealth a day and is credited with
+the rest of the income; `GET /api/me` reports it as `tributePerDay`.
+
 ## Leaderboard
 
 ### `GET /api/leaderboard`

@@ -328,3 +328,56 @@ export const INTEL_LEVELS = [
 	{ level: 3, dailyCost: 9_000_000, setupCost: 80_000_000 },
 ] as const;
 export const INTEL_MAX_LEVEL = 3;
+
+/**
+ * Real war. A country is a set of provinces; a province is held by whoever can
+ * put soldiers in it. Ground troops defend their own soil, so the garrison of a
+ * province comes from its people, and every barracks standing raises it.
+ */
+export const ASSET_HEALTH_MAX = 100;
+/** Missile damage divided by this becomes health points taken off the target. */
+export const ASSET_DAMAGE_PER_MISSILE = 12;
+/** Share of a province's manpower that is under arms and defending it. */
+export const GARRISON_READINESS = 0.45;
+/** Ground strength of one tank, in soldiers. */
+export const TANK_ASSAULT_TROOPS = 400;
+/** Share of the defending garrison (or assaulting troops) lost in one battle. */
+export const INVASION_LOSS_SHARE = 0.25;
+/** The attacker must bring at least this many soldiers to storm a province. */
+export const INVASION_MIN_TROOPS = 1_000;
+/** Power ratio a ground attack needs to take the province. */
+export const INVASION_WIN_RATIO = 0.55;
+/** A capital is dug in: this raises its defence. */
+export const CAPITAL_DEFENCE_BONUS = 0.25;
+/** Civilians killed per battle, as a share of the province's people. */
+export const URBAN_COMBAT_CASUALTY_SHARE = 0.0015;
+/** An undeclared ground invasion costs world standing. */
+export const INVASION_STANDING_COST = 6;
+export const SURPRISE_INVASION_STANDING_COST = 20;
+
+/**
+ * What damaged infrastructure does to the country that owns it. Every number is
+ * the effect of the asset being reduced from full health to rubble.
+ */
+export const INFRA_REFINERY_INCOME_PCT = 30;
+export const INFRA_POWER_TAX_PCT = 25;
+export const INFRA_POWER_HAPPINESS = 12;
+export const INFRA_PORT_INTERCEPTION_PCT = 30;
+export const INFRA_BARRACKS_DEFENCE_PCT = 35;
+export const INFRA_CAPITAL_EXTRA_CASUALTY_PCT = 60;
+/** Repairing one health point of an asset costs this much. */
+export const INFRA_REPAIR_COST_PER_POINT = 500_000;
+/** One repair order fixes up to this many points. */
+export const INFRA_REPAIR_MAX_POINTS = 25;
+
+/** Occupied provinces pay this share of their daily wealth to the occupier. */
+export const TRIBUTE_DAILY_BP = 1;
+/** Civilians killed in one strike or battle that the world calls a massacre. */
+export const WAR_CRIME_SHARE = 0.005;
+export const WAR_CRIME_STANDING_COST = 20;
+/** Beyond this share of a nation dead in one go, the Security Council moves. */
+export const ATROCITY_SHARE = 0.02;
+export const ATROCITY_STANDING_COST = 35;
+export const ATROCITY_SANCTION_SEVERITY = 2;
+/** The attacker's own people blame their government for a bloody war. */
+export const WAR_WEARINESS_HAPPINESS = 8;

@@ -11,6 +11,7 @@ import { NEUTRAL_EFFECTS, applyPct, captureThreshold } from './country-effects';
 import { changeWorldStanding, relationOf, setAtWar, setTrust } from './diplomacy';
 import { accrueIncome, projectedIntegrity } from './economy';
 import { activeNews, newsEffectsFor, spawnNews } from './news';
+import { addCivilianDeaths, recordAtrocity, strikeTargets, warEffectsFor, type StrikeHit, type StrikeTargetInput } from './war';
 import { recordWarLosses } from './people';
 import { settleCountryLoss } from './players';
 import { profileOfCountry } from './profiles';
@@ -38,6 +39,8 @@ export interface AttackResolution {
 	armorAbsorbed: number;
 	damage: number;
 	tanksLost: number;
+	/** The missiles that got through the batteries and the armour. */
+	surviving: IncomingMissile[];
 }
 
 /**
@@ -81,6 +84,7 @@ export function resolveAttack(missiles: IncomingMissile[], defenses: DefenseUnit
 		armorAbsorbed,
 		damage: remaining,
 		tanksLost,
+		surviving: pool,
 	};
 }
 
@@ -89,6 +93,8 @@ export interface AttackRequest {
 	missiles: MissileLaunch[];
 	/** True to declare war first: honest, and cheaper in world standing. */
 	declared?: boolean;
+	/** Optional: the refineries, power plants, ports, airports and barracks to aim at. */
+	targets?: StrikeTargetInput[];
 }
 
 /** A surprise attack is a strike on a country you were at peace with. */
@@ -138,6 +144,8 @@ export interface BattleOutcome {
 	ownerIdAfter: string;
 	/** True when that was the defender's last country, so they left the game. */
 	defenderEliminated: boolean;
+	/** What the strike broke, when targets were named. */
+	targets: StrikeHit[];
 }
 
 export async function launchAttack(
@@ -207,6 +215,9 @@ export async function launchAttack(
 	const defenderProfile = await profileOfCountry(db, country.id);
 	const defenderEffects = defenderProfile?.effects ?? NEUTRAL_EFFECTS;
 	const defenderNews = newsEffectsFor(await activeNews(db, now), country.id);
+	// A country whose ports and airports are rubble cannot bring in the parts that
+	// keep its batteries working.
+	const defenderWar = await warEffectsFor(db, country.id);
 
 	const defenses: DefenseUnit[] = [];
 	const tanks: TankUnit[] = [];
@@ -216,7 +227,10 @@ export async function launchAttack(
 		if (item.kind === 'defense' && item.capacity) {
 			defenses.push({
 				tier: item.tier ?? 1,
-				capacity: applyPct(applyPct(item.capacity, defenderEffects.interceptPct), defenderNews.interceptPct ?? 0),
+				capacity: applyPct(
+					applyPct(applyPct(item.capacity, defenderEffects.interceptPct), defenderNews.interceptPct ?? 0),
+					defenderWar.interceptionPct,
+				),
 				quantity: entry.quantity,
 			});
 		}
@@ -308,6 +322,16 @@ export async function launchAttack(
 			})
 		: { civilianDeaths: 0, soldierDeaths: 0, happiness: 0, population: 0 };
 
+	// What the missiles that got through actually hit, when the strike named targets.
+	// Rubble on the ground keeps hurting the country long after the smoke clears.
+	const strike = await strikeTargets(db, {
+		countryId: country.id,
+		targets: request.targets ?? [],
+		missiles: resolution.surviving,
+		now,
+	});
+	const civilianLosses = losses.civilianDeaths + strike.civilianDeaths;
+
 	statements.push(
 		captured
 			? db
@@ -315,6 +339,13 @@ export async function launchAttack(
 					.bind(attacker.id, now, country.id)
 			: db.prepare('UPDATE countries SET integrity = ?, integrity_at = ? WHERE id = ?').bind(integrityAfter, now, country.id),
 	);
+
+	// Whoever held land in a country that just changed hands answers to the new flag.
+	if (captured) {
+		statements.push(
+			db.prepare('UPDATE country_provinces SET occupied_by = NULL, occupied_at = NULL WHERE country_id = ?').bind(country.id),
+		);
+	}
 
 	statements.push(
 		db
@@ -330,8 +361,8 @@ export async function launchAttack(
 		db
 			.prepare(
 				`INSERT INTO battles (id, attacker_id, defender_id, country_id, created_at, missiles_json, intercepted,
-				 raw_damage, damage, tanks_lost, captured, integrity_after, civilian_losses, military_losses, surprise)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				 raw_damage, damage, tanks_lost, captured, integrity_after, civilian_losses, military_losses, surprise, targets_json)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			)
 			.bind(
 				battleId,
@@ -346,13 +377,31 @@ export async function launchAttack(
 				resolution.tanksLost,
 				captured ? 1 : 0,
 				finalIntegrity,
-				losses.civilianDeaths,
+				civilianLosses,
 				losses.soldierDeaths,
 				wasSurprise ? 1 : 0,
+				strike.hits.length > 0 ? JSON.stringify(strike.hits) : null,
 			),
 	);
 
 	await db.batch(statements);
+
+	// People killed around the targets are buried after the strike, in the same country.
+	if (defenderProfile && strike.civilianDeaths > 0) {
+		await addCivilianDeaths(db, country.id, strike.civilianDeaths, now);
+	}
+
+	// A strike that kills a large share of a nation costs standing, and twice that
+	// share brings the Security Council in.
+	if (defenderProfile && civilianLosses > 0) {
+		await recordAtrocity(db, {
+			attackerId: attacker.id,
+			countryId: country.id,
+			civilianDeaths: civilianLosses,
+			population: losses.population || defenderProfile.population,
+			now,
+		});
+	}
 
 	// A player whose last country has fallen is out of the game for good.
 	const defenderEliminated = captured && defenderId ? await settleCountryLoss(db, defenderId) : false;
@@ -380,12 +429,13 @@ export async function launchAttack(
 		integrityBefore,
 		integrityAfter: finalIntegrity,
 		captured,
-		civilianLosses: losses.civilianDeaths,
+		civilianLosses,
 		militaryLosses: losses.soldierDeaths,
-		people: { population: losses.population, happiness: losses.happiness },
+		people: { population: Math.max(0, losses.population - strike.civilianDeaths), happiness: losses.happiness },
 		surprise: wasSurprise,
 		ownerIdAfter: captured ? attacker.id : (defenderId ?? ''),
 		defenderEliminated,
+		targets: strike.hits,
 	};
 }
 

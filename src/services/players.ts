@@ -96,6 +96,7 @@ export interface PlayerView {
 	incomePerDay: number;
 	mineIncomePerDay: number;
 	taxPerDay: number;
+	tributePerDay: number;
 	taxRateCents: number;
 	upkeepPerDay: number;
 	interestPerDay: number;
@@ -166,6 +167,7 @@ export async function buildPlayerView(db: D1Database, player: PlayerRow, now: nu
 		incomePerDay: accrued.incomePerDay,
 		mineIncomePerDay: accrued.mineIncomePerDay,
 		taxPerDay: accrued.taxPerDay,
+		tributePerDay: accrued.tributePerDay,
 		taxRateCents: accrued.player.tax_rate_cents,
 		upkeepPerDay: accrued.upkeepPerDay,
 		interestPerDay: accrued.interestPerDay,
