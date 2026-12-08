@@ -3,13 +3,15 @@ import type { PlayerRow } from '../db';
 import { badRequest, insufficientFunds, notFound } from '../http/errors';
 import { applyPct, type Effects } from './country-effects';
 import { accrueIncome } from './economy';
+import { priceOf, recordPurchase } from './market';
 import { buildPlayerView, type PlayerView } from './players';
 
 /** What a player actually pays for an item once their country's industry is counted. */
-export function priceFor(item: GameItem, effects: Effects): number {
-	if (item.kind === 'missile') return applyPct(item.price, effects.missileCostPct);
-	if (item.kind === 'defense') return applyPct(item.price, effects.defenseCostPct);
-	return item.price;
+export function priceFor(item: GameItem, effects: Effects, marketPrice?: number): number {
+	const base = marketPrice ?? item.price;
+	if (item.kind === 'missile') return applyPct(base, effects.missileCostPct);
+	if (item.kind === 'defense') return applyPct(base, effects.defenseCostPct);
+	return base;
 }
 
 export interface PurchaseResult {
@@ -34,7 +36,8 @@ export async function buyItem(
 	if (!item) throw notFound(`Unknown item: ${itemId}`);
 
 	const { player, effects } = await accrueIncome(db, playerInput, now);
-	const cost = priceFor(item, effects) * quantity;
+	const marketPrice = await priceOf(db, item.id, now);
+	const cost = priceFor(item, effects, marketPrice) * quantity;
 	if (cost > player.money) {
 		throw insufficientFunds(`This costs $${cost.toLocaleString('en-US')} and you have $${player.money.toLocaleString('en-US')}`);
 	}
@@ -50,6 +53,9 @@ export async function buyItem(
 	]);
 
 	if (results[0].meta.changes === 0) throw insufficientFunds('Your balance changed while buying, try again');
+
+	// The purchase itself moves the market: less stock on the shelf, more demand.
+	await recordPurchase(db, item.id, quantity, now);
 
 	return {
 		item,

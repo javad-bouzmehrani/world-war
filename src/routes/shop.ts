@@ -5,18 +5,27 @@ import { json } from '../http/responses';
 import type { Router } from '../http/router';
 import { intField, requireObject, stringField } from '../http/validate';
 import { capitalProfile } from '../services/profiles';
+import { marketQuotes } from '../services/market';
 import { buyItem, priceFor } from '../services/shop';
 
 export function registerShopRoutes(router: Router): void {
 	router.get('/api/shop', async (c) => {
+		const now = Math.floor(Date.now() / 1000);
+		const quotes = await marketQuotes(c.env.DB, now);
+		const market = new Map(quotes.items.map((quote) => [quote.itemId, quote.price]));
 		const player = await optionalPlayer(c);
-		if (!player) return json({ items: CATALOG });
 		// A signed-in player sees their own prices: industry turns some items cheaper.
-		const profile = await capitalProfile(c.env.DB, player);
+		const profile = player ? await capitalProfile(c.env.DB, player) : null;
 		const effects = profile?.effects;
-		if (!effects) return json({ items: CATALOG });
+
 		return json({
-			items: CATALOG.map((item) => ({ ...item, basePrice: item.price, price: priceFor(item, effects) })),
+			inflationBp: quotes.inflationBp,
+			items: CATALOG.map((item) => {
+				const marketPrice = market.get(item.id) ?? item.price;
+				return effects
+					? { ...item, price: priceFor(item, effects, marketPrice), basePrice: marketPrice }
+					: { ...item, price: marketPrice };
+			}),
 		});
 	});
 

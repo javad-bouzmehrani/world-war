@@ -4,7 +4,6 @@
  * the same numbers, which is what makes the balance testable.
  */
 
-import { TAX_INCOME_COEFFICIENT } from '../config';
 import { findTrait, type CountryTrait, type TraitEffectKey, type TraitEffects } from '../country-traits';
 
 export type Effects = Record<TraitEffectKey, number>;
@@ -44,16 +43,6 @@ export function effectsFromTraitIds(traitIds: readonly string[]): Effects {
 /** `1000` and `12` give `1120`; negative percentages work the same way. */
 export function applyPct(base: number, pct: number): number {
 	return Math.round(base * (1 + pct / 100));
-}
-
-/**
- * Tax the people of a country pay each day: the square root of population times
- * the square root of GDP per head, so a country of a billion poor people and a
- * city-state of five million rich ones land in the same order of magnitude.
- */
-export function populationTaxPerDay(population: number, gdpPerCapita: number): number {
-	if (population <= 0 || gdpPerCapita <= 0) return 0;
-	return Math.round(TAX_INCOME_COEFFICIENT * Math.sqrt(population) * Math.sqrt(gdpPerCapita));
 }
 
 /**

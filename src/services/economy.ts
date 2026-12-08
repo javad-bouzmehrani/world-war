@@ -1,24 +1,43 @@
-import { COUNTRY_REGEN_PER_DAY, INCOME_OFFLINE_CAP_SECONDS, SECONDS_PER_DAY, dailyIncomeOf } from '../config';
+import { COUNTRY_REGEN_PER_DAY, INCOME_OFFLINE_CAP_SECONDS, SECONDS_PER_DAY, UPKEEP_PER_DAY, dailyIncomeOf } from '../config';
 import type { CountryRow, PlayerRow } from '../db';
-import { NEUTRAL_EFFECTS, applyPct, populationTaxPerDay, type Effects } from './country-effects';
+import { creditLimitFor, loanRateBp } from './bank';
+import { NEUTRAL_EFFECTS, applyPct, type Effects } from './country-effects';
+import { tickMarket } from './market';
 import { capitalProfile, type CountryProfile } from './profiles';
 
 export interface AccruedPlayer {
 	player: PlayerRow;
+	/** Mines plus tax, before the army is paid. */
 	incomePerDay: number;
 	mineIncomePerDay: number;
 	taxPerDay: number;
+	/** Salaries, fuel and parts for every missile, battery and tank. */
+	upkeepPerDay: number;
+	interestPerDay: number;
+	netPerDay: number;
 	offlineCapSeconds: number;
 	earned: number;
+	debt: number;
+	creditLimit: number;
+	loanRateBpPerDay: number;
+	inflationBp: number;
 	profile: CountryProfile | null;
 	effects: Effects;
 }
 
 /**
  * Mines pay continuously, so money is credited the moment it is read instead of
- * by a cron. Offline time is capped to keep a returning player from snowballing.
+ * by a cron. On top of the mines, the people of the player's capital pay tax; the
+ * country's traits move both numbers. Offline time is capped, and a country with
+ * strategic depth keeps that cap higher.
+ *
+ * From that income the army is paid every day (crews, fuel, parts) and the World
+ * Bank takes its interest; if the balance cannot cover both, the shortfall
+ * becomes debt and new money, which is what pushes prices up.
  */
 export async function accrueIncome(db: D1Database, player: PlayerRow, now: number): Promise<AccruedPlayer> {
+	const state = await tickMarket(db, now);
+
 	const { results } = await db
 		.prepare('SELECT item_id, quantity FROM inventory WHERE player_id = ? AND quantity > 0')
 		.bind(player.id)
@@ -31,25 +50,54 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 		dailyIncomeOf(results.map((row) => [row.item_id, row.quantity] as [string, number])),
 		effects.incomePct,
 	);
-	const taxPerDay = profile ? applyPct(populationTaxPerDay(profile.population, profile.gdpPerCapita), effects.taxPct) : 0;
-	const incomePerDay = mineIncomePerDay + taxPerDay;
+	// Every person pays the same cents a day, so population is what decides the takings.
+	const taxBase = profile ? Math.round((profile.population * player.tax_rate_cents) / 100) : 0;
+	const taxPerDay = applyPct(taxBase, effects.taxPct);
+	const upkeepPerDay = results.reduce((sum, row) => sum + row.quantity * (UPKEEP_PER_DAY[row.item_id] ?? 0), 0);
+
+	const grossPerDay = mineIncomePerDay + taxPerDay;
+	const netPerDay = grossPerDay - upkeepPerDay;
 	const offlineCapSeconds = Math.round(applyPct(INCOME_OFFLINE_CAP_SECONDS, effects.offlineCapPct));
-
 	const elapsed = Math.min(Math.max(now - player.last_income_at, 0), offlineCapSeconds);
-	const earned = Math.floor((incomePerDay * elapsed) / SECONDS_PER_DAY);
 
-	await db
-		.prepare('UPDATE players SET money = money + ?, last_income_at = ? WHERE id = ?')
-		.bind(earned, now, player.id)
-		.run();
+	const creditLimit = creditLimitFor(grossPerDay);
+	const rateBp = loanRateBp(player.debt, creditLimit);
+	const earned = Math.floor((grossPerDay * elapsed) / SECONDS_PER_DAY);
+	const upkeep = Math.round((upkeepPerDay * elapsed) / SECONDS_PER_DAY);
+	const interest = Math.round((player.debt * rateBp * elapsed) / 10_000 / SECONDS_PER_DAY);
+
+	let money = player.money + earned - upkeep - interest;
+	let debt = player.debt + interest;
+	let printed = 0;
+	if (money < 0) {
+		// Unpaid bills are borrowed from the future: the shortfall becomes debt and money.
+		printed = -money;
+		debt += printed;
+		money = 0;
+	}
+
+	const statements = [
+		db.prepare('UPDATE players SET money = ?, debt = ?, last_income_at = ? WHERE id = ?').bind(money, debt, now, player.id),
+	];
+	if (printed > 0) {
+		statements.push(db.prepare('UPDATE economy_state SET printed = printed + ? WHERE id = 1').bind(printed));
+	}
+	await db.batch(statements);
 
 	return {
-		player: { ...player, money: player.money + earned, last_income_at: now },
-		incomePerDay,
+		player: { ...player, money, debt, last_income_at: now },
+		incomePerDay: grossPerDay,
 		mineIncomePerDay,
 		taxPerDay,
+		upkeepPerDay,
+		interestPerDay: Math.round((debt * rateBp) / 10_000),
+		netPerDay: netPerDay - Math.round((debt * rateBp) / 10_000),
 		offlineCapSeconds,
-		earned,
+		earned: earned - upkeep - interest,
+		debt,
+		creditLimit,
+		loanRateBpPerDay: rateBp,
+		inflationBp: state.inflation_bp,
 		profile,
 		effects,
 	};

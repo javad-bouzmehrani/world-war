@@ -78,8 +78,16 @@ Player auth. Credits any income that accrued since the last call and returns the
   "incomePerDay": 13600000,
   "mineIncomePerDay": 10600000,
   "taxPerDay": 3000000,
+  "taxRateCents": 2,
+  "upkeepPerDay": 80000,
+  "interestPerDay": 0,
+  "netPerDay": 13520000,
   "offlineCapSeconds": 86400,
   "moneyEarned": 5000000,
+  "debt": 0,
+  "creditLimit": 1224000000,
+  "loanRateBpPerDay": 30,
+  "inflationBp": 0,
   "attacksWon": 0,
   "attacksLost": 0,
   "createdAt": 1796730466,
@@ -103,20 +111,100 @@ Player auth. Credits any income that accrued since the last call and returns the
 }
 ```
 
-`moneyEarned` is what this specific call added. `incomePerDay` is mines plus tax: the people of the
-player's capital pay tax every day, and the country's traits move both numbers. `offlineCapSeconds`
-is how much idle time still earns money for this player.
+`moneyEarned` is what this specific call added, after the army was paid and the bank took its
+interest. `incomePerDay` is mines plus tax; `upkeepPerDay` is the daily cost of every unit in
+service; `netPerDay` is what actually reaches the balance. `debt`, `creditLimit` and
+`loanRateBpPerDay` are the state of the World Bank line, and `inflationBp` is the current inflation
+in basis points (100 bp = 1%).
 
 The `capital` is the country the player's referral code granted; when it falls in war the flag moves
 to another country they still hold. A player who holds no country at all is removed from the game and
 their token stops working (`401`).
 
+## Tax
+
+Every person in the capital pays the same number of cents a day, so the takings follow the population:
+at the 2-cent default Iran (91.5M people) collects about $1.9M a day and Singapore (5.8M) about $117k.
+The country's `taxPct` trait applies on top.
+
+### `POST /api/policy/tax`
+
+Player auth. Sets the tax per person per day, in cents, from `0` to `100`.
+
+```json
+{ "cents": 20 }
+```
+
+```json
+{ "taxRateCents": 20, "taxPerDay": 19412361, "incomePerDay": 19412361 }
+```
+
+## The market
+
+Prices are not fixed. Every purchase takes stock off the world market and adds demand, so the next
+unit costs more; the world produces more stock every day and demand fades, so prices come back. On
+top of that sits **inflation**: money printed by World Bank loans and by unpaid army salaries raises
+every price, and fades on its own.
+
+### `GET /api/market`
+
+No auth. The price list with the numbers behind it.
+
+```json
+{
+  "inflationBp": 512,
+  "items": [
+    { "itemId": "missile_1", "basePrice": 3000000, "price": 3300000, "supply": 12, "demand": 8, "changePct": 10 }
+  ]
+}
+```
+
+## World Bank
+
+### `GET /api/bank`
+
+Player auth. The credit line (ninety days of income, capped at $3B), what is still available, the
+daily interest — 0.30% at the start of the line, up to 1.20% when it is nearly used up — and the
+open loans.
+
+```json
+{
+  "debt": 100000000,
+  "creditLimit": 174723240,
+  "available": 74723240,
+  "rateBpPerDay": 81,
+  "minAmount": 10000000,
+  "money": 600000000,
+  "loans": [{ "id": "…", "principal": 100000000, "balance": 100000000, "rateBpPerDay": 81, "takenAt": 1796730466, "dueAt": 1797335266 }]
+}
+```
+
+### `POST /api/bank/borrow`
+
+Player auth. `{ "amount": 100000000 }` — at least $10M and no more than `available`. Borrowing adds
+money and debt and prints new money, which shows up as inflation on the next market tick.
+
+### `POST /api/bank/repay`
+
+Player auth. `{ "amount": 40000000 }` — pays the oldest loan first and lowers `debt`.
+
+## Army salaries
+
+Every unit in service costs money every day (`UPKEEP_PER_DAY` in `src/config.ts`): a battery needs a
+crew on duty and power for its radar, a tank burns fuel, a missile needs storage and handling. If the
+balance cannot pay the bill, the shortfall becomes World Bank debt rather than free units.
+
+| Unit | Cost a day |
+| --- | --- |
+| M1 / M2 / M3 missile | $40k / $120k / $400k |
+| D1 / D2 / D3 battery | $200k / $600k / $1.5M |
+| Tank | $250k |
+
 ## Country sheets and traits
 
 Every country has a real sheet: land area in km², population, climate, regime, GDP per head and
 region, stored in `country_profiles` (`migrations/0003_country_profiles.sql`). Population and land
-are the UN / World Bank figures; the people of a country pay a daily tax worked out from its
-population and GDP per head.
+are the UN / World Bank figures.
 
 On top of that every country has exactly two **national traits** (`src/country-traits.ts`): real
 advantages such as a missile industry, a merchant fleet or mountain passes. A trait is a set of
@@ -143,7 +231,8 @@ Attackers use their own capital's traits; the attacked country defends with its 
 
 ### `GET /api/shop`
 
-No auth (or player auth for personal prices). The catalog is served from the worker, so the app never hard-codes prices.
+The catalog is served from the worker, so the app never hard-codes prices. The `price` is the current
+market price (see `GET /api/market`), so it moves with supply, demand and inflation.
 
 ```json
 {

@@ -96,8 +96,16 @@ export interface PlayerView {
 	incomePerDay: number;
 	mineIncomePerDay: number;
 	taxPerDay: number;
+	taxRateCents: number;
+	upkeepPerDay: number;
+	interestPerDay: number;
+	netPerDay: number;
 	offlineCapSeconds: number;
 	moneyEarned: number;
+	debt: number;
+	creditLimit: number;
+	loanRateBpPerDay: number;
+	inflationBp: number;
 	attacksWon: number;
 	attacksLost: number;
 	createdAt: number;
@@ -148,8 +156,16 @@ export async function buildPlayerView(db: D1Database, player: PlayerRow, now: nu
 		incomePerDay: accrued.incomePerDay,
 		mineIncomePerDay: accrued.mineIncomePerDay,
 		taxPerDay: accrued.taxPerDay,
+		taxRateCents: accrued.player.tax_rate_cents,
+		upkeepPerDay: accrued.upkeepPerDay,
+		interestPerDay: accrued.interestPerDay,
+		netPerDay: accrued.netPerDay,
 		offlineCapSeconds: accrued.offlineCapSeconds,
 		moneyEarned: accrued.earned,
+		debt: accrued.debt,
+		creditLimit: accrued.creditLimit,
+		loanRateBpPerDay: accrued.loanRateBpPerDay,
+		inflationBp: accrued.inflationBp,
 		attacksWon: accrued.player.attacks_won,
 		attacksLost: accrued.player.attacks_lost,
 		createdAt: accrued.player.created_at,

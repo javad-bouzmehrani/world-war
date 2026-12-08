@@ -52,11 +52,62 @@ export const TRAIT_POWER_WEIGHTS: Record<
 };
 
 /**
- * A country also collects tax from its people: the square root of population
- * times the square root of GDP per head, so a huge poor country does not dwarf a
- * small rich one. Iran (89M, $4.5k) earns about $3.2M a day this way.
+ * Tax is collected per person, per day, in cents: at the 2-cent default Iran
+ * (91.5M people) pays about $1.8M a day and Singapore (5.8M) about $117k — the
+ * size of the population is what decides it.
  */
-export const TAX_INCOME_COEFFICIENT = 5;
+export const TAX_RATE_DEFAULT_CENTS = 2;
+export const TAX_RATE_MAX_CENTS = 100;
+
+/**
+ * Keeping a unit in service costs money every day: crews draw a salary, tanks
+ * burn fuel, radars need power and spare parts. A missile is a round of
+ * ammunition, a defense battery is a crew that stays on duty, so a battery costs
+ * many times a missile of its own tier.
+ */
+export const UPKEEP_PER_DAY: Record<string, number> = {
+	missile_1: 40_000,
+	missile_2: 120_000,
+	missile_3: 400_000,
+	defense_1: 200_000,
+	defense_2: 600_000,
+	defense_3: 1_500_000,
+	tank_1: 250_000,
+};
+
+/**
+ * The market: every purchase takes stock off the world market and adds demand,
+ * and every day the world produces more stock, so prices drift back home. The
+ * price stays inside MARKET_MIN_RATIO..MARKET_MAX_RATIO of the catalogue price
+ * whatever the inflation is.
+ */
+export const MARKET_MIN_RATIO = 0.6;
+export const MARKET_MAX_RATIO = 3;
+export const MARKET_ELASTICITY = 0.8;
+export const MARKET_DAILY_SUPPLY = 20;
+export const MARKET_DEMAND_HALF_LIFE_HOURS = 12;
+export const MARKET_TICK_SECONDS = 60;
+
+/**
+ * Inflation is money printed against the money that already exists: World Bank
+ * loans and unpaid army salaries are new money, and prices follow it. It fades
+ * on its own as the printed money is absorbed.
+ */
+export const INFLATION_MAX_BP = 3000;
+export const INFLATION_DECAY_BP_PER_DAY = 50;
+export const INFLATION_PRINT_FACTOR = 0.3;
+
+/**
+ * World Bank credit: the line is 90 days of the country's income, the daily
+ * interest starts at 0.30% and climbs to 1.20% as the debt eats the line.
+ */
+export const LOAN_MIN_RATE_BP_PER_DAY = 30;
+export const LOAN_MAX_RATE_BP_PER_DAY = 120;
+export const LOAN_RATE_RISE_BP = 90;
+export const LOAN_TERM_DAYS = 7;
+export const LOAN_INCOME_DAYS = 90;
+export const LOAN_LIMIT_CAP = 3_000_000_000;
+export const LOAN_MIN_AMOUNT = 10_000_000;
 
 export type ItemKind = 'mine' | 'missile' | 'defense' | 'tank';
 

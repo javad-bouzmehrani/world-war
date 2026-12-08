@@ -1,0 +1,57 @@
+/**
+ * The economic controls a player has: the world market, World Bank credit and
+ * the tax rate their own people pay.
+ */
+
+import { requirePlayer } from '../auth';
+import { TAX_RATE_MAX_CENTS } from '../config';
+import { json } from '../http/responses';
+import type { Router } from '../http/router';
+import { intField, requireObject } from '../http/validate';
+import { loanStatus, repayLoan, takeLoan } from '../services/bank';
+import { accrueIncome } from '../services/economy';
+import { marketQuotes } from '../services/market';
+import { buildPlayerView } from '../services/players';
+
+export function registerEconomyRoutes(router: Router): void {
+	router.get('/api/market', async (c) => json(await marketQuotes(c.env.DB, Math.floor(Date.now() / 1000))));
+
+	router.get('/api/bank', async (c) => {
+		const player = await requirePlayer(c);
+		const now = Math.floor(Date.now() / 1000);
+		const accrued = await accrueIncome(c.env.DB, player, now);
+		const status = await loanStatus(c.env.DB, accrued.debt, accrued.incomePerDay);
+		return json({ ...status, money: accrued.player.money });
+	});
+
+	router.post('/api/bank/borrow', async (c) => {
+		const player = await requirePlayer(c);
+		const body = requireObject(c.body);
+		const amount = intField(body, 'amount', { min: 1 });
+		const now = Math.floor(Date.now() / 1000);
+		const accrued = await accrueIncome(c.env.DB, player, now);
+		const result = await takeLoan(c.env.DB, accrued.player, amount, now, accrued.incomePerDay);
+		return json(result, { status: 201 });
+	});
+
+	router.post('/api/bank/repay', async (c) => {
+		const player = await requirePlayer(c);
+		const body = requireObject(c.body);
+		const amount = intField(body, 'amount', { min: 1 });
+		const now = Math.floor(Date.now() / 1000);
+		const accrued = await accrueIncome(c.env.DB, player, now);
+		const result = await repayLoan(c.env.DB, accrued.player, amount, now, accrued.incomePerDay);
+		return json(result);
+	});
+
+	router.post('/api/policy/tax', async (c) => {
+		const player = await requirePlayer(c);
+		const body = requireObject(c.body);
+		const cents = intField(body, 'cents', { min: 0, max: TAX_RATE_MAX_CENTS });
+		const now = Math.floor(Date.now() / 1000);
+
+		await c.env.DB.prepare('UPDATE players SET tax_rate_cents = ? WHERE id = ?').bind(cents, player.id).run();
+		const view = await buildPlayerView(c.env.DB, { ...player, tax_rate_cents: cents }, now);
+		return json({ taxRateCents: view.taxRateCents, taxPerDay: view.taxPerDay, incomePerDay: view.incomePerDay });
+	});
+}
