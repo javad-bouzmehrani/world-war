@@ -185,14 +185,14 @@ export const APP_CSS = String.raw`
 	border: 1px solid var(--border);
 }
 
-.row__main { flex: 1; min-width: 0; display: grid; gap: 4px; }
-.row__title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--fs-sm); font-weight: 700; min-width: 0; }
+.row__main { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.row__title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--fs-sm); font-weight: 700; min-width: 0; line-height: 1.45; }
 .row__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row__meta { font-size: var(--fs-xs); color: var(--faint); display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.row__meta { font-size: var(--fs-xs); color: var(--faint); display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; line-height: 1.5; }
 .row__meta > span { min-width: 0; }
 .row__end { flex: none; display: flex; align-items: center; gap: var(--s2); }
 
-.row .bar { margin-top: 2px; }
+.row .bar { margin-top: 4px; }
 
 /* ---------- globe ---------- */
 
@@ -254,7 +254,7 @@ export const APP_CSS = String.raw`
 
 .map-tools { display: grid; gap: var(--s2); }
 .map-groups { display: grid; gap: var(--s4); }
-.map-group h3 { font-size: var(--fs-sm); color: var(--muted); margin-bottom: var(--s1); display: flex; align-items: center; gap: var(--s2); }
+.map-group h3 { font-size: var(--fs-sm); color: var(--muted); line-height: 1.5; margin-bottom: var(--s2); display: flex; align-items: center; gap: var(--s2); }
 .map-group h3 .count { font-family: var(--font-data); color: var(--faint); font-size: var(--fs-xs); }
 
 /* ---------- shop ---------- */
