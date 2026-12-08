@@ -6,7 +6,7 @@ useFreshDatabase();
 
 describe('health and catalog', () => {
 	it('answers the root and the health route', async () => {
-		const root = await api('/');
+		const root = await api('/api');
 		expect(root.status).toBe(200);
 		expect(root.body.name).toBe('world-war');
 
