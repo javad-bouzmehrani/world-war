@@ -22,6 +22,8 @@ interface GlobeHarness {
 	setView: (width: number, height: number, yaw: number, pitch: number) => void;
 	project: (lon: number, lat: number) => [number, number, number];
 	hit: (x: number, y: number) => string | null;
+	near: (x: number, y: number) => string | null;
+	centroid: (id: string) => [number, number];
 }
 
 function harness(data: Record<string, number[][]>): GlobeHarness {
@@ -43,7 +45,9 @@ function harness(data: Record<string, number[][]>): GlobeHarness {
 				var radius = Math.min(globe.width, globe.height) * 0.45;
 				return globeProject(lon, lat, radius, globe.width / 2, globe.height / 2);
 			},
-			hit: function (x, y) { return globeHitTest(x, y); }
+			hit: function (x, y) { return globeHitTest(x, y); },
+			near: function (x, y) { return globeNearbyHit(x, y); },
+			centroid: function (id) { return globeCentroids()[id]; }
 		};`,
 	);
 
@@ -130,5 +134,46 @@ describe('globe geometry', () => {
 		const farSide = globeView.project(rad(138), rad(36));
 		expect(farSide[2]).toBeLessThan(0);
 		expect(globeView.hit(farSide[0], farSide[1])).not.toBe('japan');
+	});
+
+	it('picks the country facing the player for every one of the 40 countries', async () => {
+		const { countries } = await globe();
+		const globeView = harness(countries);
+		const missed: string[] = [];
+
+		for (const id of Object.keys(countries)) {
+			const anchor = globeView.centroid(id);
+			const pitch = Math.max(-1, Math.min(1, anchor[1]));
+			globeView.setView(390, 380, -anchor[0], pitch);
+			if (globeView.hit(195, 190) !== id) missed.push(id);
+		}
+
+		expect(missed).toEqual([]);
+	});
+
+	it('falls back to the nearest country when a tap lands just off the shape', async () => {
+		const { countries } = await globe();
+		const globeView = harness(countries);
+		const checks: string[] = [];
+
+		for (const id of ['qatar', 'singapore', 'israel', 'japan']) {
+			const anchor = globeView.centroid(id);
+			const pitch = Math.max(-1, Math.min(1, anchor[1]));
+			globeView.setView(390, 380, -anchor[0], pitch);
+			const centre = globeView.project(anchor[0], anchor[1]);
+
+			for (let step = 1; step <= 24; step++) {
+				const x = centre[0] + step;
+				if (globeView.hit(x, centre[1]) !== null) continue;
+				checks.push(`${id}:${step}:${globeView.near(x, centre[1])}`);
+				break;
+			}
+		}
+
+		expect(checks.length).toBeGreaterThan(1);
+		for (const check of checks) {
+			const [id, , picked] = check.split(':');
+			expect(picked, check).toBe(id);
+		}
 	});
 });

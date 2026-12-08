@@ -3,6 +3,8 @@
  * support and boot. Wrapped with the core and views fragments in app-js.ts.
  */
 export const APP_JS_ACTIONS = String.raw`
+	var cooldownTimer = 0;
+
 	function ownedMissiles() {
 		var inv = inventoryMap();
 		var out = [];
@@ -112,10 +114,45 @@ export const APP_JS_ACTIONS = String.raw`
 		);
 	}
 
+	function paintCooldown() {
+		var a = state.attack;
+		var button = overlay.querySelector('[data-action="fire"]');
+		if (!button) return;
+		var left = cooldownLeft();
+		if (left > 0) {
+			button.disabled = true;
+			button.textContent = 'شلیک تا ' + fmt.format(left) + ' ثانیه';
+			return;
+		}
+		if (a.busy) return;
+		button.disabled = false;
+		button.textContent = button.getAttribute('data-label') || 'شلیک';
+	}
+
+	function stopCooldownTicker() {
+		if (cooldownTimer) window.clearInterval(cooldownTimer);
+		cooldownTimer = 0;
+	}
+
+	function startCooldownTicker() {
+		stopCooldownTicker();
+		if (cooldownLeft() <= 0) return;
+		cooldownTimer = window.setInterval(function () {
+			paintCooldown();
+			if (cooldownLeft() <= 0) stopCooldownTicker();
+		}, 1000);
+	}
+
 	function renderSheet(focus) {
 		var a = state.attack;
 		if (!a.country) return;
 		sheetShell(a.result ? attackResultBody(a.result) : attackForm());
+		if (a.result) {
+			stopCooldownTicker();
+		} else {
+			paintCooldown();
+			startCooldownTicker();
+		}
 		if (focus) {
 			var node = overlay.querySelector('[data-autofocus]');
 			if (node) node.focus();
@@ -136,6 +173,7 @@ export const APP_JS_ACTIONS = String.raw`
 	}
 
 	function closeSheet() {
+		stopCooldownTicker();
 		overlay.hidden = true;
 		overlay.innerHTML = '';
 		document.body.style.overflow = '';
@@ -145,8 +183,16 @@ export const APP_JS_ACTIONS = String.raw`
 
 	function fireAttack() {
 		var a = state.attack;
-		if (!a.country || !a.itemId || a.busy) return;
-		if (cooldownLeft() > 0) return;
+		if (!a.country || a.busy) return;
+		if (!a.itemId) {
+			toast('اول یک موشک انتخاب کن.', 'error');
+			return;
+		}
+		var left = cooldownLeft();
+		if (left > 0) {
+			toast('تا حملهٔ بعدی ' + fmt.format(left) + ' ثانیه مانده.', 'error');
+			return;
+		}
 		a.busy = true;
 		var fireButton = overlay.querySelector('[data-action="fire"]');
 		if (fireButton) {

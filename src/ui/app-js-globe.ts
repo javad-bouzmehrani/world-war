@@ -14,6 +14,7 @@ export const APP_JS_GLOBE = String.raw`
 		canvas: null,
 		ctx: null,
 		rings: null,
+		centroids: null,
 		loading: false,
 		failed: false,
 		yaw: -0.55,
@@ -153,31 +154,111 @@ export const APP_JS_GLOBE = String.raw`
 		return [Math.atan2(x, z), Math.asin(Math.max(-1, Math.min(1, y)))];
 	}
 
-	function globeHitTest(px, py) {
+	function globeAnchor(polys) {
+		var ring = polys[0];
+		if (!ring || !ring.length) return null;
+		var n = ring.length / 2;
+		var sx = 0;
+		var sy = 0;
+		var sz = 0;
+		var minLon = Infinity;
+		var maxLon = -Infinity;
+		var minLat = Infinity;
+		var maxLat = -Infinity;
+		for (var i = 0; i < n; i++) {
+			var lon = ring[i * 2];
+			var lat = ring[i * 2 + 1];
+			sx += Math.cos(lat) * Math.sin(lon);
+			sy += Math.sin(lat);
+			sz += Math.cos(lat) * Math.cos(lon);
+			if (lon < minLon) minLon = lon;
+			if (lon > maxLon) maxLon = lon;
+			if (lat < minLat) minLat = lat;
+			if (lat > maxLat) maxLat = lat;
+		}
+		var mean = [Math.atan2(sx, sz), Math.atan2(sy, Math.sqrt(sx * sx + sz * sz))];
+		var best = null;
+		var bestScore = Infinity;
+		function consider(px, py) {
+			if (!globeInsideRings(polys, px, py)) return;
+			var gap = (px - mean[0]) * (px - mean[0]) + (py - mean[1]) * (py - mean[1]);
+			// Prefer a point the globe can actually centre on, so the country faces the player.
+			var score = gap + Math.max(0, Math.abs(py) - 0.9) * 12;
+			if (score < bestScore) {
+				bestScore = score;
+				best = [px, py];
+			}
+		}
+		consider(mean[0], mean[1]);
+		if (!best || Math.abs(mean[1]) > 0.9) {
+			for (var gx = 0; gx <= 12; gx++) {
+				for (var gy = 0; gy <= 12; gy++) {
+					consider(minLon + ((maxLon - minLon) * gx) / 12, minLat + ((maxLat - minLat) * gy) / 12);
+				}
+			}
+		}
+		return best || mean;
+	}
+
+	function globeCentroids() {
+		if (globe.centroids) return globe.centroids;
 		var rings = globeRings();
 		if (!rings) return null;
+		var out = {};
+		Object.keys(rings).forEach(function (id) {
+			var anchor = globeAnchor(rings[id]);
+			if (anchor) out[id] = anchor;
+		});
+		globe.centroids = out;
+		return out;
+	}
+
+	function globeDistance(lat1, lon1, lat2, lon2) {
+		var dLat = lat2 - lat1;
+		var dLon = Math.abs(lon2 - lon1);
+		if (dLon > Math.PI) dLon = Math.PI * 2 - dLon;
+		var mid = Math.cos((lat1 + lat2) / 2);
+		return Math.sqrt(dLat * dLat + dLon * mid * dLon * mid);
+	}
+
+	function globeInsideRings(polys, lon, lat) {
+		for (var p = 0; p < polys.length; p++) {
+			var ring = polys[p];
+			var n = ring.length / 2;
+			var inside = false;
+			for (var i = 0, j = n - 1; i < n; j = i++) {
+				var li = ring[i * 2];
+				var bi = ring[i * 2 + 1];
+				var lj = ring[j * 2];
+				var bj = ring[j * 2 + 1];
+				var shiftI = li + Math.round((lon - li) / (Math.PI * 2)) * Math.PI * 2;
+				var shiftJ = lj + Math.round((lon - lj) / (Math.PI * 2)) * Math.PI * 2;
+				if (bi > lat !== bj > lat && lon < ((shiftJ - shiftI) * (lat - bi)) / (bj - bi) + shiftI) inside = !inside;
+			}
+			if (inside) return true;
+		}
+		return false;
+	}
+
+	function globeHitTest(px, py) {
+		var rings = globeRings();
+		var centers = globeCentroids();
+		if (!rings || !centers) return null;
 		var radius = Math.min(globe.width, globe.height) * 0.45;
 		var target = globeUnproject(px, py, radius, globe.width / 2, globe.height / 2);
 		if (!target) return null;
 		var lon = target[0];
 		var lat = target[1];
 		var found = null;
+		var best = 0.95;
 		Object.keys(rings).forEach(function (id) {
-			var polys = rings[id];
-			for (var p = 0; p < polys.length; p++) {
-				var ring = polys[p];
-				var n = ring.length / 2;
-				var inside = false;
-				for (var i = 0, j = n - 1; i < n; j = i++) {
-					var li = ring[i * 2];
-					var bi = ring[i * 2 + 1];
-					var lj = ring[j * 2];
-					var bj = ring[j * 2 + 1];
-					var shiftI = li + Math.round((lon - li) / (Math.PI * 2)) * Math.PI * 2;
-					var shiftJ = lj + Math.round((lon - lj) / (Math.PI * 2)) * Math.PI * 2;
-					if (bi > lat !== bj > lat && lon < ((shiftJ - shiftI) * (lat - bi)) / (bj - bi) + shiftI) inside = !inside;
-				}
-				if (inside) found = id;
+			var center = centers[id];
+			if (!center) return;
+			var distance = globeDistance(lat, lon, center[1], center[0]);
+			if (distance >= best) return;
+			if (globeInsideRings(rings[id], lon, lat)) {
+				best = distance;
+				found = id;
 			}
 		});
 		return found;
@@ -355,9 +436,40 @@ export const APP_JS_GLOBE = String.raw`
 		globe.raf = window.requestAnimationFrame(globeFrame);
 	}
 
+	function globeNearbyHit(px, py) {
+		var hit = globeHitTest(px, py);
+		if (hit) return hit;
+		var centers = globeCentroids();
+		if (!centers) return null;
+		var radius = Math.min(globe.width, globe.height) * 0.45;
+		var cx = globe.width / 2;
+		var cy = globe.height / 2;
+		var best = null;
+		var bestGap = 24 * 24;
+		Object.keys(centers).forEach(function (id) {
+			var point = globeProject(centers[id][0], centers[id][1], radius, cx, cy);
+			if (point[2] <= 0) return;
+			var dx = point[0] - px;
+			var dy = point[1] - py;
+			var gap = dx * dx + dy * dy;
+			if (gap < bestGap) {
+				bestGap = gap;
+				best = id;
+			}
+		});
+		return best;
+	}
+
 	function globeTap(px, py) {
-		var id = globeHitTest(px, py);
-		if (!id) return;
+		var id = globeNearbyHit(px, py);
+		if (!id) {
+			var radius = Math.min(globe.width, globe.height) * 0.45;
+			var nx = px - globe.width / 2;
+			var ny = py - globe.height / 2;
+			if (nx * nx + ny * ny < radius * radius) toast('اینجا اقیانوس است؛ روی خشکی‌ها بزن.', 'error');
+			return;
+		}
+		globe.hover = id;
 		var country = globeCountryById(id);
 		if (country && state.me && country.ownerId === state.me.id) {
 			toast(globeLabel(country) + ' — همین حالا در اختیار توست.');
@@ -368,7 +480,15 @@ export const APP_JS_GLOBE = String.raw`
 
 	function globePointerDown(event) {
 		if (event.button && event.button !== 0) return;
-		globe.drag = { x: event.clientX, y: event.clientY, yaw: globe.yaw, pitch: globe.pitch, moved: 0 };
+		var touch = event.pointerType === 'touch' || event.pointerType === 'pen';
+		globe.drag = {
+			x: event.clientX,
+			y: event.clientY,
+			yaw: globe.yaw,
+			pitch: globe.pitch,
+			moved: 0,
+			slop: touch ? 14 : 8
+		};
 		if (globe.canvas.setPointerCapture) {
 			try {
 				globe.canvas.setPointerCapture(event.pointerId);
@@ -385,8 +505,10 @@ export const APP_JS_GLOBE = String.raw`
 			var dx = event.clientX - globe.drag.x;
 			var dy = event.clientY - globe.drag.y;
 			globe.drag.moved = Math.max(globe.drag.moved, Math.abs(dx) + Math.abs(dy));
-			globe.yaw = globe.drag.yaw + dx * 0.007;
-			globe.pitch = Math.max(-1.1, Math.min(1.1, globe.drag.pitch + dy * 0.006));
+			if (globe.drag.moved < globe.drag.slop) return;
+			var slack = globe.drag.slop;
+			globe.yaw = globe.drag.yaw + (dx - (dx > 0 ? slack : -slack)) * 0.007;
+			globe.pitch = Math.max(-1.1, Math.min(1.1, globe.drag.pitch + (dy - (dy > 0 ? slack : -slack)) * 0.006));
 			globe.canvas.style.cursor = 'grabbing';
 			return;
 		}
@@ -396,13 +518,19 @@ export const APP_JS_GLOBE = String.raw`
 	}
 
 	function globePointerUp(event) {
-		var wasDrag = globe.drag && globe.drag.moved > 8;
+		var drag = globe.drag;
+		var wasDrag = drag && drag.moved > drag.slop;
 		globe.drag = null;
 		if (!globe.canvas) return;
 		globe.canvas.style.cursor = 'grab';
 		if (wasDrag) return;
 		globe.box = globe.canvas.getBoundingClientRect();
 		globeTap(event.clientX - globe.box.left, event.clientY - globe.box.top);
+	}
+
+	function globePointerCancel() {
+		globe.drag = null;
+		if (globe.canvas) globe.canvas.style.cursor = 'grab';
 	}
 
 	function globeFillLegend() {
@@ -440,7 +568,8 @@ export const APP_JS_GLOBE = String.raw`
 
 	function globeFocusOwn() {
 		var rings = globeRings();
-		if (!rings) return null;
+		var centers = globeCentroids();
+		if (!rings || !centers) return null;
 		var list = state.countries || [];
 		var mineId = null;
 		for (var i = 0; i < list.length; i++) {
@@ -449,20 +578,9 @@ export const APP_JS_GLOBE = String.raw`
 				break;
 			}
 		}
-		if (!mineId || !rings[mineId] || !rings[mineId].length) return null;
-		var ring = rings[mineId][0];
-		var minLon = Infinity;
-		var maxLon = -Infinity;
-		var minLat = Infinity;
-		var maxLat = -Infinity;
-		for (var k = 0; k < ring.length; k += 2) {
-			if (ring[k] < minLon) minLon = ring[k];
-			if (ring[k] > maxLon) maxLon = ring[k];
-			if (ring[k + 1] < minLat) minLat = ring[k + 1];
-			if (ring[k + 1] > maxLat) maxLat = ring[k + 1];
-		}
-		globe.yaw = -(minLon + maxLon) / 2 - 0.18;
-		globe.pitch = Math.max(-0.85, Math.min(0.85, (minLat + maxLat) / 2));
+		if (!mineId || !centers[mineId]) return null;
+		globe.yaw = -centers[mineId][0];
+		globe.pitch = Math.max(-1, Math.min(1, centers[mineId][1]));
 		return mineId;
 	}
 
@@ -498,7 +616,7 @@ export const APP_JS_GLOBE = String.raw`
 			canvas.addEventListener('pointerdown', globePointerDown);
 			canvas.addEventListener('pointermove', globePointerMove);
 			canvas.addEventListener('pointerup', globePointerUp);
-			canvas.addEventListener('pointercancel', globePointerUp);
+			canvas.addEventListener('pointercancel', globePointerCancel);
 			canvas.addEventListener('pointerleave', function () {
 				globe.hover = null;
 			});

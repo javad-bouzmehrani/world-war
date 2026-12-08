@@ -206,7 +206,7 @@ export const APP_CSS = String.raw`
 		radial-gradient(120% 90% at 28% 8%, #12283c 0%, #0a1522 55%, #060c14 100%);
 	box-shadow: var(--sh-1), inset 0 0 70px rgba(20, 70, 120, 0.35);
 }
-.globe__canvas { display: block; width: 100%; height: 320px; touch-action: none; cursor: grab; }
+.globe__canvas { display: block; width: 100%; height: 380px; touch-action: none; cursor: grab; }
 .globe__hud { position: absolute; top: var(--s3); inset-inline-start: var(--s3); display: flex; gap: 6px; z-index: 2; }
 .globe__stat {
 	display: inline-flex;
@@ -225,7 +225,7 @@ export const APP_CSS = String.raw`
 	flex-wrap: wrap;
 	gap: 5px;
 	padding: 0 var(--s3);
-	margin-top: -4px;
+	margin: 6px 0 0;
 	position: relative;
 	z-index: 2;
 }
