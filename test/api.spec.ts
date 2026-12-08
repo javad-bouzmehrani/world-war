@@ -1,0 +1,117 @@
+import { env } from 'cloudflare:test';
+import { describe, expect, it } from 'vitest';
+import { api, buy, join, useFreshDatabase } from './helpers';
+
+useFreshDatabase();
+
+describe('health and catalog', () => {
+	it('answers the root and the health route', async () => {
+		const root = await api('/');
+		expect(root.status).toBe(200);
+		expect(root.body.name).toBe('world-war');
+
+		const health = await api('/api/health');
+		expect(health.status).toBe(200);
+		expect(health.body.status).toBe('ok');
+	});
+
+	it('lists the shop catalog with the seeded map', async () => {
+		const shop = await api('/api/shop');
+		expect(shop.status).toBe(200);
+		expect(shop.body.items).toHaveLength(10);
+
+		const countries = await api('/api/countries');
+		expect(countries.status).toBe(200);
+		expect(countries.body.countries.length).toBeGreaterThanOrEqual(39);
+		expect(countries.body.countries.every((country: any) => country.ownerId === null)).toBe(true);
+	});
+
+	it('rejects unknown routes with a JSON error', async () => {
+		const response = await api('/api/nope');
+		expect(response.status).toBe(404);
+		expect(response.body.error.code).toBe('not_found');
+	});
+});
+
+describe('joining with a referral code', () => {
+	it('creates a player with 500M and the country of the code', async () => {
+		const player = await join('Alireza', 'iran');
+
+		const me = await api('/api/me', { token: player.token });
+		expect(me.status).toBe(200);
+		expect(me.body.money).toBe(500_000_000);
+		expect(me.body.countries).toHaveLength(1);
+		expect(me.body.countries[0].id).toBe('iran');
+		expect(me.body.incomePerDay).toBe(0);
+	});
+
+	it('refuses an unknown code and a code that was already used', async () => {
+		const unknown = await api('/api/players', { method: 'POST', body: { name: 'Sara', referralCode: 'ZZZZZZZZ' } });
+		expect(unknown.status).toBe(404);
+
+		const code = (await api('/api/admin/referrals', {
+			method: 'POST',
+			token: 'test-admin-token',
+			body: { countryId: 'japan' },
+		})).body.code;
+
+		const first = await api('/api/players', { method: 'POST', body: { name: 'Sara', referralCode: code } });
+		expect(first.status).toBe(201);
+
+		const second = await api('/api/players', { method: 'POST', body: { name: 'Reza', referralCode: code } });
+		expect(second.status).toBe(409);
+	});
+
+	it('validates the name and the code format', async () => {
+		const shortName = await api('/api/players', { method: 'POST', body: { name: 'A', referralCode: 'ABCD1234' } });
+		expect(shortName.status).toBe(400);
+
+		const badCode = await api('/api/players', { method: 'POST', body: { name: 'Sara', referralCode: 'a b' } });
+		expect(badCode.status).toBe(400);
+	});
+
+	it('requires a token on player routes', async () => {
+		const response = await api('/api/me');
+		expect(response.status).toBe(401);
+		expect(response.body.error.code).toBe('unauthorized');
+	});
+});
+
+describe('economy', () => {
+	it('buys a gold mine and starts earning 10M a day', async () => {
+		const player = await join('Alireza', 'iran');
+
+		const purchase = await buy(player.token, 'mine_gold', 1);
+		expect(purchase.status).toBe(201);
+		expect(purchase.body.cost).toBe(100_000_000);
+		expect(purchase.body.player.money).toBe(400_000_000);
+		expect(purchase.body.player.incomePerDay).toBe(10_000_000);
+
+		const me = await api('/api/me', { token: player.token });
+		expect(me.body.inventory).toEqual([{ itemId: 'mine_gold', quantity: 1 }]);
+	});
+
+	it('credits the income that accumulated while the player was away', async () => {
+		const player = await join('Alireza', 'iran');
+		await buy(player.token, 'mine_gold', 1);
+
+		const twelveHoursAgo = Math.floor(Date.now() / 1000) - 12 * 60 * 60;
+		await env.DB.prepare('UPDATE players SET last_income_at = ? WHERE id = ?').bind(twelveHoursAgo, player.id).run();
+
+		const me = await api('/api/me', { token: player.token });
+		expect(me.body.money).toBe(405_000_000);
+	});
+
+	it('refuses a purchase the player cannot afford', async () => {
+		const player = await join('Alireza', 'iran');
+		const purchase = await buy(player.token, 'mine_diamond', 1);
+		expect(purchase.status).toBe(402);
+		expect(purchase.body.error.code).toBe('insufficient_funds');
+	});
+
+	it('rejects unknown items and silly quantities', async () => {
+		const player = await join('Alireza', 'iran');
+		expect((await buy(player.token, 'nuke', 1)).status).toBe(404);
+		expect((await buy(player.token, 'mine_gold', 0)).status).toBe(400);
+	});
+});

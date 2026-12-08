@@ -1,76 +1,113 @@
 # world-war
 
-A [Cloudflare Workers](https://developers.cloudflare.com/workers/) project in TypeScript, scaffolded with `create-cloudflare`.
+Backend of the class World War game, running as a [Cloudflare Worker](https://developers.cloudflare.com/workers/) with D1 as the database. Players join with a referral code, get a country and $500,000,000, buy mines, missiles, air defenses and tanks, and attack each other to take countries.
 
-The worker currently answers every request with `Hello World!` (`src/index.ts`). Treat it as the starting point of the project: everything below is how it is built, tested and deployed today, not what it will eventually do.
+This repository contains the API only. The mobile client and the admin panel talk to it over HTTPS; every rule of the game is enforced here, never on the device.
 
 ## Requirements
 
 - Node.js LTS and npm
-- A Cloudflare account, only for deploying (`npx wrangler login` once)
+- A Cloudflare account with a D1 database (free plan is enough to start)
+- `npx wrangler login` once
 
-## Getting started
+## First deploy
 
 ```bash
 npm install
-npm run dev
+
+# 1. create the database, then copy the printed database_id into wrangler.jsonc
+npx wrangler d1 create world-war
+
+# 2. create the tables and seed the 40 countries on the real database
+npx wrangler d1 migrations apply world-war --remote
+
+# 3. the shared secret the admin panel sends
+npx wrangler secret put ADMIN_TOKEN
+
+# 4. publish
+npx wrangler deploy
 ```
 
-The dev server runs on http://localhost:8787/ with hot reload.
+Every later change is the same loop: `git pull`, `npm run deploy`.
+
+## Local development
+
+```bash
+npx wrangler d1 migrations apply world-war --local
+npm run dev -- --var ADMIN_TOKEN:dev-token
+```
+
+The API answers on http://localhost:8787. The local database lives in `.wrangler/state` and is separate from production.
 
 ## Scripts
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Start the local dev server with hot reload (`wrangler dev`) |
-| `npm start` | Same as `npm run dev` |
-| `npm test` | Run the Vitest suite (`vitest`) |
-| `npm run deploy` | Publish the worker to Cloudflare (`wrangler deploy`) |
-| `npm run cf-typegen` | Regenerate `worker-configuration.d.ts` after changing bindings (`wrangler types`) |
+| `npm run dev` | Local server with hot reload (`wrangler dev`) |
+| `npm test` | Vitest suite, 27 tests running against a real D1 inside the Workers runtime |
+| `npm run deploy` | Publish to Cloudflare (`wrangler deploy`) |
+| `npm run cf-typegen` | Regenerate `worker-configuration.d.ts` after changing bindings |
+
+## How the game works
+
+- **Joining.** The admin creates a referral code for a free country and sends it to a friend. `POST /api/players` with a name and that code creates the player, gives them the country and $500,000,000, and returns a token. A code works exactly once.
+- **Money.** Mines pay continuously, credited the moment the balance is read. Gold mine: $100M, pays $10M a day. Oil field: $250M, $28M a day. Diamond mine: $600M, $75M a day. Offline time is credited up to 24 hours.
+- **Shop.** Missiles M1/M2/M3 cost $3M/$9M/$20M and deal 120/400/1000 damage. Air defenses D1/D2/D3 cost $20M/$60M/$150M and stop 15/30/50 incoming missiles per battle. Tanks cost $40M and absorb 200 damage each.
+- **Attacks.** A player sends up to 50 missiles at any country they do not own. Defenses stop the strongest missiles they are able to reach (a D1 only stops tier 1 missiles), tanks absorb the damage that gets through and are destroyed doing it, and the rest hits the country's integrity (5000).
+- **Capturing.** A country at zero integrity changes owner and returns to full integrity. The defender keeps their money and their other countries.
+- **Cooldown.** One attack every 30 seconds, enforced by the server. Missiles are spent on launch; defenses are reusable.
+
+All numbers live in [src/config.ts](src/config.ts): change a price, a damage value or the starting money there, deploy, and the API follows.
+
+## API
+
+The full reference with request and response examples is in [API.md](API.md).
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | – | Health check that touches the database |
+| `POST` | `/api/players` | – | Join with a referral code |
+| `GET` | `/api/me` | player | Balance, income, countries, inventory |
+| `GET` | `/api/shop` | – | Catalog |
+| `POST` | `/api/shop/buy` | player | Buy an item |
+| `GET` | `/api/countries` | – | The map with owners |
+| `GET` | `/api/countries/:id` | – | One country |
+| `POST` | `/api/attacks` | player | Launch missiles |
+| `GET` | `/api/attacks` | player | Battle reports |
+| `GET` | `/api/leaderboard` | – | Richest players |
+| `POST` | `/api/admin/referrals` | admin | Create a code |
+| `GET` | `/api/admin/referrals` | admin | List codes and their use |
+| `POST` | `/api/admin/countries` | admin | Add a country |
+| `GET` | `/api/admin/overview` | admin | Counters for the dashboard |
+
+Player calls send `Authorization: Bearer <token>` with the token from `/api/players`. Admin calls send the same header with the `ADMIN_TOKEN` secret.
 
 ## Project layout
 
 ```
-src/index.ts                Worker entry point: default export with a fetch handler
-test/index.spec.ts          Vitest tests, run inside the Workers runtime
-test/tsconfig.json          TypeScript config for the test folder
-vitest.config.mts           Vitest setup with the Cloudflare plugin
-wrangler.jsonc              Worker name, entry point, compatibility date, bindings
-worker-configuration.d.ts   Generated types for the Env object
-tsconfig.json               TypeScript config for src/
+src/index.ts            Entry point: builds the router and hands requests to it
+src/config.ts           Every game number: prices, income, damage, limits
+src/auth.ts             Player tokens (hashed in D1) and the admin secret
+src/db.ts               Row shapes and shared queries
+src/http/               Router, JSON errors, validation, idempotency
+src/services/           Game rules: players, economy, shop, combat, countries, referrals
+src/routes/             HTTP endpoints, thin on top of the services
+migrations/             D1 schema and the 40 seeded countries
+test/                   Vitest suites against a real D1
 ```
 
-## Configuration
-
-All Cloudflare settings live in `wrangler.jsonc`:
-
-- `name`: `world-war`, the worker name used on deploy
-- `main`: `src/index.ts`
-- `compatibility_date`: `2026-12-03`
-- `observability.enabled`: Workers Logs is on
-- `upload_source_maps`: source maps are uploaded with each deploy
-
-Bindings (KV, D1, R2, environment variables, static assets, service bindings) are commented out in that file as templates. Uncomment what you need, then regenerate types so `env` stays typed:
-
-```bash
-npm run cf-typegen
-```
-
-Secrets are not stored in `wrangler.jsonc`; set them with `npx wrangler secret put <NAME>`.
-
-## Tests
+## Testing
 
 ```bash
 npm test
 ```
 
-`vitest.config.mts` loads `wrangler.jsonc` through `@cloudflare/vitest-plugin`, so tests run inside the real Workers runtime rather than Node. The suite covers the worker twice: by calling `worker.fetch()` directly, and through `SELF.fetch()`, which goes through the whole worker.
+The suite runs inside the Workers runtime with `@cloudflare/vitest-plugin`, against a real D1 built from the migrations in `migrations/`. It covers joining, referral reuse, income accrual, purchases, defense interception by tier, tank absorption, capturing a country, the attack cooldown, idempotent retries, battle reports and the admin API.
 
 ## Deploying
 
 ```bash
-npx wrangler login   # first time only
 npm run deploy
 ```
 
-Wrangler prints the deployed URL (typically `https://world-war.<your-subdomain>.workers.dev`). To watch logs after deploying, run `npx wrangler tail`.
+Wrangler prints the worker URL. `npx wrangler tail` follows the production logs.

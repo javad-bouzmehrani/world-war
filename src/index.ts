@@ -1,18 +1,20 @@
-/**
- * Welcome to Cloudflare Workers! This is your first worker.
- *
- * - Run `npm run dev` in your terminal to start a development server
- * - Open a browser tab at http://localhost:8787/ to see your worker in action
- * - Run `npm run deploy` to publish your worker
- *
- * Bind resources to your worker in `wrangler.jsonc`. After adding bindings, a type definition for the
- * `Env` object can be regenerated with `npm run cf-typegen`.
- *
- * Learn more at https://developers.cloudflare.com/workers/
- */
+import { Router } from './http/router';
+import { registerAdminRoutes } from './routes/admin';
+import { registerCombatRoutes } from './routes/combat';
+import { registerPlayerRoutes } from './routes/players';
+import { registerPublicRoutes } from './routes/public';
+import { registerShopRoutes } from './routes/shop';
+
+const router = new Router();
+
+registerPublicRoutes(router);
+registerPlayerRoutes(router);
+registerShopRoutes(router);
+registerCombatRoutes(router);
+registerAdminRoutes(router);
 
 export default {
-	async fetch(request, env, ctx): Promise<Response> {
-		return new Response("Hello World!");
+	fetch(request: Request, env: Env, executionCtx: ExecutionContext): Promise<Response> {
+		return router.handle(request, env, executionCtx);
 	},
 } satisfies ExportedHandler<Env>;

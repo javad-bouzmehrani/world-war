@@ -1,0 +1,306 @@
+import { ATTACK_COOLDOWN_SECONDS, MAX_MISSILES_PER_ATTACK, getItem } from '../config';
+import { findCountry, listInventory, type CountryRow, type MissileLaunch, type PlayerRow } from '../db';
+import { badRequest, forbidden, notFound, tooManyRequests } from '../http/errors';
+import { accrueIncome, projectedIntegrity } from './economy';
+
+export interface IncomingMissile {
+	tier: number;
+	damage: number;
+}
+
+export interface DefenseUnit {
+	tier: number;
+	capacity: number;
+	quantity: number;
+}
+
+export interface TankUnit {
+	armor: number;
+	quantity: number;
+}
+
+export interface AttackResolution {
+	incoming: number;
+	intercepted: number;
+	rawDamage: number;
+	armorAbsorbed: number;
+	damage: number;
+	tanksLost: number;
+}
+
+/**
+ * Combat is fully server-side and deterministic: strongest missiles are aimed at
+ * the best defense first, every defense unit stops up to its capacity of missiles
+ * of its own tier or lower, and tanks then absorb whatever gets through.
+ */
+export function resolveAttack(missiles: IncomingMissile[], defenses: DefenseUnit[], tanks: TankUnit[]): AttackResolution {
+	const pool = [...missiles].sort((a, b) => b.tier - a.tier);
+	let intercepted = 0;
+
+	for (const defense of [...defenses].sort((a, b) => b.tier - a.tier)) {
+		for (let unit = 0; unit < defense.quantity; unit++) {
+			for (let slot = 0; slot < defense.capacity; slot++) {
+				const index = pool.findIndex((missile) => missile.tier <= defense.tier);
+				if (index === -1) break;
+				pool.splice(index, 1);
+				intercepted++;
+			}
+		}
+	}
+
+	const rawDamage = pool.reduce((total, missile) => total + missile.damage, 0);
+	let remaining = rawDamage;
+	let armorAbsorbed = 0;
+	let tanksLost = 0;
+
+	for (const tank of [...tanks].sort((a, b) => b.armor - a.armor)) {
+		for (let unit = 0; unit < tank.quantity && remaining > 0; unit++) {
+			const absorbed = Math.min(remaining, tank.armor);
+			remaining -= absorbed;
+			armorAbsorbed += absorbed;
+			tanksLost++;
+		}
+	}
+
+	return {
+		incoming: missiles.length,
+		intercepted,
+		rawDamage,
+		armorAbsorbed,
+		damage: remaining,
+		tanksLost,
+	};
+}
+
+export interface AttackRequest {
+	countryId: string;
+	missiles: MissileLaunch[];
+}
+
+export interface BattleOutcome {
+	id: string;
+	at: number;
+	country: { id: string; name: string; nameFa: string };
+	defenderId: string | null;
+	incoming: number;
+	intercepted: number;
+	rawDamage: number;
+	armorAbsorbed: number;
+	damage: number;
+	tanksLost: number;
+	integrityBefore: number;
+	integrityAfter: number;
+	captured: boolean;
+	ownerIdAfter: string;
+}
+
+export async function launchAttack(
+	db: D1Database,
+	attackerInput: PlayerRow,
+	request: AttackRequest,
+	now: number,
+): Promise<BattleOutcome> {
+	const attacker = (await accrueIncome(db, attackerInput, now)).player;
+
+	if (attacker.last_attack_at !== null) {
+		const since = now - attacker.last_attack_at;
+		if (since < ATTACK_COOLDOWN_SECONDS) {
+			throw tooManyRequests('Attack cooldown is still running', { retryAfterSeconds: ATTACK_COOLDOWN_SECONDS - since });
+		}
+	}
+
+	const country = await findCountry(db, request.countryId);
+	if (!country) throw notFound('Country not found');
+	if (country.owner_id === attacker.id) throw forbidden('You cannot attack a country you own');
+
+	const available = new Map((await listInventory(db, attacker.id)).map((row) => [row.itemId, row.quantity]));
+	const missiles: IncomingMissile[] = [];
+
+	for (const launch of request.missiles) {
+		const item = getItem(launch.itemId);
+		if (!item || item.kind !== 'missile') throw badRequest(`\`${launch.itemId}\` is not a missile`, { field: 'missiles' });
+		const owned = available.get(launch.itemId) ?? 0;
+		if (launch.quantity > owned) {
+			throw badRequest(`You only have ${owned} of ${item.name}`, { field: 'missiles', itemId: launch.itemId, owned });
+		}
+		for (let i = 0; i < launch.quantity; i++) missiles.push({ tier: item.tier ?? 1, damage: item.damage ?? 0 });
+	}
+
+	if (missiles.length === 0) throw badRequest('Send at least one missile');
+	if (missiles.length > MAX_MISSILES_PER_ATTACK) {
+		throw badRequest(`At most ${MAX_MISSILES_PER_ATTACK} missiles can be sent in one attack`);
+	}
+
+	const defenderId = country.owner_id;
+	const defenderInventory = defenderId ? await listInventory(db, defenderId) : [];
+
+	const defenses: DefenseUnit[] = [];
+	const tanks: TankUnit[] = [];
+	for (const entry of defenderInventory) {
+		const item = getItem(entry.itemId);
+		if (!item) continue;
+		if (item.kind === 'defense' && item.capacity) {
+			defenses.push({ tier: item.tier ?? 1, capacity: item.capacity, quantity: entry.quantity });
+		}
+		if (item.kind === 'tank' && item.armor) {
+			tanks.push({ armor: item.armor, quantity: entry.quantity });
+		}
+	}
+
+	const resolution = resolveAttack(missiles, defenses, tanks);
+	const integrityBefore = projectedIntegrity(country, now);
+	const integrityAfter = Math.max(0, integrityBefore - resolution.damage);
+	const captured = integrityAfter === 0;
+	const battleId = crypto.randomUUID();
+
+	const statements: D1PreparedStatement[] = request.missiles.map((launch) =>
+		db
+			.prepare('UPDATE inventory SET quantity = quantity - ? WHERE player_id = ? AND item_id = ?')
+			.bind(launch.quantity, attacker.id, launch.itemId),
+	);
+
+	let tanksToRemove = resolution.tanksLost;
+	if (defenderId && tanksToRemove > 0) {
+		const tankRows = defenderInventory
+			.map((entry) => ({ entry, item: getItem(entry.itemId) }))
+			.filter((row) => row.item?.kind === 'tank' && row.item.armor)
+			.map((row) => ({ itemId: row.entry.itemId, armor: row.item?.armor ?? 0, quantity: row.entry.quantity }))
+			.sort((a, b) => b.armor - a.armor);
+
+		for (const tankRow of tankRows) {
+			if (tanksToRemove === 0) break;
+			const lost = Math.min(tanksToRemove, tankRow.quantity);
+			statements.push(
+				db
+					.prepare('UPDATE inventory SET quantity = quantity - ? WHERE player_id = ? AND item_id = ?')
+					.bind(lost, defenderId, tankRow.itemId),
+			);
+			tanksToRemove -= lost;
+		}
+	}
+
+	statements.push(
+		captured
+			? db
+					.prepare('UPDATE countries SET owner_id = ?, integrity = max_integrity, integrity_at = ? WHERE id = ?')
+					.bind(attacker.id, now, country.id)
+			: db.prepare('UPDATE countries SET integrity = ?, integrity_at = ? WHERE id = ?').bind(integrityAfter, now, country.id),
+	);
+
+	statements.push(
+		db
+			.prepare('UPDATE players SET last_attack_at = ?, attacks_won = attacks_won + ? WHERE id = ?')
+			.bind(now, captured ? 1 : 0, attacker.id),
+	);
+
+	if (captured && defenderId) {
+		statements.push(db.prepare('UPDATE players SET attacks_lost = attacks_lost + 1 WHERE id = ?').bind(defenderId));
+	}
+
+	statements.push(
+		db
+			.prepare(
+				`INSERT INTO battles (id, attacker_id, defender_id, country_id, created_at, missiles_json, intercepted,
+				 raw_damage, damage, tanks_lost, captured, integrity_after)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			)
+			.bind(
+				battleId,
+				attacker.id,
+				defenderId,
+				country.id,
+				now,
+				JSON.stringify(request.missiles),
+				resolution.intercepted,
+				resolution.rawDamage,
+				resolution.damage,
+				resolution.tanksLost,
+				captured ? 1 : 0,
+				integrityAfter,
+			),
+	);
+
+	await db.batch(statements);
+
+	return {
+		id: battleId,
+		at: now,
+		country: { id: country.id, name: country.name, nameFa: country.name_fa },
+		defenderId,
+		incoming: resolution.incoming,
+		intercepted: resolution.intercepted,
+		rawDamage: resolution.rawDamage,
+		armorAbsorbed: resolution.armorAbsorbed,
+		damage: resolution.damage,
+		tanksLost: resolution.tanksLost,
+		integrityBefore,
+		integrityAfter,
+		captured,
+		ownerIdAfter: captured ? attacker.id : (defenderId ?? ''),
+	};
+}
+
+export interface BattleReport {
+	id: string;
+	at: number;
+	attackerId: string;
+	attackerName: string;
+	defenderId: string | null;
+	defenderName: string | null;
+	countryId: string;
+	countryName: string;
+	intercepted: number;
+	damage: number;
+	tanksLost: number;
+	captured: boolean;
+	integrityAfter: number;
+}
+
+export async function recentBattles(db: D1Database, playerId: string, limit: number): Promise<BattleReport[]> {
+	const { results } = await db
+		.prepare(
+			`SELECT b.id, b.created_at, b.attacker_id, a.name AS attacker_name, b.defender_id, d.name AS defender_name,
+			        b.country_id, c.name AS country_name, b.intercepted, b.damage, b.tanks_lost, b.captured, b.integrity_after
+			 FROM battles b
+			 JOIN players a ON a.id = b.attacker_id
+			 JOIN countries c ON c.id = b.country_id
+			 LEFT JOIN players d ON d.id = b.defender_id
+			 WHERE b.attacker_id = ? OR b.defender_id = ?
+			 ORDER BY b.created_at DESC
+			 LIMIT ?`,
+		)
+		.bind(playerId, playerId, limit)
+		.all<{
+			id: string;
+			created_at: number;
+			attacker_id: string;
+			attacker_name: string;
+			defender_id: string | null;
+			defender_name: string | null;
+			country_id: string;
+			country_name: string;
+			intercepted: number;
+			damage: number;
+			tanks_lost: number;
+			captured: number;
+			integrity_after: number;
+		}>();
+
+	return results.map((row) => ({
+		id: row.id,
+		at: row.created_at,
+		attackerId: row.attacker_id,
+		attackerName: row.attacker_name,
+		defenderId: row.defender_id,
+		defenderName: row.defender_name,
+		countryId: row.country_id,
+		countryName: row.country_name,
+		intercepted: row.intercepted,
+		damage: row.damage,
+		tanksLost: row.tanks_lost,
+		captured: row.captured === 1,
+		integrityAfter: row.integrity_after,
+	}));
+}
+
+export type { CountryRow };

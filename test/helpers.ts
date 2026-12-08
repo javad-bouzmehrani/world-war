@@ -1,0 +1,89 @@
+import { env, SELF } from 'cloudflare:test';
+import { beforeEach, expect } from 'vitest';
+import initSql from '../migrations/0001_init.sql';
+import seedSql from '../migrations/0002_seed_countries.sql';
+
+export const ADMIN_TOKEN = 'test-admin-token';
+
+const TABLES = ['idempotency_keys', 'battles', 'inventory', 'referral_codes', 'countries', 'players'];
+
+/**
+ * D1 `exec` runs one statement per line, so multi-line DDL never works there.
+ * Split the migration files ourselves and prepare each statement.
+ */
+function splitStatements(sql: string): string[] {
+	return sql
+		.split('\n')
+		.filter((line) => !line.trim().startsWith('--'))
+		.join('\n')
+		.split(';')
+		.map((statement) => statement.trim())
+		.filter((statement) => statement.length > 0);
+}
+
+export async function resetDatabase(): Promise<void> {
+	for (const table of TABLES) await env.DB.exec(`DROP TABLE IF EXISTS ${table}`);
+	for (const statement of splitStatements(initSql)) await env.DB.prepare(statement).run();
+	for (const statement of splitStatements(seedSql)) await env.DB.prepare(statement).run();
+}
+
+export interface ApiOptions {
+	method?: string;
+	body?: unknown;
+	token?: string;
+	idempotencyKey?: string;
+}
+
+export interface ApiResponse {
+	status: number;
+	body: any;
+}
+
+export async function api(path: string, options: ApiOptions = {}): Promise<ApiResponse> {
+	const headers = new Headers();
+	if (options.body !== undefined) headers.set('Content-Type', 'application/json');
+	if (options.token) headers.set('Authorization', `Bearer ${options.token}`);
+	if (options.idempotencyKey) headers.set('Idempotency-Key', options.idempotencyKey);
+
+	const response = await SELF.fetch(`https://world-war.test${path}`, {
+		method: options.method ?? 'GET',
+		headers,
+		body: options.body === undefined ? undefined : JSON.stringify(options.body),
+	});
+
+	const text = await response.text();
+	return { status: response.status, body: text ? JSON.parse(text) : null };
+}
+
+export function admin(path: string, options: ApiOptions = {}): Promise<ApiResponse> {
+	return api(path, { ...options, token: ADMIN_TOKEN });
+}
+
+export async function createReferral(countryId: string): Promise<string> {
+	const response = await admin('/api/admin/referrals', { method: 'POST', body: { countryId } });
+	expect(response.status).toBe(201);
+	return response.body.code as string;
+}
+
+export interface JoinedPlayer {
+	token: string;
+	id: string;
+	countryId: string;
+}
+
+export async function join(name: string, countryId: string): Promise<JoinedPlayer> {
+	const referralCode = await createReferral(countryId);
+	const response = await api('/api/players', { method: 'POST', body: { name, referralCode } });
+	expect(response.status).toBe(201);
+	return { token: response.body.token, id: response.body.player.id, countryId };
+}
+
+export async function buy(token: string, itemId: string, quantity = 1): Promise<ApiResponse> {
+	return api('/api/shop/buy', { method: 'POST', body: { itemId, quantity }, token });
+}
+
+export function useFreshDatabase(): void {
+	beforeEach(async () => {
+		await resetDatabase();
+	});
+}
