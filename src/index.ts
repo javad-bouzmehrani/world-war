@@ -8,9 +8,11 @@ import { registerGlobeRoutes } from './routes/globe';
 import { registerNewsRoutes } from './routes/news';
 import { registerPeopleRoutes } from './routes/people';
 import { registerDiplomacyRoutes } from './routes/diplomacy';
+import { registerIndustryRoutes } from './routes/industry';
 import { registerPlayerRoutes } from './routes/players';
 import { registerPublicRoutes } from './routes/public';
 import { registerShopRoutes } from './routes/shop';
+import { registerStatecraftRoutes } from './routes/statecraft';
 import { registerUiRoutes } from './routes/ui';
 import { registerWarRoutes } from './routes/war';
 
@@ -29,6 +31,8 @@ registerDiplomacyRoutes(router);
 registerCombatRoutes(router);
 registerWarRoutes(router);
 registerEventRoutes(router);
+registerStatecraftRoutes(router);
+registerIndustryRoutes(router);
 registerAdminRoutes(router);
 
 export default {

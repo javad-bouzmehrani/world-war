@@ -395,3 +395,83 @@ export const EVENT_HISTORY_SECONDS = 30 * SECONDS_PER_DAY;
 export const EVENT_RESPONSE_WINDOW_SECONDS = 3 * SECONDS_PER_DAY;
 /** Chance that a country whose day has come actually gets an event. */
 export const EVENT_COUNTRY_CHANCE = 0.6;
+
+/**
+ * Parliament. A law needs half the chamber plus one; a hostile chamber simply
+ * votes it down, so an unpopular government cannot legislate its way out.
+ */
+export const LAW_VOTE_THRESHOLD = 51;
+export const LAW_HISTORY_LIMIT = 20;
+/** How hard the people push back when a law costs them something they value. */
+export const LAW_ANGER_SEATS = 12;
+
+/**
+ * Alliances. A bloc answers an attack on any member, and walking out on one
+ * costs the founder its reputation with the rest of the world.
+ */
+export const BLOC_MAX_MEMBERS = 6;
+export const BLOC_FOUND_COST = 40_000_000;
+export const BLOC_BETRAYAL_STANDING = 12;
+
+/** Peace. An offer expires in a week; a broken tribute hurts for longer. */
+export const PEACE_OFFER_WINDOW_SECONDS = 7 * SECONDS_PER_DAY;
+export const PEACE_MIN_REPARATIONS = 0;
+export const TRIBUTE_MAX_DAYS = 30;
+export const TRIBUTE_MISSED_STANDING = 10;
+
+/**
+ * Cyber. Sabotage, propaganda and election meddling need a research programme
+ * first, cost money every time, and a botched job gets traced back.
+ */
+export const CYBER_COOLDOWN_SECONDS = 2 * SECONDS_PER_DAY;
+export const CYBER_EXPOSURE_CHANCE = 0.25;
+export const CYBER_EXPOSURE_STANDING = 15;
+export const CYBER_OPERATION_COST: Record<string, number> = {
+	sabotage: 25_000_000,
+	propaganda: 12_000_000,
+	election: 40_000_000,
+};
+export const CYBER_SABOTAGE_INTEGRITY = 120;
+
+/**
+ * Industry. Five commodities the world trades, and what a country pulls out of
+ * its own ground or its fields every day before anything is bought.
+ */
+export const COMMODITY_PRICE_MIN_RATIO = 0.6;
+export const COMMODITY_PRICE_MAX_RATIO = 2.5;
+export const COMMODITY_ELASTICITY = 0.5;
+export const COMMODITY_HOLDING_MAX = 10_000;
+export const COMMODITY_TRADE_FEE_PCT = 2;
+/** What a country produces per million people per day, before its soil decides. */
+export const COMMODITY_BASE_PER_MILLION = 4;
+/** Export revenue per unit of commodity a country sells of its own output. */
+export const COMMODITY_EXPORT_PER_DAY = 60_000;
+
+/** Production lines turn money into hardware without a shop between. */
+export const PRODUCTION_LINE_RATE_PER_DAY: Record<string, number> = {
+	missile_1: 6,
+	missile_2: 3,
+	missile_3: 1,
+	defense_2: 2,
+	tank_1: 1,
+};
+export const PRODUCTION_LINE_MAX = 6;
+/** Money a line burns per unit it makes, on top of the shop's price. */
+export const PRODUCTION_UNIT_COST: Record<string, number> = {
+	missile_1: 2_400_000,
+	missile_2: 7_200_000,
+	missile_3: 16_000_000,
+	defense_2: 48_000_000,
+	tank_1: 32_000_000,
+};
+
+/**
+ * Research. Each technology costs money over days and pays back in combat,
+ * industry or reach — nothing is unlocked by simply waiting.
+ */
+export const RESEARCH_TECH_DAYS = 4;
+export const RESEARCH_TECH_COST_PER_DAY = 25_000_000;
+
+/** Distance matters: an army that marches a long way arrives weaker. */
+export const LOGISTICS_MAX_PENALTY_PCT = 50;
+export const LOGISTICS_FULL_PENALTY_KM = 12_000;

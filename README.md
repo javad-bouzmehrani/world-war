@@ -75,6 +75,11 @@ The panel accepts the owner code `admin_000_worldwar` out of the box, so a fresh
 - **Real war.** Every country is split into its real provinces (245 of them, `migrations/0008_war.sql`), each with a share of the population, an economic weight, a garrison drawn from its own adults and infrastructure in `country_assets`: a refinery, a port, a power plant and barracks in every province, and the government and airport in the capital. A strike can name what it aims at (`targets` in `POST /api/attacks`); broken assets keep cutting income, tax, mood, interception and garrison strength until the owner pays to rebuild them (`POST /api/infrastructure/repair`). Only ground troops take land: `POST /api/invasions` sends soldiers and tanks province by province, the garrison and its barracks defend, a won battle occupies the province, and only when every province has fallen does the country change hands. Occupied land pays tribute every day, and killing too many civilians costs world standing — twice that share brings a Security Council sanction.
 - **News.** 33 stories in `src/news-catalogue.ts`: oil shocks, chip shortages, sanctions, droughts, earthquakes, strikes, coups, a war economy. A world story touches everyone (income, taxes, upkeep, prices, inflation, even the damage a warhead does); a country story touches only the country it names. New stories are filed every few hours, expire on their own and cap at three world and six country stories; `GET /api/news` lists what is running and what it does to your own country (`news_events`, `migrations/0005_news.sql`).
 
+- **Parliament and laws.** Every country has a chamber of 100 seats split between liberal, conservative, nationalist, religious and technocrat benches, and the split drifts with the people's mood. Ten laws cost a campaign fee and are voted bench by bench against the 51-seat line; a law that passes pays its effect every day — tax, income, manpower, research, happiness — until something replaces it (`src/services/statecraft.ts`, `POST /api/laws`).
+- **Alliances, peace and cyber.** Blocs cost 40M, hold six members and come in defensive and economic kinds; a defensive pact drags every member into a war the day one of them is invaded. Peace is a real term sheet — reparations now, a daily tribute for up to thirty days, occupied land kept or returned — and a payer who cannot pay loses standing. Cyber sabotage, propaganda and election meddling need the `cyber-warfare` programme, cost money and have one chance in four of being traced (`GET /api/peace`, `POST /api/cyber`).
+- **Commodities, production and research.** Oil, gas, wheat, gold and rare earths trade at a world price that follows supply and demand; a country's own ground fills its warehouse every day and selling is what pays. Production lines turn money into missiles, batteries and tanks without a shop in between, and six research programmes — missile guidance, composite armour, phased radar, logistics, cyber warfare, war economy — change how every shot and every march lands (`src/services/industry.ts`, `GET /api/trade`, `POST /api/research`).
+- **Distance.** Every capital has real coordinates, so an invasion is judged against the great-circle distance it has to cross: twelve thousand kilometres costs a quarter of the attacking army's punch, and the `logistics` programme halves it. A defensive pact answers the same day, and the invasion report tells the player how far the army marched (`GET /api/geo/:from/:to`).
+
 All numbers live in [src/config.ts](src/config.ts): change a price, a damage value or the starting money there, deploy, and the API follows. The traits themselves are in [src/country-traits.ts](src/country-traits.ts).
 
 ## API
@@ -98,6 +103,22 @@ The full reference with request and response examples is in [API.md](API.md).
 | `GET` | `/api/war` | player | Provinces, occupations, tribute and war crimes |
 | `GET` | `/api/events` | player | Open events and the answers they offer |
 | `POST` | `/api/events/:id/respond` | player | Answer an event: pay, choose, close it |
+| `GET` | `/api/parliament` | player | The chamber, its seats and the laws in force |
+| `POST` | `/api/laws` | player | Put a law to the vote |
+| `GET` | `/api/blocs` | player | Alliances and their members |
+| `POST` | `/api/blocs` | player | Found an alliance |
+| `POST` | `/api/blocs/:id/join` · `leave` | player | Join or walk out |
+| `GET` | `/api/peace` | player | Peace offers and tribute |
+| `POST` | `/api/peace` | player | Offer terms |
+| `POST` | `/api/peace/:id/accept` | player | Sign the paper |
+| `POST` | `/api/cyber` | player | Sabotage, propaganda or election meddling |
+| `GET` | `/api/trade` | player | World prices and your own output |
+| `POST` | `/api/trade` | player | Buy or sell a commodity |
+| `GET` | `/api/industry` | player | Production lines and their progress |
+| `POST` | `/api/production` | player | Build a production line |
+| `GET` | `/api/research` | player | The research tree |
+| `POST` | `/api/research` | player | Start a programme |
+| `GET` | `/api/geo/:from/:to` | – | Distance between two capitals |
 | `GET` | `/api/leaderboard` | – | Richest players |
 | `POST` | `/api/admin/referrals` | admin | Create a code |
 | `GET` | `/api/admin/referrals` | admin | List codes and their use |

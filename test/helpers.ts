@@ -9,6 +9,7 @@ import peopleSql from '../migrations/0006_people.sql';
 import diplomacySql from '../migrations/0007_diplomacy.sql';
 import warSql from '../migrations/0008_war.sql';
 import eventsSql from '../migrations/0009_events.sql';
+import empireSql from '../migrations/0010_empire.sql';
 
 export const ADMIN_TOKEN = 'test-admin-token';
 
@@ -18,6 +19,19 @@ const TABLES = [
 	'event_memory',
 	'world_events',
 	'event_state',
+	'cyber_operations',
+	'tribute_obligations',
+	'peace_offers',
+	'bloc_members',
+	'blocs',
+	'research',
+	'production_lines',
+	'trade_deals',
+	'commodity_holdings',
+	'commodity_state',
+	'laws',
+	'country_parties',
+	'country_geo',
 	'battles',
 	'invasions',
 	'war_crimes',
@@ -67,6 +81,7 @@ export async function resetDatabase(): Promise<void> {
 	for (const statement of splitStatements(diplomacySql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(warSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(eventsSql)) await env.DB.prepare(statement).run();
+	for (const statement of splitStatements(empireSql)) await env.DB.prepare(statement).run();
 }
 
 export interface ApiOptions {

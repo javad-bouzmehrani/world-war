@@ -13,8 +13,10 @@ import { NEUTRAL_EFFECTS, applyPct, type Effects } from './country-effects';
 import { tickMarket } from './market';
 import { newsEffectsFor, tickNews, type NewsEffects } from './news';
 import { tickEvents } from './events';
+import { exportIncomePerDay, tickCommodities, tickExtraction, tickIndustry, type ProductionRun } from './industry';
 import { tickPeople, type PeopleSnapshot } from './people';
 import { capitalProfile, type CountryProfile } from './profiles';
+import { lawBonus, payTributes, tickStatecraft, type LawBonus, type TributeRun } from './statecraft';
 import { NO_WAR_EFFECTS, tributeOf, warEffectsFor, type WarEffects } from './war';
 
 export interface AccruedPlayer {
@@ -43,6 +45,14 @@ export interface AccruedPlayer {
 	war: WarEffects;
 	/** The people of the capital: how many, how they feel, what they have lost. */
 	people: PeopleSnapshot | null;
+	/** What the country's own ground sells abroad every day. */
+	exportPerDay: number;
+	/** What the laws on the books do to tax, output, manpower and research. */
+	laws: LawBonus;
+	/** Lines and labs that ran during the offline window. */
+	production: ProductionRun;
+	/** Tribute that left or arrived with this tick. */
+	tributes: TributeRun;
 }
 
 /**
@@ -59,6 +69,10 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 	const state = await tickMarket(db, now);
 	// The event engine files what the world throws at the players, once a day.
 	await tickEvents(db, now);
+	// Peace offers rot, commodities find their price, and tribute comes due.
+	await tickStatecraft(db, now);
+	await tickCommodities(db, now);
+	const tributes = await payTributes(db, player, now);
 
 	const { results } = await db
 		.prepare('SELECT item_id, quantity FROM inventory WHERE player_id = ? AND quantity > 0')
@@ -77,6 +91,7 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 	const war = profile ? await warEffectsFor(db, profile.countryId) : NO_WAR_EFFECTS;
 	// Land an army sits on pays it every day, whether or not the locals agree.
 	const tribute = await tributeOf(db, player.id);
+	const laws = profile ? await lawBonus(db, profile.countryId) : { taxPct: 0, incomePct: 0, manpowerPct: 0, researchPct: 0, happiness: 0, active: [] };
 	const people = profile
 		? await tickPeople(db, {
 				profile,
@@ -91,21 +106,31 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 		applyPct(
 			applyPct(
 				applyPct(
-					dailyIncomeOf(results.map((row) => [row.item_id, row.quantity] as [string, number])),
-					effects.incomePct,
+					applyPct(
+						dailyIncomeOf(results.map((row) => [row.item_id, row.quantity] as [string, number])),
+						effects.incomePct,
+					),
+					(news.incomePct ?? 0) + (news.minePct ?? 0),
 				),
-				(news.incomePct ?? 0) + (news.minePct ?? 0),
+				sanctions.incomePct,
 			),
-			sanctions.incomePct,
+			war.mineIncomePct,
 		),
-		war.mineIncomePct,
+		laws.incomePct,
 	);
 	// Every living person pays the same cents a day, so the takings follow the
 	// population that is left — and a people who hate their government pay less.
 	const population = people?.population ?? profile?.population ?? 0;
 	const taxBase = profile ? Math.round((population * player.tax_rate_cents) / 100) : 0;
 	const taxed = applyPct(applyPct(taxBase, effects.taxPct), news.taxPct ?? 0);
-	const taxPerDay = people ? Math.round((applyPct(applyPct(taxed, sanctions.taxPct), war.taxPct) * people.happiness) / HAPPINESS_START) : taxed;
+	const taxPerDay = people
+		? Math.round(
+				(applyPct(applyPct(applyPct(taxed, sanctions.taxPct), war.taxPct), laws.taxPct) * people.happiness) /
+					HAPPINESS_START,
+			)
+		: applyPct(taxed, laws.taxPct);
+	// The ground itself pays: oil, gas, wheat, gold and rare earths go abroad.
+	const exportPerDay = profile && population > 0 ? await exportIncomePerDay(db, profile, population) : 0;
 	const upkeepPerDay = applyPct(
 		results.reduce((sum, row) => sum + row.quantity * (UPKEEP_PER_DAY[row.item_id] ?? 0), 0),
 		news.upkeepPct ?? 0,
@@ -118,11 +143,21 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 
 	const creditLimit = creditLimitFor(grossPerDay);
 	const rateBp = loanRateBp(player.debt, creditLimit);
+	// Exports are sold on the market, not credited as cash: the ground's output
+	// lands in the warehouse and the player decides when to sell it.
 	const earned = Math.floor((grossPerDay * elapsed) / SECONDS_PER_DAY);
 	const upkeep = Math.round((upkeepPerDay * elapsed) / SECONDS_PER_DAY);
 	const interest = Math.round((player.debt * rateBp * elapsed) / 10_000 / SECONDS_PER_DAY);
 
 	let money = player.money + earned - upkeep - interest;
+	// Lines and laboratories run through the same window and pay from the treasury.
+	const wallet = { ...player, money };
+	let produced: ProductionRun = { produced: [], cost: 0 };
+	if (elapsed >= 1) {
+		await tickExtraction(db, wallet, elapsed, now);
+		produced = (await tickIndustry(db, wallet, elapsed, now)).production;
+	}
+	money = wallet.money;
 	let debt = player.debt + interest;
 	let printed = 0;
 	if (money < 0) {
@@ -160,6 +195,10 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 		news,
 		war,
 		people,
+		exportPerDay,
+		laws,
+		production: produced,
+		tributes,
 	};
 }
 

@@ -39,6 +39,8 @@ import {
 } from '../config';
 import { findCountry, listInventory, type PlayerRow } from '../db';
 import { badRequest, conflict, insufficientFunds, notFound } from '../http/errors';
+import { researchBonus } from './industry';
+import { distanceKm, defendAllies, logisticsMultiplier } from './statecraft';
 import { changeWorldStanding, relationOf, setAtWar, setTrust } from './diplomacy';
 import { spawnNews } from './news';
 import { mobilization, peopleOf } from './people';
@@ -334,6 +336,12 @@ export interface InvasionResult {
 	civilianLosses: number;
 	occupied: boolean;
 	countryCaptured: boolean;
+	/** How far the army marched, in kilometres. */
+	distanceKm: number | null;
+	/** How much of its punch the march cost, as a multiplier. */
+	logistics: number;
+	/** Allies of the defender who joined the war because of a pact. */
+	allies: { playerId: string; name: string; countryName: string | null }[];
 }
 
 function newId(prefix: string, now: number): string {
@@ -424,8 +432,18 @@ export async function invade(
 	const defenderTanks = country.owner_id
 		? tankCount(await listInventory(db, country.owner_id))
 		: 0;
-	const attackerPower = troops + tanks * TANK_ASSAULT_TROOPS;
-	const defenderPower = garrison + defenderTanks * TANK_ASSAULT_TROOPS;
+	const attackerPower0 = troops + tanks * TANK_ASSAULT_TROOPS;
+	// An army that marches ten thousand kilometres arrives with less of everything.
+	const km = await distanceKm(db, home.id, input.countryId);
+	const attackerResearch = await researchBonus(db, player.id);
+	const logistics =
+		km === null
+			? 1
+			: 1 - (1 - logisticsMultiplier(km)) * (1 - attackerResearch.logisticsPct / 100);
+	const attackerPower = Math.round(attackerPower0 * logistics);
+	const defenderResearch = country.owner_id ? await researchBonus(db, country.owner_id) : null;
+	const armor = 1 + (defenderResearch?.armorPct ?? 0) / 100;
+	const defenderPower = Math.round(garrison + defenderTanks * TANK_ASSAULT_TROOPS * armor);
 	const ratio = attackerPower / Math.max(1, attackerPower + defenderPower);
 	const won = ratio >= INVASION_WIN_RATIO;
 
@@ -516,6 +534,8 @@ export async function invade(
 	await setAtWar(db, home.id, input.countryId, true, now);
 	await setTrust(db, home.id, input.countryId, TRUST_HOSTILE_THRESHOLD, now);
 	await changeWorldStanding(db, player.id, -standingCost, now);
+	// A defensive pact is not decoration: the allies enter the war the same day.
+	const allies = await defendAllies(db, home.id, input.countryId, now);
 	if (defenderProfile) {
 		await recordAtrocity(db, {
 			attackerId: player.id,
@@ -543,6 +563,9 @@ export async function invade(
 		civilianLosses,
 		occupied,
 		countryCaptured,
+		distanceKm: km,
+		logistics,
+		allies: allies.map((ally) => ({ playerId: ally.playerId, name: ally.name, countryName: ally.countryName })),
 	};
 }
 

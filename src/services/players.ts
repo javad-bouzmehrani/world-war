@@ -6,6 +6,7 @@ import type { Effects } from './country-effects';
 import { applyPct } from './country-effects';
 import { accrueIncome, persistRegeneration } from './economy';
 import { listProfiles, profileOfCountry, type CountryProfile } from './profiles';
+import { tributesOf } from './statecraft';
 
 export interface JoinInput {
 	name: string;
@@ -113,8 +114,7 @@ export interface PlayerView {
 	capitalCountryId: string | null;
 	capital: CapitalView | null;
 	/** The people of the capital: population, mood, what the war has cost them. */
-	people: {
-		population: number;
+	people: {		population: number;
 		growthPerDay: number;
 		happiness: number;
 		happinessTarget: number;
@@ -124,6 +124,12 @@ export interface PlayerView {
 	} | null;
 	countries: CountryView[];
 	inventory: { itemId: string; quantity: number }[];
+	/** What the country's own ground sells abroad every day. */
+	exportPerDay: number;
+	/** The laws in force and what they do to the daily numbers. */
+	laws: { active: string[]; taxPct: number; incomePct: number; manpowerPct: number; researchPct: number };
+	/** Tribute this player pays or receives, and how long it still runs. */
+	tributes: { payerId: string; receiverId: string; perDay: number; remainingDays: number }[];
 }
 
 export function toCountryView(country: CountryRow, capitalId: string | null = null): CountryView {
@@ -202,6 +208,15 @@ export async function buildPlayerView(db: D1Database, player: PlayerRow, now: nu
 		people: accrued.people,
 		countries: countries.map((country) => toCountryView(country, capitalId)),
 		inventory,
+		exportPerDay: accrued.exportPerDay,
+		laws: {
+			active: accrued.laws.active,
+			taxPct: accrued.laws.taxPct,
+			incomePct: accrued.laws.incomePct,
+			manpowerPct: accrued.laws.manpowerPct,
+			researchPct: accrued.laws.researchPct,
+		},
+		tributes: await tributesOf(db, accrued.player),
 	};
 }
 

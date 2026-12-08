@@ -738,6 +738,107 @@ Errors: `404` for an unknown event, `409` for one already answered or past its w
 event in a country you do not hold, `400` for an answer that is not on the list, `402` when the
 treasury cannot pay.
 
+## Statecraft: parliament, alliances, peace, cyber
+
+### `GET /api/parliament` or `GET /api/parliament/:countryId`
+
+The chamber: parties and their seats (always 100), the mood, the laws on the books, and the laws
+still on the table. Seats drift when the people are unhappy: anger moves benches to the opposition.
+
+```json
+{
+  "countryId": "iran", "countryName": "ایران", "regime": "theocracy", "happiness": 58, "seatsTotal": 100,
+  "parties": [{ "id": "conservative", "nameFa": "محافظه‌کاران", "seats": 48 }],
+  "laws": [{ "id": "…", "lawId": "healthcare", "status": "passed", "votesFor": 100, "votesAgainst": 0 }],
+  "catalogue": [{ "id": "tax-cut", "titleFa": "کاهش مالیات", "costPct": 1.5, "appeal": 0.45 }]
+}
+```
+
+### `POST /api/laws`
+
+```json
+{ "lawId": "healthcare" }
+```
+
+Ten laws: `tax-cut`, `fiscal-discipline`, `education`, `healthcare`, `conscription`, `labor-reform`,
+`green-energy`, `deregulation`, `press-freedom`, `surveillance`. Each costs a campaign fee, is voted
+bench by bench, and needs 51 seats. A passed law repeals the same law passed before it, and pays its
+effects every day (tax, income, manpower, research, happiness) until something replaces it.
+
+### `GET /api/laws/bonus`
+
+The daily pull of every law in force: percentages plus the list of active law ids.
+
+### `GET /api/blocs`, `POST /api/blocs`, `POST /api/blocs/:id/join`, `POST /api/blocs/:id/leave`
+
+An alliance costs 40M to found, holds six members, and comes in two kinds: `defense` and `economic`.
+When any country is invaded, every other member of the defender's defensive bloc is dragged into the
+war against the attacker the same day, and the attacker loses standing. Walking out costs 12 standing.
+
+### `GET /api/peace`, `POST /api/peace`, `POST /api/peace/:id/accept`, `POST /api/tributes/collect`
+
+A peace offer is a term sheet: reparations paid now, a daily tribute for a number of days (up to 30),
+and whether the occupied provinces stay occupied.
+
+```json
+{ "toPlayerId": "9b1f…", "terms": { "reparations": 10000000, "tributePerDay": 1000000, "tributeDays": 5, "keepProvinces": false } }
+```
+
+Accepting stops the war, moves the money, returns the occupied ground unless the terms keep it, and
+books the tribute. An offer expires in seven days. A payer who cannot pay loses 10 standing.
+
+### `POST /api/cyber`
+
+```json
+{ "targetCountryId": "japan", "kind": "sabotage" }
+```
+
+Three operations — `sabotage` (integrity), `propaganda` (happiness), `election` (the target
+government's standing and treasury). Each needs the `cyber-warfare` research, costs 12M to 40M, and
+has a two-day cooldown. One job in four is traced: the attacker loses 15 standing.
+
+### `GET /api/geo/:from/:to`
+
+Great-circle distance between two capitals, the number a ground invasion is judged against.
+
+```json
+{ "from": "iran", "to": "japan", "distanceKm": 7661 }
+```
+
+## Industry: commodities, lines and research
+
+### `GET /api/trade`, `POST /api/trade`
+
+Five commodities trade on a world market whose price follows supply and demand (`price = base ×
+(demand/supply)^0.5`, clamped to 0.6×–2.5× the base). A country's own ground produces oil, gas,
+wheat, gold and rare earths daily into the warehouse; selling is what turns it into money.
+
+```json
+{ "commodityId": "oil", "quantity": 100, "kind": "buy" }
+```
+
+A 2% fee applies in both directions; storage caps at 10,000 units. Buying tightens supply and lifts
+the price, selling floods it and pushes it down.
+
+### `GET /api/industry`, `POST /api/production`
+
+```json
+{ "itemId": "missile_1" }
+```
+
+A production line turns money into hardware every day: `missile_1` 6/day, `missile_2` 3, `missile_3`
+1, `defense_2` 2, `tank_1` 1. Six lines per player; setting one up costs three units of the item.
+
+### `GET /api/research`, `POST /api/research`
+
+```json
+{ "techId": "cyber-warfare" }
+```
+
+Six programmes: `missile-guidance` (+20% missile damage), `armor-plating` (+25% tank defence),
+`radar` (+15% interception), `logistics` (halves the distance penalty), `cyber-warfare` (unlocks the
+cyber desk), `war-economy` (+30% production). Research burns 25M a day and finishes in four days.
+
 ## Leaderboard
 
 ### `GET /api/leaderboard`
