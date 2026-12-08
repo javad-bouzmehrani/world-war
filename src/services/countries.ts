@@ -31,10 +31,10 @@ export interface CountrySummary {
 
 type CountryWithOwner = CountryRow & { owner_name: string | null };
 
-export function toProfileView(profile: CountryProfile): CountryProfileView {
+export function toProfileView(profile: CountryProfile, population: number = profile.population): CountryProfileView {
 	return {
 		areaKm2: profile.areaKm2,
-		population: profile.population,
+		population,
 		climate: profile.climate,
 		regime: profile.regime,
 		gdpPerCapita: profile.gdpPerCapita,
@@ -42,7 +42,7 @@ export function toProfileView(profile: CountryProfile): CountryProfileView {
 	};
 }
 
-function toSummary(row: CountryWithOwner, now: number, profile?: CountryProfile): CountrySummary {
+function toSummary(row: CountryWithOwner, now: number, profile?: CountryProfile, population?: number): CountrySummary {
 	return {
 		id: row.id,
 		name: row.name,
@@ -52,14 +52,14 @@ function toSummary(row: CountryWithOwner, now: number, profile?: CountryProfile)
 		ownerName: row.owner_name,
 		integrity: projectedIntegrity(row, now, profile?.effects.regenPct ?? 0),
 		maxIntegrity: row.max_integrity,
-		profile: profile ? toProfileView(profile) : null,
+		profile: profile ? toProfileView(profile, population) : null,
 		traits: profile?.traits ?? [],
 		effects: profile?.effects ?? NEUTRAL_EFFECTS,
 	};
 }
 
 export async function listCountries(db: D1Database, now: number): Promise<CountrySummary[]> {
-	const [{ results }, profiles] = await Promise.all([
+	const [{ results }, profiles, people] = await Promise.all([
 		db
 			.prepare(
 				`SELECT c.*, p.name AS owner_name
@@ -68,8 +68,10 @@ export async function listCountries(db: D1Database, now: number): Promise<Countr
 			)
 			.all<CountryWithOwner>(),
 		listProfiles(db),
+		db.prepare('SELECT country_id, population FROM country_people').all<{ country_id: string; population: number }>(),
 	]);
-	return results.map((row) => toSummary(row, now, profiles.get(row.id)));
+	const live = new Map(people.results.map((row) => [row.country_id, row.population]));
+	return results.map((row) => toSummary(row, now, profiles.get(row.id), live.get(row.id)));
 }
 
 export async function getCountrySummary(db: D1Database, countryId: string, now: number): Promise<CountrySummary> {
@@ -82,7 +84,11 @@ export async function getCountrySummary(db: D1Database, countryId: string, now: 
 		.bind(countryId)
 		.first<CountryWithOwner>();
 	if (!row) throw notFound('Country not found');
-	return toSummary(row, now, (await profileOfCountry(db, countryId)) ?? undefined);
+	const [profile, people] = await Promise.all([
+		profileOfCountry(db, countryId),
+		db.prepare('SELECT population FROM country_people WHERE country_id = ?').bind(countryId).first<{ population: number }>(),
+	]);
+	return toSummary(row, now, profile ?? undefined, people?.population);
 }
 
 export interface NewCountryInput {

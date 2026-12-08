@@ -1,9 +1,10 @@
-import { ATTACK_COOLDOWN_SECONDS, MAX_MISSILES_PER_ATTACK, getItem } from '../config';
+import { ATTACK_COOLDOWN_SECONDS, BATTERY_LOSS_DAMAGE_SHARE, MASS_CASUALTY_SHARE, MAX_MISSILES_PER_ATTACK, getItem } from '../config';
 import { findCountry, listInventory, type CountryRow, type MissileLaunch, type PlayerRow } from '../db';
 import { badRequest, forbidden, notFound, tooManyRequests } from '../http/errors';
 import { NEUTRAL_EFFECTS, applyPct, captureThreshold } from './country-effects';
 import { accrueIncome, projectedIntegrity } from './economy';
 import { activeNews, newsEffectsFor, spawnNews } from './news';
+import { recordWarLosses } from './people';
 import { settleCountryLoss } from './players';
 import { profileOfCountry } from './profiles';
 
@@ -95,6 +96,11 @@ export interface BattleOutcome {
 	integrityBefore: number;
 	integrityAfter: number;
 	captured: boolean;
+	/** Civilians killed by the strike. */
+	civilianLosses: number;
+	/** Soldiers killed with the tanks and batteries that burned. */
+	militaryLosses: number;
+	people: { population: number; happiness: number };
 	ownerIdAfter: string;
 	/** True when that was the defender's last country, so they left the game. */
 	defenderEliminated: boolean;
@@ -145,7 +151,8 @@ export async function launchAttack(
 	const defenderInventory = defenderId ? await listInventory(db, defenderId) : [];
 	// The country being hit defends with its own sheet: its land, its army, its traits,
 	// and whatever the news of that country has done to its readiness.
-	const defenderEffects = (await profileOfCountry(db, country.id))?.effects ?? NEUTRAL_EFFECTS;
+	const defenderProfile = await profileOfCountry(db, country.id);
+	const defenderEffects = defenderProfile?.effects ?? NEUTRAL_EFFECTS;
 	const defenderNews = newsEffectsFor(await activeNews(db, now), country.id);
 
 	const defenses: DefenseUnit[] = [];
@@ -181,13 +188,14 @@ export async function launchAttack(
 	);
 
 	let tanksToRemove = resolution.tanksLost;
-	if (defenderId && tanksToRemove > 0) {
-		const tankRows = defenderInventory
-			.map((entry) => ({ entry, item: getItem(entry.itemId) }))
-			.filter((row) => row.item?.kind === 'tank' && row.item.armor)
-			.map((row) => ({ itemId: row.entry.itemId, armor: row.item?.armor ?? 0, quantity: row.entry.quantity }))
-			.sort((a, b) => b.armor - a.armor);
+	const tankRows = defenderInventory
+		.map((entry) => ({ entry, item: getItem(entry.itemId) }))
+		.filter((row) => row.item?.kind === 'tank' && row.item.armor)
+		.map((row) => ({ itemId: row.entry.itemId, armor: row.item?.armor ?? 0, quantity: row.entry.quantity }))
+		.sort((a, b) => b.armor - a.armor);
 
+	let tanksLost = 0;
+	if (defenderId) {
 		for (const tankRow of tankRows) {
 			if (tanksToRemove === 0) break;
 			const lost = Math.min(tanksToRemove, tankRow.quantity);
@@ -197,8 +205,55 @@ export async function launchAttack(
 					.bind(lost, defenderId, tankRow.itemId),
 			);
 			tanksToRemove -= lost;
+			tanksLost += lost;
 		}
 	}
+
+	// Air defenses are crews and radar, not concrete: a heavy enough hit destroys
+	// part of them, and a captured country loses the garrison that held it.
+	const totalDefenses = defenses.reduce((sum, unit) => sum + unit.quantity, 0);
+	const damageShare = Math.min(1, resolution.damage / Math.max(1, country.max_integrity));
+	let defensesToRemove = captured
+		? totalDefenses
+		: Math.min(
+				totalDefenses,
+				Math.max(
+					damageShare >= BATTERY_LOSS_DAMAGE_SHARE ? 1 : 0,
+					Math.round(totalDefenses * damageShare),
+				),
+			);
+	let defensesLost = 0;
+	if (defenderId && defensesToRemove > 0) {
+		const batteryRows = defenderInventory
+			.map((entry) => ({ entry, item: getItem(entry.itemId) }))
+			.filter((row) => row.item?.kind === 'defense' && row.item.capacity)
+			.map((row) => ({ itemId: row.entry.itemId, tier: row.item?.tier ?? 1, quantity: row.entry.quantity }))
+			.sort((a, b) => a.tier - b.tier);
+		for (const battery of batteryRows) {
+			if (defensesToRemove === 0) break;
+			const lost = Math.min(defensesToRemove, battery.quantity);
+			statements.push(
+				db
+					.prepare('UPDATE inventory SET quantity = quantity - ? WHERE player_id = ? AND item_id = ?')
+					.bind(lost, defenderId, battery.itemId),
+			);
+			defensesToRemove -= lost;
+			defensesLost += lost;
+		}
+	}
+
+	// The people pay for the war too: civilians under the strikes, and the crews
+	// of every tank and battery that burned.
+	const losses = defenderProfile
+		? await recordWarLosses(db, {
+				profile: defenderProfile,
+				damage: resolution.damage,
+				maxIntegrity: country.max_integrity,
+				tanksLost,
+				defensesLost,
+				now,
+			})
+		: { civilianDeaths: 0, soldierDeaths: 0, happiness: 0, population: 0 };
 
 	statements.push(
 		captured
@@ -222,8 +277,8 @@ export async function launchAttack(
 		db
 			.prepare(
 				`INSERT INTO battles (id, attacker_id, defender_id, country_id, created_at, missiles_json, intercepted,
-				 raw_damage, damage, tanks_lost, captured, integrity_after)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				 raw_damage, damage, tanks_lost, captured, integrity_after, civilian_losses, military_losses)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			)
 			.bind(
 				battleId,
@@ -238,6 +293,8 @@ export async function launchAttack(
 				resolution.tanksLost,
 				captured ? 1 : 0,
 				finalIntegrity,
+				losses.civilianDeaths,
+				losses.soldierDeaths,
 			),
 	);
 
@@ -248,6 +305,11 @@ export async function launchAttack(
 	if (captured) {
 		// Taking a country is itself the story: war economy, rationing, a new flag.
 		await spawnNews(db, { templateId: 'war-economy', countryId: country.id, severity: 2, now });
+	}
+	// A strike that kills a slice of the country's people becomes the story everyone tells.
+	const massCasualties = Math.round(losses.population * MASS_CASUALTY_SHARE);
+	if (massCasualties > 0 && losses.civilianDeaths >= massCasualties) {
+		await spawnNews(db, { templateId: 'mass-casualties', countryId: country.id, severity: 2, now });
 	}
 
 	return {
@@ -264,6 +326,9 @@ export async function launchAttack(
 		integrityBefore,
 		integrityAfter: finalIntegrity,
 		captured,
+		civilianLosses: losses.civilianDeaths,
+		militaryLosses: losses.soldierDeaths,
+		people: { population: losses.population, happiness: losses.happiness },
 		ownerIdAfter: captured ? attacker.id : (defenderId ?? ''),
 		defenderEliminated,
 	};

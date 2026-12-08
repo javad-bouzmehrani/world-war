@@ -245,3 +245,34 @@ export function dailyIncomeOf(quantities: Iterable<[string, number]>): number {
 	}
 	return total;
 }
+
+/**
+ * The people. Births and deaths follow the country's wealth (rich societies grow
+ * slower), mood drifts toward what their government and the world are doing to
+ * them, and a war is paid for in lives, not only in money.
+ */
+export const PEOPLE_GROWTH_BP_PER_DAY = 10;
+export const PEOPLE_WEALTH_GROWTH_WEIGHT = 2.2;
+export const PEOPLE_MIN_GROWTH_BP_PER_DAY = -8;
+export const PEOPLE_MAX_GROWTH_BP_PER_DAY = 14;
+export const HAPPINESS_START = 50;
+export const HAPPINESS_DRIFT_PER_DAY = 6;
+export const HAPPINESS_REVOLT_AT = 15;
+export const REVOLT_INTEGRITY_PER_DAY = 60;
+export const TAX_UNHAPPINESS_PER_CENT = 6;
+export const INFLATION_UNHAPPINESS_PER_100BP = 3;
+/** Share of the population killed per full integrity bar of damage. */
+export const CIVILIAN_CASUALTY_SHARE = 0.004;
+export const MOOD_TRAUMA_FACTOR = 1_200;
+export const SOLDIERS_PER_TANK = 200;
+export const SOLDIERS_PER_DEFENSE = 300;
+/** Adults who can be called up: this share of the population. */
+export const MANPOWER_SHARE = 0.008;
+/** A strike that kills this share of the population becomes a domestic story. */
+export const MASS_CASUALTY_SHARE = 0.0002;
+
+/**
+ * Batteries are crews, not concrete: a strike that lands on at least this share
+ * of the integrity bar takes one with it, and heavier damage takes more.
+ */
+export const BATTERY_LOSS_DAMAGE_SHARE = 0.1;

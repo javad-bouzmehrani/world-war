@@ -20,6 +20,10 @@ export interface NewsEffects {
 	interceptPct?: number;
 	integrityPct?: number;
 	inflationBp?: number;
+	/** Share of the population lost when the story is filed (negative = deaths or flight). */
+	populationPct?: number;
+	/** Mood of the people while the story runs. */
+	happinessPct?: number;
 }
 
 export interface NewsTemplate {
@@ -298,6 +302,77 @@ export const NEWS_TEMPLATES: NewsTemplate[] = [
 		weight: 4,
 		durationSeconds: 12 * HOUR,
 		effects: { taxPct: -10, upkeepPct: 10 },
+	},
+	// ---- داخلی: زندگی مردم ----
+	{
+		id: 'protest-wave',
+		kind: 'politics',
+		scope: 'country',
+		titleFa: 'اعتراض‌های خیابانی',
+		bodyFa: 'اعتراض‌ها شهرها را بست؛ مردم از دولت ناراضی‌تر شدند و کار و مالیات خوابید.',
+		weight: 7,
+		durationSeconds: 10 * HOUR,
+		effects: { taxPct: -10, incomePct: -5, happinessPct: -8 },
+	},
+	{
+		id: 'epidemic',
+		kind: 'nature',
+		scope: 'country',
+		titleFa: 'همه‌گیری بیماری',
+		bodyFa: 'بیماری در چند استان پخش شد؛ بیمارستان‌ها پر شدند و خانواده‌ها عزادار.',
+		weight: 5,
+		durationSeconds: 18 * HOUR,
+		effects: { populationPct: -0.3, happinessPct: -6, taxPct: -5 },
+	},
+	{
+		id: 'food-riot',
+		kind: 'politics',
+		scope: 'country',
+		titleFa: 'شورش بر سر نان',
+		bodyFa: 'گرانی نان به آشوب کشید؛ انبارها غارت شد و نظم شهرها به هم خورد.',
+		weight: 6,
+		durationSeconds: 8 * HOUR,
+		effects: { incomePct: -15, taxPct: -8, happinessPct: -12, integrityPct: 2 },
+	},
+	{
+		id: 'exodus',
+		kind: 'politics',
+		scope: 'country',
+		titleFa: 'مهاجرت دسته‌جمعی',
+		bodyFa: 'جوان‌ها برای کار و امنیت رفتند؛ کشور نیروی کار و مالیات‌دهنده از دست داد.',
+		weight: 5,
+		durationSeconds: 24 * HOUR,
+		effects: { populationPct: -1.2, taxPct: -8, happinessPct: -3 },
+	},
+	{
+		id: 'conscription',
+		kind: 'war',
+		scope: 'country',
+		titleFa: 'فراخوان عمومی',
+		bodyFa: 'دولت نیرو گرفت؛ سربازگیری ارزان شد اما خانواده‌ها از جنگ خسته‌تر شدند.',
+		weight: 5,
+		durationSeconds: 14 * HOUR,
+		effects: { defenseCostPct: -15, incomePct: -5, happinessPct: -5 },
+	},
+	{
+		id: 'relief-program',
+		kind: 'money',
+		scope: 'country',
+		titleFa: 'بسته حمایتی',
+		bodyFa: 'دولت یارانه و خدمات عمومی را گسترش داد؛ مردم نفس راحتی کشیدند.',
+		weight: 5,
+		durationSeconds: 16 * HOUR,
+		effects: { happinessPct: 10, taxPct: -5 },
+	},
+	{
+		id: 'mass-casualties',
+		kind: 'war',
+		scope: 'country',
+		titleFa: 'خون‌باران',
+		bodyFa: 'یک حمله سنگین شهرها را گرفت؛ صدها خانواده داغ‌دار شدند و کشور در بهت فرو رفت.',
+		weight: 0,
+		durationSeconds: 20 * HOUR,
+		effects: { happinessPct: -15, taxPct: -6 },
 	},
 ];
 

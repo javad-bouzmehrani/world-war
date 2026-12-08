@@ -72,6 +72,8 @@ export interface BattleRow {
 	tanks_lost: number;
 	captured: number;
 	integrity_after: number;
+	civilian_losses: number;
+	military_losses: number;
 }
 
 export interface InventoryEntry {

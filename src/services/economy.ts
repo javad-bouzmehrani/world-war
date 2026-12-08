@@ -1,9 +1,17 @@
-import { COUNTRY_REGEN_PER_DAY, INCOME_OFFLINE_CAP_SECONDS, SECONDS_PER_DAY, UPKEEP_PER_DAY, dailyIncomeOf } from '../config';
+import {
+	COUNTRY_REGEN_PER_DAY,
+	HAPPINESS_START,
+	INCOME_OFFLINE_CAP_SECONDS,
+	SECONDS_PER_DAY,
+	UPKEEP_PER_DAY,
+	dailyIncomeOf,
+} from '../config';
 import type { CountryRow, PlayerRow } from '../db';
 import { creditLimitFor, loanRateBp } from './bank';
 import { NEUTRAL_EFFECTS, applyPct, type Effects } from './country-effects';
 import { tickMarket } from './market';
 import { newsEffectsFor, tickNews, type NewsEffects } from './news';
+import { tickPeople, type PeopleSnapshot } from './people';
 import { capitalProfile, type CountryProfile } from './profiles';
 
 export interface AccruedPlayer {
@@ -26,6 +34,8 @@ export interface AccruedPlayer {
 	effects: Effects;
 	/** What the headlines add to or take from this country right now. */
 	news: NewsEffects;
+	/** The people of the capital: how many, how they feel, what they have lost. */
+	people: PeopleSnapshot | null;
 }
 
 /**
@@ -51,6 +61,15 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 	// The headlines move the same levers the national traits do; the trait sheet
 	// sets the base and the news of today scales it.
 	const news = newsEffectsFor(await tickNews(db, now), profile?.countryId ?? null);
+	const people = profile
+		? await tickPeople(db, {
+				profile,
+				taxRateCents: player.tax_rate_cents,
+				inflationBp: state.inflation_bp,
+				news,
+				now,
+			})
+		: null;
 
 	const mineIncomePerDay = applyPct(
 		applyPct(
@@ -59,9 +78,12 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 		),
 		(news.incomePct ?? 0) + (news.minePct ?? 0),
 	);
-	// Every person pays the same cents a day, so population is what decides the takings.
-	const taxBase = profile ? Math.round((profile.population * player.tax_rate_cents) / 100) : 0;
-	const taxPerDay = applyPct(applyPct(taxBase, effects.taxPct), news.taxPct ?? 0);
+	// Every living person pays the same cents a day, so the takings follow the
+	// population that is left — and a people who hate their government pay less.
+	const population = people?.population ?? profile?.population ?? 0;
+	const taxBase = profile ? Math.round((population * player.tax_rate_cents) / 100) : 0;
+	const taxed = applyPct(applyPct(taxBase, effects.taxPct), news.taxPct ?? 0);
+	const taxPerDay = people ? Math.round((taxed * people.happiness) / HAPPINESS_START) : taxed;
 	const upkeepPerDay = applyPct(
 		results.reduce((sum, row) => sum + row.quantity * (UPKEEP_PER_DAY[row.item_id] ?? 0), 0),
 		news.upkeepPct ?? 0,
@@ -113,6 +135,7 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 		profile,
 		effects,
 		news,
+		people,
 	};
 }
 

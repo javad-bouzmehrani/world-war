@@ -111,6 +111,16 @@ export interface PlayerView {
 	createdAt: number;
 	capitalCountryId: string | null;
 	capital: CapitalView | null;
+	/** The people of the capital: population, mood, what the war has cost them. */
+	people: {
+		population: number;
+		growthPerDay: number;
+		happiness: number;
+		happinessTarget: number;
+		casualties: number;
+		refugees: number;
+		manpower: number;
+	} | null;
 	countries: CountryView[];
 	inventory: { itemId: string; quantity: number }[];
 }
@@ -178,7 +188,7 @@ export async function buildPlayerView(db: D1Database, player: PlayerRow, now: nu
 						nameFa: capitalRow.name_fa,
 						flag: capitalRow.flag,
 						areaKm2: capitalProfile.areaKm2,
-						population: capitalProfile.population,
+						population: accrued.people?.population ?? capitalProfile.population,
 						climate: capitalProfile.climate,
 						regime: capitalProfile.regime,
 						gdpPerCapita: capitalProfile.gdpPerCapita,
@@ -187,6 +197,7 @@ export async function buildPlayerView(db: D1Database, player: PlayerRow, now: nu
 						effects: capitalProfile.effects,
 					}
 				: null,
+		people: accrued.people,
 		countries: countries.map((country) => toCountryView(country, capitalId)),
 		inventory,
 	};

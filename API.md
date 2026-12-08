@@ -231,6 +231,45 @@ to that player's own country.
 }
 ```
 
+## The people
+
+Every country has its people in `country_people`: the live population (seeded from the real-world
+figure, then births and deaths move it), their mood from 0 to 100, the war dead, the refugees and the
+manpower left. Rich countries grow slower than poor ones (`growthBpPerDay`), a happy country loses
+fewer people, and anyone under the revolt line (`HAPPINESS_REVOLT_AT`) takes the country's integrity
+down with them.
+
+Mood drifts toward a target set by the regime, the tax rate above the default, inflation and the
+headlines. The tax take follows the living population and is scaled by mood (1.0× at 50), so a war
+that kills people costs money twice.
+
+Battles now cost lives as well as hardware: civilians die in proportion to the damage that lands, and
+every tank or battery destroyed takes its crew (`SOLDIERS_PER_TANK`, `SOLDIERS_PER_DEFENSE`) with it.
+A tier-3 missile outclasses D1 batteries, any strike that lands 10% of the integrity bar takes a
+battery with it, and a captured country loses its whole garrison. The battle response carries
+`civilianLosses`, `militaryLosses` and the country's `people`.
+
+### `GET /api/people`
+
+Optional player token; `?country=` names the country, otherwise the player's capital is used.
+
+```json
+{
+  "now": 1796800000,
+  "country": { "id": "japan", "name": "Japan", "nameFa": "ژاپن", "flag": "🇯🇵" },
+  "integrity": 5000, "maxIntegrity": 5000,
+  "population": 123217342,
+  "growthPerDay": -1230,
+  "happiness": 44, "happinessTarget": 48,
+  "casualties": 132171, "refugees": 0,
+  "manpower": 985738,
+  "garrison": 800,
+  "inflationBp": 150,
+  "domesticNews": [ { "template": "epidemic", "titleFa": "…", "effects": { "populationPct": -0.3, "happinessPct": -6 }, "endsAt": 1796900000 } ],
+  "effects": { "taxPct": -15 }
+}
+```
+
 ## Country sheets and traits
 
 Every country has a real sheet: land area in km², population, climate, regime, GDP per head and

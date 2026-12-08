@@ -15,6 +15,8 @@ import {
 } from '../config';
 import type { NewsTemplate } from '../news-catalogue';
 import { findTemplate, scaleEffects, templatesFor, type NewsEffects } from '../news-catalogue';
+import { losePeople } from './people';
+import { profileOfCountry } from './profiles';
 
 export type { NewsEffects };
 
@@ -125,15 +127,27 @@ export async function spawnNews(db: D1Database, input: SpawnNewsInput): Promise<
 		)
 		.run();
 
-	if (countryId && effects.integrityPct) {
-		await db
-			.prepare(
-				`UPDATE countries
-				 SET integrity = MAX(0, integrity - CAST((max_integrity * ?) / 100 AS INTEGER)), integrity_at = ?
-				 WHERE id = ?`,
-			)
-			.bind(effects.integrityPct, input.now, countryId)
-			.run();
+	if (countryId && (effects.integrityPct || effects.populationPct)) {
+		const profile = await profileOfCountry(db, countryId);
+		if (effects.integrityPct) {
+			await db
+				.prepare(
+					`UPDATE countries
+					 SET integrity = MAX(0, integrity - CAST((max_integrity * ?) / 100 AS INTEGER)), integrity_at = ?
+					 WHERE id = ?`,
+				)
+				.bind(effects.integrityPct, input.now, countryId)
+				.run();
+		}
+		// A plague or a wave of emigration empties the country the moment it hits.
+		if (profile && effects.populationPct) {
+			await losePeople(db, {
+				profile,
+				share: Math.min(0.5, Math.abs(effects.populationPct) / 100),
+				asRefugees: template.kind === 'politics',
+				now: input.now,
+			});
+		}
 	}
 
 	const row: NewsRow = {
