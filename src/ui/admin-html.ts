@@ -2,6 +2,8 @@
  * Document served at `/admin`: a code gate and a three-view control panel for
  * the game owner. It shares the tokens and primitives of the game page.
  */
+import { FONT_PRELOAD } from './fonts';
+
 export function adminShell(style: string, script: string): string {
 	return `<!doctype html>
 <html lang="fa" dir="rtl">
@@ -11,6 +13,7 @@ export function adminShell(style: string, script: string): string {
 <meta name="theme-color" content="#0B0F14">
 <meta name="robots" content="noindex, nofollow">
 <title>پنل ادمین · جنگ جهانی</title>
+${FONT_PRELOAD}
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23FF6B2C'/%3E%3Cpath d='M8 21 16 8l8 13H8z' fill='%23140D08'/%3E%3C/svg%3E">
 <style>
 ${style}

@@ -3,7 +3,9 @@
  * One accent (signal orange) on a dark command-room neutral scale, one sans
  * face for text and a tabular data face for numbers.
  */
-export const BASE_CSS = String.raw`
+import { FONT_FACE_CSS } from './fonts';
+
+export const BASE_CSS = FONT_FACE_CSS + String.raw`
 :root {
 	color-scheme: dark;
 	--bg: #0B0F14;
@@ -37,7 +39,7 @@ export const BASE_CSS = String.raw`
 	--s5: 24px;
 	--s6: 32px;
 	--s7: 48px;
-	--font-sans: 'Vazirmatn', 'IRANSansX', 'Segoe UI', system-ui, -apple-system, 'Noto Sans Arabic', Tahoma, sans-serif;
+	--font-sans: 'IRANSansX', 'Vazirmatn', 'Segoe UI', system-ui, -apple-system, 'Noto Sans Arabic', Tahoma, sans-serif;
 	--font-data: 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace;
 	--fs-xs: 12px;
 	--fs-sm: 14px;

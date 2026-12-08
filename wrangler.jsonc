@@ -7,6 +7,16 @@
 	"name": "world-war",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-12-03",
+	/**
+	 * The IranSansX weights at the repository root are imported as data
+	 * modules, so the worker serves them without a separate asset upload.
+	 */
+	"rules": [
+		{
+			"type": "Data",
+			"globs": ["*.woff"],
+		},
+	],
 	"observability": {
 		"enabled": true,
 	},

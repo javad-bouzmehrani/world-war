@@ -3,6 +3,8 @@
  * five-tab command room once the player has a token. Markup is static here;
  * the data views are filled in by the client script with skeletons first.
  */
+import { FONT_PRELOAD } from './fonts';
+
 export function appShell(style: string, script: string): string {
 	return `<!doctype html>
 <html lang="fa" dir="rtl">
@@ -12,6 +14,7 @@ export function appShell(style: string, script: string): string {
 <meta name="theme-color" content="#0B0F14">
 <meta name="description" content="جنگ جهانی کلاس ما: با کد رفرال وارد شو، معدن بخر، موشک شلیک کن و کشور هم‌کلاسی‌ات را تصرف کن.">
 <title>جنگ جهانی · اتاق فرمان</title>
+${FONT_PRELOAD}
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23FF6B2C'/%3E%3Cpath d='M8 21 16 8l8 13H8z' fill='%23140D08'/%3E%3C/svg%3E">
 <style>
 ${style}
