@@ -1,8 +1,8 @@
 # world-war
 
-Backend of the class World War game, running as a [Cloudflare Worker](https://developers.cloudflare.com/workers/) with D1 as the database. Players join with a referral code, get a country and $500,000,000, buy mines, missiles, air defenses and tanks, and attack each other to take countries.
+Backend and frontend of the class World War game, running as a [Cloudflare Worker](https://developers.cloudflare.com/workers/) with D1 as the database. Players join with a referral code, get a country and $500,000,000, buy mines, missiles, air defenses and tanks, and attack each other to take countries.
 
-This repository contains the API only. The mobile client and the admin panel talk to it over HTTPS; every rule of the game is enforced here, never on the device.
+The same worker serves the game at `/` and the owner panel at `/admin`: both pages ship inside the bundle with their styles and scripts inline, so a deploy is the whole release. Every rule of the game is enforced on the server, never on the device.
 
 ## Requirements
 
@@ -21,7 +21,7 @@ npx wrangler d1 create world-war
 # 2. create the tables and seed the 40 countries on the real database
 npx wrangler d1 migrations apply world-war --remote
 
-# 3. the shared secret the admin panel sends
+# 3. optional: a secret the admin panel also accepts, alongside the owner code
 npx wrangler secret put ADMIN_TOKEN
 
 # 4. publish
@@ -37,14 +37,22 @@ npx wrangler d1 migrations apply world-war --local
 npm run dev -- --var ADMIN_TOKEN:dev-token
 ```
 
-The API answers on http://localhost:8787. The local database lives in `.wrangler/state` and is separate from production.
+The game answers on http://localhost:8787, the panel on http://localhost:8787/admin. The local database lives in `.wrangler/state` and is separate from production.
+
+## The web app
+
+- `/` is the game: a join gate that reads `?ref=CODE`, then five tabs — command (balance, live income, own countries), map (attack sheet), shop, battles and leaderboard. Persian, right to left, mobile first from 360 px, with loading skeletons, empty views and errors that can be retried.
+- `/admin` is the owner panel: overview counters, referral code creation with a ready to send link, the list of codes and adding countries. It is `noindex`, and the session code stays in the browser's local storage.
+- Both pages are rendered by `src/routes/ui.ts` from the strings in `src/ui/`. Colours, type and spacing come from the tokens in `src/ui/base-css.ts`; there is no second build step, no CDN and no external font.
+
+The panel accepts the owner code `admin_000_worldwar` out of the box, so a fresh deploy is usable before any secret is set. Set `ADMIN_TOKEN` to add a second code, or change `OWNER_ADMIN_CODE` in `src/auth.ts` to rotate it.
 
 ## Scripts
 
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Local server with hot reload (`wrangler dev`) |
-| `npm test` | Vitest suite, 27 tests running against a real D1 inside the Workers runtime |
+| `npm test` | Vitest suite, 33 tests running against a real D1 inside the Workers runtime |
 | `npm run deploy` | Publish to Cloudflare (`wrangler deploy`) |
 | `npm run cf-typegen` | Regenerate `worker-configuration.d.ts` after changing bindings |
 
@@ -80,7 +88,7 @@ The full reference with request and response examples is in [API.md](API.md).
 | `POST` | `/api/admin/countries` | admin | Add a country |
 | `GET` | `/api/admin/overview` | admin | Counters for the dashboard |
 
-Player calls send `Authorization: Bearer <token>` with the token from `/api/players`. Admin calls send the same header with the `ADMIN_TOKEN` secret.
+Player calls send `Authorization: Bearer <token>` with the token from `/api/players`. Admin calls send the same header with the owner code or the `ADMIN_TOKEN` secret.
 
 ## Project layout
 
@@ -92,6 +100,8 @@ src/db.ts               Row shapes and shared queries
 src/http/               Router, JSON errors, validation, idempotency
 src/services/           Game rules: players, economy, shop, combat, countries, referrals
 src/routes/             HTTP endpoints, thin on top of the services
+src/routes/ui.ts        Serves the game page and the admin panel
+src/ui/                 Page markup, styles as tokens, and the browser scripts
 migrations/             D1 schema and the 40 seeded countries
 test/                   Vitest suites against a real D1
 ```
@@ -102,7 +112,7 @@ test/                   Vitest suites against a real D1
 npm test
 ```
 
-The suite runs inside the Workers runtime with `@cloudflare/vitest-plugin`, against a real D1 built from the migrations in `migrations/`. It covers joining, referral reuse, income accrual, purchases, defense interception by tier, tank absorption, capturing a country, the attack cooldown, idempotent retries, battle reports and the admin API.
+The suite runs inside the Workers runtime with `@cloudflare/vitest-plugin`, against a real D1 built from the migrations in `migrations/`. It covers joining, referral reuse, income accrual, purchases, defense interception by tier, tank absorption, capturing a country, the attack cooldown, idempotent retries, battle reports, the admin API, the two pages and the owner panel code.
 
 ## Deploying
 

@@ -1,0 +1,138 @@
+/**
+ * The single document served at `/`: a join gate for first visit and a
+ * five-tab command room once the player has a token. Markup is static here;
+ * the data views are filled in by the client script with skeletons first.
+ */
+export function appShell(style: string, script: string): string {
+	return `<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0F14">
+<meta name="description" content="جنگ جهانی کلاس ما: با کد رفرال وارد شو، معدن بخر، موشک شلیک کن و کشور هم‌کلاسی‌ات را تصرف کن.">
+<title>جنگ جهانی · اتاق فرمان</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23FF6B2C'/%3E%3Cpath d='M8 21 16 8l8 13H8z' fill='%23140D08'/%3E%3C/svg%3E">
+<style>
+${style}
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">رفتن به محتوا</a>
+
+<header class="topbar">
+	<div class="brand">
+		<span class="brand__mark" aria-hidden="true">WW</span>
+		<span class="brand__name">جنگ جهانی</span>
+	</div>
+	<span class="topbar__spacer"></span>
+	<div class="wallet" id="wallet" hidden>
+		<span class="wallet__dot" aria-hidden="true"></span>
+		<span class="num" data-live-money aria-label="موجودی">—</span>
+	</div>
+	<button class="icon-btn" id="refresh-btn" type="button" aria-label="به‌روزرسانی داده‌ها" hidden>
+		<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.6 6.2"/><path d="M20 4v7h-7"/></svg>
+	</button>
+</header>
+
+<main id="main" class="main" tabindex="-1">
+	<section id="gate" class="gate" aria-labelledby="gate-title" hidden>
+		<div class="gate__intro">
+			<span class="eyebrow">اتاق فرمان · فصل اول جنگ جهانی</span>
+			<h1 id="gate-title" class="gate__title">کشورت را بساز، همین امشب حمله کن.</h1>
+			<p class="gate__body">با کد رفرال وارد شو، ۵۰۰ میلیون دلار سرمایه بگیر، معدن طلا بخر و با موشک کشور هم‌کلاسی‌ات را تصرف کن.</p>
+			<ul class="gate__points">
+				<li>کد رفرال یک‌بارمصرف است و کشور و پرچم خودش را همراه دارد.</li>
+				<li>معدن، درآمد لحظه‌ای می‌دهد؛ حتی وقتی آفلاین هستی، تا سقف ۲۴ ساعت.</li>
+				<li>پدافند فقط موشک هم‌رده یا پایین‌تر را رهگیری می‌کند، نه بالاتر.</li>
+			</ul>
+			<div class="frontline" aria-label="وضعیت جبهه">
+				<div class="frontline__cell">
+					<div class="frontline__value num" id="front-owned">—</div>
+					<div class="frontline__label">کشور تصرف‌شده</div>
+				</div>
+				<div class="frontline__cell">
+					<div class="frontline__value num" id="front-players">—</div>
+					<div class="frontline__label">فرمانده در میدان</div>
+				</div>
+				<div class="frontline__cell">
+					<div class="frontline__value num" id="front-free">—</div>
+					<div class="frontline__label">کشور بی‌مالک</div>
+				</div>
+			</div>
+			<div class="radar" aria-hidden="true">
+				<span class="radar__blip" style="top:38%;left:44%"></span>
+				<span class="radar__blip radar__blip--b" style="top:62%;left:30%"></span>
+				<span class="radar__blip radar__blip--c" style="top:30%;left:68%"></span>
+			</div>
+		</div>
+
+		<form class="card gate__card" id="join-form" novalidate>
+			<div class="gate__card-head">
+				<span class="eyebrow">شروع فرماندهی</span>
+				<h2>شما در بازی شرکت دارید؟</h2>
+				<p class="small muted">کد رفرالی که از فرمانده گرفتی را بزن؛ کشور و ۵۰۰ میلیون دلار سرمایه همان لحظه مال تو می‌شود.</p>
+			</div>
+			<div class="ref-detected" id="ref-detected" hidden>
+				کد رفرال از لینک خوانده شد: <span class="num" id="ref-detected-code"></span>
+			</div>
+			<div class="join-form">
+				<div class="field">
+					<label for="referral">کد رفرال</label>
+					<input class="input input--code" id="referral" name="referralCode" dir="ltr" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXXXXX" aria-describedby="referral-error" required>
+					<p class="field-error" id="referral-error" role="alert"></p>
+				</div>
+				<div class="field">
+					<label for="player-name">نام فرمانده</label>
+					<input class="input" id="player-name" name="name" maxlength="24" autocomplete="nickname" placeholder="مثلاً علیرضا" aria-describedby="name-hint name-error" required>
+					<p class="hint" id="name-hint">۲ تا ۲۴ کاراکتر؛ حروف، رقم، فاصله، نقطه، خط تیره.</p>
+					<p class="field-error" id="name-error" role="alert"></p>
+				</div>
+			</div>
+			<div class="alert" id="join-error" role="alert" hidden></div>
+			<button class="btn btn--primary btn--block" type="submit" id="join-btn">ورود با کد رفرال</button>
+			<p class="tiny faint">کد نداری؟ از فرمانده کلاس بخواه برایت کد بسازد؛ ادمین از پنل /admin کد می‌سازد. هر کد فقط یک‌بار کار می‌کند.</p>
+		</form>
+	</section>
+
+	<div id="shell" hidden>
+		<section id="panel-command" class="screen" role="tabpanel" aria-labelledby="tab-command" tabindex="0"></section>
+		<section id="panel-map" class="screen" role="tabpanel" aria-labelledby="tab-map" tabindex="0" hidden></section>
+		<section id="panel-shop" class="screen" role="tabpanel" aria-labelledby="tab-shop" tabindex="0" hidden></section>
+		<section id="panel-battles" class="screen" role="tabpanel" aria-labelledby="tab-battles" tabindex="0" hidden></section>
+		<section id="panel-board" class="screen" role="tabpanel" aria-labelledby="tab-board" tabindex="0" hidden></section>
+	</div>
+</main>
+
+<nav class="tabbar" id="tabbar" role="tablist" aria-label="بخش‌های بازی" hidden>
+	<button class="tab" id="tab-command" type="button" role="tab" aria-selected="true" aria-controls="panel-command" data-tab="command">
+		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m15.4 8.6-2 4.8-4.8 2 2-4.8z"/></svg>
+		<span>فرماندهی</span>
+	</button>
+	<button class="tab" id="tab-map" type="button" role="tab" aria-selected="false" aria-controls="panel-map" data-tab="map" tabindex="-1">
+		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.3 2.4 3.6 5.4 3.6 8.5s-1.3 6.1-3.6 8.5c-2.3-2.4-3.6-5.4-3.6-8.5S9.7 5.9 12 3.5z"/></svg>
+		<span>نقشه</span>
+	</button>
+	<button class="tab" id="tab-shop" type="button" role="tab" aria-selected="false" aria-controls="panel-shop" data-tab="shop" tabindex="-1">
+		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 8h15l-1.1 10.4a2 2 0 0 1-2 1.8H7.6a2 2 0 0 1-2-1.8z"/><path d="M9 8V6.2a3 3 0 0 1 6 0V8"/></svg>
+		<span>بازار</span>
+	</button>
+	<button class="tab" id="tab-battles" type="button" role="tab" aria-selected="false" aria-controls="panel-battles" data-tab="battles" tabindex="-1">
+		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 13.5h5.5L9 21l8-10.5h-5.5z"/></svg>
+		<span>نبردها</span>
+	</button>
+	<button class="tab" id="tab-board" type="button" role="tab" aria-selected="false" aria-controls="panel-board" data-tab="board" tabindex="-1">
+		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8v3.5a4 4 0 0 1-8 0z"/><path d="M8 5.5H5.5v1.8a3 3 0 0 0 3 3M16 5.5h2.5v1.8a3 3 0 0 1-3 3"/><path d="M12 11.5V16M9 20h6"/></svg>
+		<span>رتبه‌ها</span>
+	</button>
+</nav>
+
+<div id="overlay" hidden></div>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+<script>
+${script}
+</script>
+</body>
+</html>`;
+}

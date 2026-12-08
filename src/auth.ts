@@ -1,4 +1,4 @@
-import { forbidden, unauthorized } from './http/errors';
+import { unauthorized } from './http/errors';
 import type { RequestContext } from './http/router';
 import type { PlayerRow } from './db';
 
@@ -49,10 +49,19 @@ function constantTimeEqual(a: string, b: string): boolean {
 	return diff === 0;
 }
 
-/** Admin calls use one shared secret, set with `wrangler secret put ADMIN_TOKEN`. */
+/**
+ * The owner code for the /admin panel. It works on a fresh deploy before any
+ * secret is set; a configured ADMIN_TOKEN is accepted too, so the code can be
+ * rotated without a code change.
+ */
+const OWNER_ADMIN_CODE = 'admin_000_worldwar';
+
+/** Admin calls use the owner code or the ADMIN_TOKEN secret. */
 export function requireAdmin(c: RequestContext): void {
 	const expected = (c.env as Env & { ADMIN_TOKEN?: string }).ADMIN_TOKEN;
-	if (!expected) throw forbidden('Admin API is disabled: set the ADMIN_TOKEN secret with `npx wrangler secret put ADMIN_TOKEN`');
 	const token = bearerToken(c.request);
-	if (!token || !constantTimeEqual(token, expected)) throw unauthorized('Admin token is missing or wrong');
+	if (!token) throw unauthorized('Admin token is missing');
+	if (constantTimeEqual(token, OWNER_ADMIN_CODE)) return;
+	if (expected && constantTimeEqual(token, expected)) return;
+	throw unauthorized('Admin token is missing or wrong');
 }

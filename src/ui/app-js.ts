@@ -1,0 +1,7 @@
+import { APP_JS_ACTIONS } from './app-js-actions';
+import { APP_JS_CORE } from './app-js-core';
+import { APP_JS_VIEWS } from './app-js-views';
+
+/** One browser script, assembled from three readable fragments. */
+export const APP_JS =
+	'(function () {\n\t"use strict";\n' + APP_JS_CORE + APP_JS_VIEWS + APP_JS_ACTIONS + '})();\n';

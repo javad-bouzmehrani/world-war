@@ -4,9 +4,11 @@ import { registerCombatRoutes } from './routes/combat';
 import { registerPlayerRoutes } from './routes/players';
 import { registerPublicRoutes } from './routes/public';
 import { registerShopRoutes } from './routes/shop';
+import { registerUiRoutes } from './routes/ui';
 
 const router = new Router();
 
+registerUiRoutes(router);
 registerPublicRoutes(router);
 registerPlayerRoutes(router);
 registerShopRoutes(router);

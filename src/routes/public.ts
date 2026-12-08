@@ -3,8 +3,6 @@ import type { Router } from '../http/router';
 import { getCountrySummary, listCountries } from '../services/countries';
 
 export function registerPublicRoutes(router: Router): void {
-	router.get('/', () => new Response('Hello World!', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } }));
-
 	router.get('/api', () =>
 		json({
 			name: 'world-war',

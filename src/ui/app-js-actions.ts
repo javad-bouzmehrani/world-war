@@ -1,0 +1,393 @@
+/**
+ * Interactions of the game client: the attack sheet, purchases, tab keyboard
+ * support and boot. Wrapped with the core and views fragments in app-js.ts.
+ */
+export const APP_JS_ACTIONS = String.raw`
+	function ownedMissiles() {
+		var inv = inventoryMap();
+		var out = [];
+		var items = state.shop || [];
+		for (var i = 0; i < items.length; i++) {
+			var item = items[i];
+			if (item.kind !== 'missile') continue;
+			var owned = inv[item.id] || 0;
+			if (owned > 0) out.push({ item: item, owned: owned });
+		}
+		return out;
+	}
+
+	function sheetShell(body) {
+		var a = state.attack;
+		var country = a.country;
+		overlay.innerHTML =
+			'<div class="sheet-backdrop" data-action="sheet-close"></div>' +
+			'<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">' +
+			'<div class="sheet__grip" aria-hidden="true"></div>' +
+			'<div class="sheet__head"><div>' +
+			'<span class="eyebrow">' + (a.result ? 'نتیجه حمله' : 'انتخاب هدف') + '</span>' +
+			'<h2 class="sheet__h" id="sheet-title" tabindex="-1">' + esc(countryLabel(country)) + '</h2></div>' +
+			'<button class="icon-btn" type="button" data-action="sheet-close" aria-label="بستن">✕</button></div>' +
+			body +
+			'</div>';
+		overlay.hidden = false;
+		document.body.style.overflow = 'hidden';
+	}
+
+	function attackForm() {
+		var a = state.attack;
+		var country = a.country;
+		var missiles = ownedMissiles();
+		if (!missiles.length) {
+			return (
+				'<div class="sheet__body">' +
+				integrityRow(country) +
+				'<div class="empty"><h3>موشکی در انبار نداری</h3>' +
+				'<p>بدون موشک نمی‌شود حمله کرد. از بازار موشک M1 بخر؛ ارزان‌ترین راه برای شروع.</p>' +
+				'<button class="btn btn--primary" type="button" data-action="go-shop-from-sheet">رفتن به بازار</button></div>' +
+				'</div>'
+			);
+		}
+		var selected = a.itemId ? itemById(a.itemId) : null;
+		var owned = 0;
+		var inv = inventoryMap();
+		if (selected) owned = inv[selected.id] || 0;
+		a.qty = Math.max(1, Math.min(Math.min(50, owned) || 1, a.qty));
+		var rawDamage = selected ? selected.damage * a.qty : 0;
+		var parts = '';
+
+		for (var i = 0; i < missiles.length; i++) {
+			var entry = missiles[i];
+			var isOn = selected && selected.id === entry.item.id;
+			parts +=
+				'<button class="pick" type="button" role="radio" aria-checked="' + (isOn ? 'true' : 'false') + '"' +
+				' data-action="pick-missile" data-item="' + esc(entry.item.id) + '">' +
+				'<div class="pick__main"><div class="pick__name">' + esc(entry.item.nameFa) + '</div>' +
+				'<div class="pick__meta">آسیب ' + fmt.format(entry.item.damage) + ' · رده ' + fmt.format(entry.item.tier) +
+				' · موجودی ' + fmt.format(entry.owned) + '</div></div>' +
+				(isOn ? '<span class="chip chip--accent">انتخاب شده</span>' : '') +
+				'</button>';
+		}
+
+		return (
+			'<div class="sheet__body">' +
+			integrityRow(country) +
+			'<div><div class="section-head"><h3 class="small">موشک را انتخاب کن</h3><span class="hint">سقف ۵۰ موشک در هر حمله</span></div>' +
+			'<div class="picks" role="radiogroup" aria-label="انتخاب موشک">' + parts + '</div></div>' +
+			'<div class="dial"><div><div class="tiny faint">تعداد</div><div class="dial__value">' + fmt.format(a.qty) + ' موشک</div></div>' +
+			'<div class="stepper" role="group" aria-label="تعداد موشک">' +
+			'<button type="button" data-action="attack-qty" data-delta="-1" aria-label="یکی کمتر"' + (a.qty <= 1 ? ' disabled' : '') + '>−</button>' +
+			'<output>' + fmt.format(a.qty) + '</output>' +
+			'<button type="button" data-action="attack-qty" data-delta="1" aria-label="یکی بیشتر"' + (a.qty >= Math.min(50, owned) ? ' disabled' : '') + '>+</button>' +
+			'</div></div>' +
+			'<p class="small muted">آسیب خام: <b class="num">' + fmt.format(rawDamage) + '</b> · پدافند دشمن می‌تواند بخشی از موشک‌ها را رهگیری کند و تانک‌ها آسیب را جذب می‌کنند.</p>' +
+			'<button class="btn btn--primary btn--block" type="button" data-action="fire" data-cooldown data-label="شلیک ' +
+			fmt.format(a.qty) + ' موشک" data-autofocus>' + (a.busy ? 'در حال شلیک…' : 'شلیک ' + fmt.format(a.qty) + ' موشک') + '</button>' +
+			'</div>'
+		);
+	}
+
+	function attackResultBody(result) {
+		var captured = result.captured;
+		var title = captured ? 'کشور تصرف شد' : result.damage > 0 ? 'ضربه نشست' : 'همه موشک‌ها رهگیری شد';
+		var note = captured
+			? 'پرچم ' + esc(result.country.nameFa || result.country.name) + ' حالا بالای سرزمین توست و یکپارچگی‌اش از نو پر شد.'
+			: result.damage > 0
+				? 'یکپارچگی ' + esc(result.country.nameFa || result.country.name) + ' از ' + fmt.format(result.integrityBefore) + ' به ' + fmt.format(result.integrityAfter) + ' رسید.'
+				: 'پدافند دشمن کار کرد؛ موشک‌ها مصرف شدند ولی آسیبی نرسید. با موشک رده بالاتر یا تعداد بیشتر حمله کن.';
+		return (
+			'<div class="sheet__body">' +
+			'<div class="result' + (captured ? ' result--captured' : '') + '">' +
+			'<div class="result__title">' + title + '</div>' +
+			'<p class="small muted">' + note + '</p>' +
+			'<div class="result__grid">' +
+			'<div class="result__cell"><div class="result__label">شلیک</div><div class="result__value">' + fmt.format(result.incoming) + '</div></div>' +
+			'<div class="result__cell"><div class="result__label">رهگیری</div><div class="result__value">' + fmt.format(result.intercepted) + '</div></div>' +
+			'<div class="result__cell"><div class="result__label">آسیب</div><div class="result__value">' + fmt.format(result.damage) + '</div></div>' +
+			'<div class="result__cell"><div class="result__label">تانک نابودشده</div><div class="result__value">' + fmt.format(result.tanksLost) + '</div></div>' +
+			'</div></div>' +
+			'<div class="hero__actions">' +
+			'<button class="btn btn--primary" type="button" data-action="attack-reset" data-autofocus>حمله دوباره</button>' +
+			'<button class="btn btn--ghost" type="button" data-action="sheet-close">بستن</button>' +
+			'</div></div>'
+		);
+	}
+
+	function renderSheet(focus) {
+		var a = state.attack;
+		if (!a.country) return;
+		sheetShell(a.result ? attackResultBody(a.result) : attackForm());
+		if (focus) {
+			var node = overlay.querySelector('[data-autofocus]');
+			if (node) node.focus();
+			else {
+				var title = document.getElementById('sheet-title');
+				if (title) title.focus();
+			}
+		}
+	}
+
+	function openAttack(countryId) {
+		var country = findCountry(countryId);
+		if (!country) return;
+		state.lastFocus = document.activeElement;
+		var missiles = ownedMissiles();
+		state.attack = { country: country, itemId: missiles.length ? missiles[0].item.id : null, qty: 1, result: null, busy: false };
+		renderSheet(true);
+	}
+
+	function closeSheet() {
+		overlay.hidden = true;
+		overlay.innerHTML = '';
+		document.body.style.overflow = '';
+		state.attack = { country: null, itemId: null, qty: 1, result: null, busy: false };
+		if (state.lastFocus && state.lastFocus.focus) state.lastFocus.focus();
+	}
+
+	function fireAttack() {
+		var a = state.attack;
+		if (!a.country || !a.itemId || a.busy) return;
+		if (cooldownLeft() > 0) return;
+		a.busy = true;
+		var fireButton = overlay.querySelector('[data-action="fire"]');
+		if (fireButton) {
+			fireButton.disabled = true;
+			fireButton.textContent = 'در حال شلیک…';
+		}
+		api('/attacks', {
+			method: 'POST',
+			body: { countryId: a.country.id, missiles: [{ itemId: a.itemId, quantity: a.qty }] },
+			idempotency: newKey()
+		})
+			.then(function (result) {
+				a.busy = false;
+				a.result = result;
+				state.cooldownUntil = Date.now() + 30000;
+				state.battles = null;
+				state.board = null;
+				renderSheet(true);
+				toast(
+					result.captured ? 'کشور تصرف شد: ' + result.country.nameFa : result.damage > 0 ? 'آسیب ' + fmt.format(result.damage) : 'همه موشک‌ها رهگیری شد',
+					result.captured || result.damage > 0 ? 'ok' : 'error'
+				);
+				return Promise.all([fetchMe().catch(function () {}), fetchCountries().catch(function () {})]).then(function () {
+					if (state.tab === 'command') renderCommand();
+					else if (state.tab === 'map') renderTab('map');
+				});
+			})
+			.catch(function (err) {
+				a.busy = false;
+				if (err.code === 'too_many_requests') {
+					state.cooldownUntil = Date.now() + Math.max(1, err.retryAfterSeconds || 30) * 1000;
+				}
+				toast(errText(err), 'error');
+				renderSheet(false);
+			});
+	}
+
+	function buyItem(itemId) {
+		var item = itemById(itemId);
+		if (!item) return;
+		var qty = state.qty[itemId] || 1;
+		var button = document.querySelector('[data-action="buy"][data-item="' + itemId + '"]');
+		if (button) {
+			button.disabled = true;
+			button.textContent = 'در حال خرید…';
+		}
+		api('/shop/buy', { method: 'POST', body: { itemId: itemId, quantity: qty }, idempotency: newKey() })
+			.then(function (result) {
+				toast('خرید انجام شد: ' + item.nameFa + ' × ' + fmt.format(result.quantity), 'ok');
+				if (state.me) {
+					state.me.money = result.player.money;
+					state.me.incomePerDay = result.player.incomePerDay;
+				}
+				state.moneyBase = result.player.money;
+				state.moneyAt = Date.now();
+				state.qty[itemId] = 1;
+				return fetchMe().catch(function () {});
+			})
+			.then(function () {
+				if (state.tab === 'shop') renderTab('shop');
+				else if (state.tab === 'command') renderCommand();
+				paintMoney();
+			})
+			.catch(function (err) {
+				toast(errText(err), 'error');
+				if (state.tab === 'shop') renderTab('shop');
+			});
+	}
+
+	function changeShopQty(itemId, delta) {
+		var current = state.qty[itemId] || 1;
+		state.qty[itemId] = Math.max(1, Math.min(50, current + delta));
+		var grid = document.getElementById('shop-grid');
+		if (grid) grid.innerHTML = shopGridHtml();
+		var again = document.querySelector('[data-action="qty"][data-item="' + itemId + '"][data-delta="' + delta + '"]');
+		if (again && !again.disabled) again.focus();
+	}
+
+	function setKind(kind) {
+		state.shopKind = kind;
+		var segs = document.querySelectorAll('[data-action="kind"]');
+		for (var i = 0; i < segs.length; i++) {
+			segs[i].setAttribute('aria-pressed', segs[i].getAttribute('data-kind') === kind ? 'true' : 'false');
+		}
+		var grid = document.getElementById('shop-grid');
+		if (grid) grid.innerHTML = shopGridHtml();
+		var hint = document.querySelector('.shop-hint');
+		if (hint) hint.textContent = KIND_HINTS[kind] || '';
+	}
+
+	document.addEventListener('click', function (event) {
+		var node = event.target && event.target.closest ? event.target.closest('[data-action], [data-go], [role="tab"]') : null;
+		if (!node) return;
+
+		if (node.getAttribute('role') === 'tab') {
+			var tabName = node.getAttribute('data-tab');
+			if (!tabName) return;
+			selectTab(tabName);
+			loadTab(tabName, false);
+			return;
+		}
+
+		var go = node.getAttribute('data-go');
+		if (go) {
+			selectTab(go);
+			loadTab(go, false);
+			window.scrollTo({ top: 0 });
+			return;
+		}
+
+		var action = node.getAttribute('data-action');
+		if (!action) return;
+
+		if (action === 'retry') {
+			loadTab(node.getAttribute('data-tab') || state.tab, true);
+			return;
+		}
+		if (action === 'logout') {
+			if (window.confirm('از حساب خارج شوی؟ توکن روی این مرورگر پاک می‌شود و برای برگشت باید کد رفرال تازه بگیری.')) logout();
+			return;
+		}
+		if (action === 'attack') {
+			openAttack(node.getAttribute('data-country'));
+			return;
+		}
+		if (action === 'pick-missile') {
+			state.attack.itemId = node.getAttribute('data-item');
+			state.attack.qty = 1;
+			renderSheet(false);
+			return;
+		}
+		if (action === 'attack-qty') {
+			var delta = Number(node.getAttribute('data-delta'));
+			var owned = inventoryMap()[state.attack.itemId] || 0;
+			state.attack.qty = Math.max(1, Math.min(Math.min(50, owned), state.attack.qty + delta));
+			renderSheet(false);
+			return;
+		}
+		if (action === 'fire') {
+			fireAttack();
+			return;
+		}
+		if (action === 'attack-reset') {
+			state.attack.result = null;
+			renderSheet(true);
+			return;
+		}
+		if (action === 'sheet-close') {
+			closeSheet();
+			return;
+		}
+		if (action === 'go-shop-from-sheet') {
+			closeSheet();
+			selectTab('shop');
+			loadTab('shop', false);
+			return;
+		}
+		if (action === 'qty') {
+			changeShopQty(node.getAttribute('data-item'), Number(node.getAttribute('data-delta')));
+			return;
+		}
+		if (action === 'buy') {
+			buyItem(node.getAttribute('data-item'));
+			return;
+		}
+		if (action === 'kind') {
+			setKind(node.getAttribute('data-kind'));
+			return;
+		}
+		if (action === 'clear-search') {
+			state.mapQuery = '';
+			renderTab('map');
+			return;
+		}
+	});
+
+	tabbar.addEventListener('keydown', function (event) {
+		if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft' && event.key !== 'Home' && event.key !== 'End') return;
+		var tabs = Array.prototype.slice.call(tabbar.querySelectorAll('[role="tab"]'));
+		var current = tabs.indexOf(document.activeElement);
+		if (current < 0) return;
+		event.preventDefault();
+		var next = current;
+		if (event.key === 'Home') next = 0;
+		else if (event.key === 'End') next = tabs.length - 1;
+		else if (event.key === 'ArrowLeft') next = Math.min(tabs.length - 1, current + 1);
+		else next = Math.max(0, current - 1);
+		tabs[next].focus();
+		selectTab(tabs[next].getAttribute('data-tab'));
+		loadTab(tabs[next].getAttribute('data-tab'), false);
+	});
+
+	document.addEventListener('keydown', function (event) {
+		if (overlay.hidden) return;
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			closeSheet();
+			return;
+		}
+		if (event.key !== 'Tab') return;
+		var focusables = overlay.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+		if (!focusables.length) return;
+		var first = focusables[0];
+		var last = focusables[focusables.length - 1];
+		if (event.shiftKey && document.activeElement === first) {
+			event.preventDefault();
+			last.focus();
+		} else if (!event.shiftKey && document.activeElement === last) {
+			event.preventDefault();
+			first.focus();
+		}
+	});
+
+	refreshBtn.addEventListener('click', function () {
+		loadTab(state.tab, true).then(function () {
+			toast('به‌روز شد', 'ok');
+		});
+	});
+
+	function init() {
+		var params = new URLSearchParams(window.location.search);
+		var ref = (params.get('ref') || '').trim().toUpperCase();
+		if (ref) {
+			refInput.value = ref;
+			var detected = document.getElementById('ref-detected');
+			if (detected) {
+				detected.hidden = false;
+				document.getElementById('ref-detected-code').textContent = ref;
+			}
+		}
+		state.token = localStorage.getItem(TOKEN_KEY);
+		loadFrontline();
+		if (state.token) {
+			showShell();
+			selectTab('command');
+			loadTab('command', true);
+		} else {
+			showGate();
+			if (ref) nameInput.focus();
+		}
+	}
+
+	init();
+`;

@@ -1,0 +1,321 @@
+/**
+ * Core of the game client: state, API calls, the money clock and the join gate.
+ * Concatenated with the view and action fragments into one IIFE by app-js.ts.
+ */
+export const APP_JS_CORE = String.raw`
+	var TOKEN_KEY = 'ww.token';
+	var NAME_KEY = 'ww.name';
+	var DAY_SECONDS = 86400;
+	var fmt = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 0 });
+	var fmt1 = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 });
+	var REF_PATTERN = /^[A-Z0-9-]{4,32}$/;
+	var NAME_PATTERN = /^[\p{L}\p{N} ._-]{2,24}$/u;
+
+	var KIND_LABELS = { mine: 'معادن', missile: 'موشک‌ها', defense: 'پدافند', tank: 'تانک' };
+	var KIND_HINTS = {
+		mine: 'معدن، هر ۲۴ ساعت پول می‌سازد؛ حتی وقتی آفلاینی.',
+		missile: 'هر موشک در حمله یک‌بار مصرف می‌شود.',
+		defense: 'پدافند فقط موشک هم‌رده یا پایین‌تر را رهگیری می‌کند.',
+		tank: 'تانک، آسیب ورودی را جذب می‌کند و بعد نابود می‌شود.'
+	};
+
+	var ERROR_TEXT = {
+		offline: 'اتصال برقرار نشد. اینترنت را چک کن و دوباره بزن.',
+		bad_request: 'ورودی معتبر نیست؛ فیلدها را چک کن.',
+		unauthorized: 'نشست تمام شد. با کد رفرال دوباره وارد شو.',
+		forbidden: 'اجازه این کار را نداری.',
+		not_found: 'پیدا نشد. صفحه را تازه کن.',
+		conflict: 'این کار قبلاً انجام شده.',
+		insufficient_funds: 'پول کافی نداری. اول یک معدن بخر تا درآمد بسازی.',
+		insufficient_inventory: 'موشک کافی نداری. از بازار موشک بخر.',
+		internal_error: 'سرور مشکلی داشت؛ یک‌بار دیگر بزن.'
+	};
+
+	var state = {
+		token: null,
+		me: null,
+		shop: null,
+		countries: null,
+		battles: null,
+		board: null,
+		tab: 'command',
+		err: {},
+		shopKind: 'mine',
+		qty: {},
+		moneyBase: 0,
+		moneyAt: 0,
+		cooldownUntil: 0,
+		mapQuery: '',
+		attack: { country: null, itemId: null, qty: 1, result: null, busy: false },
+		lastFocus: null
+	};
+
+	var panels = {
+		command: document.getElementById('panel-command'),
+		map: document.getElementById('panel-map'),
+		shop: document.getElementById('panel-shop'),
+		battles: document.getElementById('panel-battles'),
+		board: document.getElementById('panel-board')
+	};
+
+	var gate = document.getElementById('gate');
+	var shell = document.getElementById('shell');
+	var tabbar = document.getElementById('tabbar');
+	var wallet = document.getElementById('wallet');
+	var overlay = document.getElementById('overlay');
+	var toasts = document.getElementById('toasts');
+	var refreshBtn = document.getElementById('refresh-btn');
+	var joinForm = document.getElementById('join-form');
+	var refInput = document.getElementById('referral');
+	var nameInput = document.getElementById('player-name');
+	var joinBtn = document.getElementById('join-btn');
+	var joinError = document.getElementById('join-error');
+
+	function esc(value) {
+		return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+			return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+		});
+	}
+
+	function money(value) {
+		return '$' + fmt.format(Math.max(0, Math.floor(value || 0)));
+	}
+
+	function compact(value) {
+		var n = Math.max(0, Math.floor(value || 0));
+		if (n >= 1e9) return fmt1.format(n / 1e9) + ' میلیارد';
+		if (n >= 1e6) return fmt1.format(n / 1e6) + ' میلیون';
+		if (n >= 1e3) return fmt1.format(n / 1e3) + ' هزار';
+		return fmt.format(n);
+	}
+
+	function percent(current, total) {
+		if (!total) return 100;
+		return Math.max(0, Math.min(100, Math.round((current / total) * 100)));
+	}
+
+	function relTime(unixSeconds) {
+		var diff = Math.floor(Date.now() / 1000) - unixSeconds;
+		if (diff < 60) return 'همین حالا';
+		if (diff < 3600) return fmt.format(Math.floor(diff / 60)) + ' دقیقه پیش';
+		if (diff < 86400) return fmt.format(Math.floor(diff / 3600)) + ' ساعت پیش';
+		return fmt.format(Math.floor(diff / 86400)) + ' روز پیش';
+	}
+
+	function toast(message, kind) {
+		var node = document.createElement('div');
+		node.className = 'toast' + (kind === 'ok' ? ' toast--ok' : kind === 'error' ? ' toast--error' : '');
+		node.textContent = message;
+		toasts.appendChild(node);
+		setTimeout(function () {
+			node.remove();
+		}, 4200);
+	}
+
+	function errText(err) {
+		if (!err) return 'مشکلی پیش آمد.';
+		if (err.code === 'too_many_requests') {
+			return 'هر ۳۰ ثانیه یک حمله. ' + fmt.format(Math.max(1, err.retryAfterSeconds || 0)) + ' ثانیه صبر کن.';
+		}
+		if (err.status === 0 || err.code === 'offline') return ERROR_TEXT.offline;
+		return ERROR_TEXT[err.code] || err.message || 'مشکلی پیش آمد.';
+	}
+
+	function api(path, options) {
+		options = options || {};
+		var headers = {};
+		if (options.body) headers['Content-Type'] = 'application/json';
+		if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+		if (options.idempotency) headers['Idempotency-Key'] = options.idempotency;
+		return fetch('/api' + path, {
+			method: options.method || 'GET',
+			headers: headers,
+			body: options.body ? JSON.stringify(options.body) : undefined
+		}).then(
+			function (res) {
+				return res
+					.json()
+					.catch(function () {
+						return null;
+					})
+					.then(function (data) {
+						if (res.ok) return data;
+						var payload = (data && data.error) || {};
+						var error = new Error(payload.message || 'request failed');
+						error.code = payload.code || 'error';
+						error.status = res.status;
+						error.retryAfterSeconds =
+							payload.retryAfterSeconds || (payload.details && payload.details.retryAfterSeconds) || 0;
+						throw error;
+					});
+			},
+			function () {
+				var offline = new Error('offline');
+				offline.code = 'offline';
+				offline.status = 0;
+				throw offline;
+			}
+		);
+	}
+
+	function newKey() {
+		if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+		return 'k-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+	}
+
+	function currentMoney() {
+		if (!state.me) return 0;
+		var rate = (state.me.incomePerDay || 0) / DAY_SECONDS;
+		return state.moneyBase + rate * ((Date.now() - state.moneyAt) / 1000);
+	}
+
+	function syncClock(me) {
+		state.me = me;
+		state.moneyBase = me.money || 0;
+		state.moneyAt = Date.now();
+		paintMoney();
+	}
+
+	function paintMoney() {
+		var nodes = document.querySelectorAll('[data-live-money]');
+		var text = money(currentMoney());
+		for (var i = 0; i < nodes.length; i++) nodes[i].textContent = text;
+	}
+
+	function cooldownLeft() {
+		return Math.max(0, Math.ceil((state.cooldownUntil - Date.now()) / 1000));
+	}
+
+	function showGate() {
+		gate.hidden = false;
+		shell.hidden = true;
+		tabbar.hidden = true;
+		wallet.hidden = true;
+		refreshBtn.hidden = true;
+		var saved = localStorage.getItem(NAME_KEY);
+		if (saved && !nameInput.value) nameInput.value = saved;
+	}
+
+	function showShell() {
+		gate.hidden = true;
+		shell.hidden = false;
+		tabbar.hidden = false;
+		wallet.hidden = false;
+		refreshBtn.hidden = false;
+	}
+
+	function setFieldError(input, errorNode, message) {
+		input.setAttribute('aria-invalid', message ? 'true' : 'false');
+		errorNode.textContent = message || '';
+	}
+
+	joinForm.addEventListener('submit', function (event) {
+		event.preventDefault();
+		var code = refInput.value.trim().toUpperCase();
+		var name = nameInput.value.trim();
+		var codeError = !code
+			? 'کد رفرال را وارد کن.'
+			: !REF_PATTERN.test(code)
+				? 'کد باید ۴ تا ۳۲ کاراکتر و فقط حروف و رقم باشد.'
+				: '';
+		var nameError = !name
+			? 'نام فرمانده را بنویس.'
+			: !NAME_PATTERN.test(name)
+				? '۲ تا ۲۴ کاراکتر؛ حروف، رقم، فاصله، نقطه یا خط تیره.'
+				: '';
+		setFieldError(refInput, document.getElementById('referral-error'), codeError);
+		setFieldError(nameInput, document.getElementById('name-error'), nameError);
+		joinError.hidden = true;
+		if (codeError || nameError) {
+			(codeError ? refInput : nameInput).focus();
+			return;
+		}
+		joinBtn.disabled = true;
+		joinBtn.textContent = 'در حال ورود…';
+		api('/players', { method: 'POST', body: { referralCode: code, name: name } }).then(
+			function (data) {
+				state.token = data.token;
+				localStorage.setItem(TOKEN_KEY, data.token);
+				localStorage.setItem(NAME_KEY, name);
+				syncClock(data.player);
+				showShell();
+				state.tab = 'command';
+				selectTab('command');
+				loadTab('command', true);
+				toast('خوش آمدی ' + data.player.name + ' · کشورت: ' + data.country.nameFa, 'ok');
+			},
+			function (err) {
+				joinError.hidden = false;
+				joinError.textContent =
+					err.code === 'conflict'
+						? 'این کد رفرال قبلاً استفاده شده. از فرمانده یک کد تازه بگیر.'
+						: err.code === 'not_found'
+							? 'کد رفرال پیدا نشد. حروف و ارقام را چک کن یا از فرمانده کد تازه بگیر.'
+							: errText(err);
+				joinBtn.disabled = false;
+				joinBtn.textContent = 'ورود با کد رفرال';
+			}
+		);
+	});
+
+	refInput.addEventListener('input', function () {
+		var el = refInput;
+		var clean = el.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+		if (el.value !== clean) el.value = clean;
+		setFieldError(el, document.getElementById('referral-error'), '');
+	});
+
+	nameInput.addEventListener('input', function () {
+		setFieldError(nameInput, document.getElementById('name-error'), '');
+	});
+
+	function loadFrontline() {
+		api('/countries').then(
+			function (data) {
+				var list = data.countries || [];
+				var owned = 0;
+				for (var i = 0; i < list.length; i++) if (list[i].ownerId) owned++;
+				document.getElementById('front-owned').textContent = fmt.format(owned);
+				document.getElementById('front-free').textContent = fmt.format(list.length - owned);
+			},
+			function () {
+				document.getElementById('front-owned').textContent = '—';
+				document.getElementById('front-free').textContent = '—';
+			}
+		);
+		api('/leaderboard').then(
+			function (data) {
+				document.getElementById('front-players').textContent = fmt.format((data.entries || []).length);
+			},
+			function () {
+				document.getElementById('front-players').textContent = '—';
+			}
+		);
+	}
+
+	function selectTab(name) {
+		state.tab = name;
+		var tabs = tabbar.querySelectorAll('[role="tab"]');
+		for (var i = 0; i < tabs.length; i++) {
+			var isCurrent = tabs[i].getAttribute('data-tab') === name;
+			tabs[i].setAttribute('aria-selected', isCurrent ? 'true' : 'false');
+			tabs[i].tabIndex = isCurrent ? 0 : -1;
+		}
+		Object.keys(panels).forEach(function (key) {
+			panels[key].hidden = key !== name;
+		});
+	}
+
+	function logout() {
+		state.token = null;
+		state.me = null;
+		state.countries = null;
+		state.battles = null;
+		state.board = null;
+		state.err = {};
+		localStorage.removeItem(TOKEN_KEY);
+		showGate();
+		toast('از حساب خارج شدی. با کد رفرال دوباره وارد شو.');
+		window.scrollTo({ top: 0 });
+	}
+`;
