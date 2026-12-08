@@ -1,0 +1,513 @@
+/**
+ * The 3D globe on the map tab: an orthographic sphere drawn on a canvas, with
+ * the real outlines of the 40 countries in play. Drag to spin it, tap a country
+ * to open its attack sheet, own country glows in the signal orange, rivals get
+ * a colour each and unclaimed countries stay grey.
+ */
+export const APP_JS_GLOBE = String.raw`
+	var GLOBE_RIVAL_COLORS = ['#4db2ff', '#a487ff', '#34d399', '#ff7aa8', '#ffd166', '#5eead4', '#f472b6', '#93c5fd'];
+	var GLOBE_FREE = '#3f4650';
+	var GLOBE_FREE_EDGE = '#525b67';
+	var GLOBE_MINE = '#ff8a3d';
+
+	var globe = {
+		canvas: null,
+		ctx: null,
+		rings: null,
+		loading: false,
+		failed: false,
+		yaw: -0.55,
+		pitch: 0.28,
+		spin: 0.00006,
+		width: 0,
+		height: 0,
+		dpr: 1,
+		raf: 0,
+		last: 0,
+		drag: null,
+		hover: null,
+		palette: null,
+		box: null
+	};
+
+	var GLOBE_DATA = null;
+
+	function globeRivalColor(ownerId) {
+		if (!globe.palette) {
+			var ids = [];
+			var list = state.countries || [];
+			for (var i = 0; i < list.length; i++) {
+				var owner = list[i].ownerId;
+				if (!owner || (state.me && owner === state.me.id)) continue;
+				if (ids.indexOf(owner) < 0) ids.push(owner);
+			}
+			ids.sort();
+			globe.palette = {};
+			for (var k = 0; k < ids.length; k++) globe.palette[ids[k]] = GLOBE_RIVAL_COLORS[k % GLOBE_RIVAL_COLORS.length];
+		}
+		return globe.palette[ownerId] || GLOBE_RIVAL_COLORS[0];
+	}
+
+	function globeCountryById(id) {
+		var list = state.countries || [];
+		for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+		return null;
+	}
+
+	function globeColorOf(country) {
+		if (!country || !country.ownerId) return GLOBE_FREE;
+		if (state.me && country.ownerId === state.me.id) return GLOBE_MINE;
+		return globeRivalColor(country.ownerId);
+	}
+
+	function globeEdgeOf(country) {
+		if (!country || !country.ownerId) return GLOBE_FREE_EDGE;
+		return 'rgba(255,255,255,0.42)';
+	}
+
+	function globeLoad() {
+		if (GLOBE_DATA || globe.loading) return Promise.resolve();
+		globe.loading = true;
+		return api('/globe')
+			.then(function (data) {
+				GLOBE_DATA = (data && data.countries) || {};
+				globe.loading = false;
+			})
+			.catch(function () {
+				globe.loading = false;
+				globe.failed = true;
+			});
+	}
+
+	function globeRings() {
+		if (globe.rings || !GLOBE_DATA) return globe.rings;
+		var cache = {};
+		Object.keys(GLOBE_DATA).forEach(function (id) {
+			var polys = GLOBE_DATA[id] || [];
+			var out = [];
+			for (var p = 0; p < polys.length; p++) {
+				var flat = polys[p];
+				var ring = new Float64Array(flat.length);
+				for (var i = 0; i < flat.length; i += 2) {
+					ring[i] = (flat[i] * Math.PI) / 180;
+					ring[i + 1] = (flat[i + 1] * Math.PI) / 180;
+				}
+				out.push(ring);
+			}
+			cache[id] = out;
+		});
+		globe.rings = cache;
+		return cache;
+	}
+
+	function globeResize() {
+		var canvas = globe.canvas;
+		if (!canvas) return;
+		var rect = canvas.getBoundingClientRect();
+		if (!rect.width || !rect.height) return;
+		var dpr = Math.min(2, window.devicePixelRatio || 1);
+		globe.box = rect;
+		globe.width = rect.width;
+		globe.height = rect.height;
+		globe.dpr = dpr;
+		canvas.width = Math.round(rect.width * dpr);
+		canvas.height = Math.round(rect.height * dpr);
+		if (globe.ctx) globe.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+	}
+
+	function globeProject(lon, lat, radius, cx, cy) {
+		var cosLat = Math.cos(lat);
+		var x = cosLat * Math.sin(lon);
+		var y = Math.sin(lat);
+		var z = cosLat * Math.cos(lon);
+		var cy1 = Math.cos(globe.yaw);
+		var sy1 = Math.sin(globe.yaw);
+		var x1 = x * cy1 + z * sy1;
+		var z1 = -x * sy1 + z * cy1;
+		var cp = Math.cos(globe.pitch);
+		var sp = Math.sin(globe.pitch);
+		var y2 = y * cp - z1 * sp;
+		var z2 = y * sp + z1 * cp;
+		var scale = 1;
+		if (z2 < 0) {
+			var len = Math.sqrt(x1 * x1 + y2 * y2) || 1;
+			scale = 1 / len;
+		}
+		return [cx + x1 * radius * scale, cy - y2 * radius * scale, z2];
+	}
+
+	function globeUnproject(px, py, radius, cx, cy) {
+		var nx = (px - cx) / radius;
+		var ny = (cy - py) / radius;
+		var r2 = nx * nx + ny * ny;
+		if (r2 > 1) return null;
+		var z2 = Math.sqrt(1 - r2);
+		var cp = Math.cos(globe.pitch);
+		var sp = Math.sin(globe.pitch);
+		var y = ny * cp + z2 * sp;
+		var z1 = -ny * sp + z2 * cp;
+		var cy1 = Math.cos(globe.yaw);
+		var sy1 = Math.sin(globe.yaw);
+		var x = nx * cy1 - z1 * sy1;
+		var z = nx * sy1 + z1 * cy1;
+		return [Math.atan2(x, z), Math.asin(Math.max(-1, Math.min(1, y)))];
+	}
+
+	function globeHitTest(px, py) {
+		var rings = globeRings();
+		if (!rings) return null;
+		var radius = Math.min(globe.width, globe.height) * 0.45;
+		var target = globeUnproject(px, py, radius, globe.width / 2, globe.height / 2);
+		if (!target) return null;
+		var lon = target[0];
+		var lat = target[1];
+		var found = null;
+		Object.keys(rings).forEach(function (id) {
+			var polys = rings[id];
+			for (var p = 0; p < polys.length; p++) {
+				var ring = polys[p];
+				var n = ring.length / 2;
+				var inside = false;
+				for (var i = 0, j = n - 1; i < n; j = i++) {
+					var li = ring[i * 2];
+					var bi = ring[i * 2 + 1];
+					var lj = ring[j * 2];
+					var bj = ring[j * 2 + 1];
+					var shiftI = li + Math.round((lon - li) / (Math.PI * 2)) * Math.PI * 2;
+					var shiftJ = lj + Math.round((lon - lj) / (Math.PI * 2)) * Math.PI * 2;
+					if (bi > lat !== bj > lat && lon < ((shiftJ - shiftI) * (lat - bi)) / (bj - bi) + shiftI) inside = !inside;
+				}
+				if (inside) found = id;
+			}
+		});
+		return found;
+	}
+
+	function globeLabel(country) {
+		if (!country) return '';
+		if (!country.ownerId) return (country.nameFa || country.name) + ' · آزاد';
+		if (state.me && country.ownerId === state.me.id) return (country.nameFa || country.name) + ' · مال تو';
+		return (country.nameFa || country.name) + ' · ' + (country.ownerName || 'ناشناس');
+	}
+
+	function globeDrawSphere(ctx, cx, cy, radius) {
+		var base = ctx.createRadialGradient(cx - radius * 0.4, cy - radius * 0.45, radius * 0.12, cx, cy, radius * 1.02);
+		base.addColorStop(0, '#16324b');
+		base.addColorStop(0.55, '#0c1d2e');
+		base.addColorStop(1, '#070d16');
+		ctx.fillStyle = base;
+		ctx.beginPath();
+		ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+		ctx.fill();
+	}
+
+	function globeDrawGraticule(ctx, cx, cy, radius) {
+		ctx.strokeStyle = 'rgba(140, 180, 220, 0.09)';
+		ctx.lineWidth = 1;
+		var lat, lon, t, point, first;
+		for (lat = -60; lat <= 60; lat += 30) {
+			ctx.beginPath();
+			first = true;
+			for (lon = -180; lon <= 180; lon += 4) {
+				point = globeProject((lon * Math.PI) / 180, (lat * Math.PI) / 180, radius, cx, cy);
+				if (point[2] <= 0) {
+					first = true;
+					continue;
+				}
+				if (first) {
+					ctx.moveTo(point[0], point[1]);
+					first = false;
+				} else ctx.lineTo(point[0], point[1]);
+			}
+			ctx.stroke();
+		}
+		for (lon = -180; lon < 180; lon += 30) {
+			ctx.beginPath();
+			first = true;
+			for (t = -88; t <= 88; t += 4) {
+				point = globeProject((lon * Math.PI) / 180, (t * Math.PI) / 180, radius, cx, cy);
+				if (point[2] <= 0) {
+					first = true;
+					continue;
+				}
+				if (first) {
+					ctx.moveTo(point[0], point[1]);
+					first = false;
+				} else ctx.lineTo(point[0], point[1]);
+			}
+			ctx.stroke();
+		}
+	}
+
+	function globeDrawCountries(ctx, cx, cy, radius) {
+		var rings = globeRings();
+		if (!rings) return;
+		ctx.lineJoin = 'round';
+		Object.keys(rings).forEach(function (id) {
+			var country = globeCountryById(id);
+			var polys = rings[id];
+			var fill = globeColorOf(country);
+			var hovered = id === globe.hover;
+			var edge = hovered ? 'rgba(255,255,255,0.9)' : globeEdgeOf(country);
+			for (var p = 0; p < polys.length; p++) {
+				var ring = polys[p];
+				var n = ring.length / 2;
+				var visible = false;
+				ctx.beginPath();
+				for (var i = 0; i < n; i++) {
+					var point = globeProject(ring[i * 2], ring[i * 2 + 1], radius, cx, cy);
+					if (point[2] > 0) visible = true;
+					if (i === 0) ctx.moveTo(point[0], point[1]);
+					else ctx.lineTo(point[0], point[1]);
+				}
+				if (!visible) continue;
+				ctx.closePath();
+				ctx.fillStyle = fill;
+				ctx.fill();
+				ctx.strokeStyle = edge;
+				ctx.lineWidth = hovered ? 1.6 : 0.7;
+				ctx.stroke();
+				if (country && state.me && country.ownerId === state.me.id) {
+					ctx.save();
+					ctx.shadowColor = 'rgba(255, 138, 61, 0.9)';
+					ctx.shadowBlur = 9;
+					ctx.strokeStyle = '#ffd0aa';
+					ctx.lineWidth = 1.2;
+					ctx.stroke();
+					ctx.restore();
+				}
+			}
+		});
+	}
+
+	function globeDrawShade(ctx, cx, cy, radius) {
+		var shade = ctx.createRadialGradient(cx - radius * 0.38, cy - radius * 0.42, radius * 0.05, cx, cy, radius);
+		shade.addColorStop(0, 'rgba(186, 220, 255, 0.16)');
+		shade.addColorStop(0.45, 'rgba(8, 16, 26, 0)');
+		shade.addColorStop(1, 'rgba(0, 0, 0, 0.62)');
+		ctx.fillStyle = shade;
+		ctx.beginPath();
+		ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+		ctx.fill();
+
+		ctx.strokeStyle = 'rgba(120, 190, 255, 0.35)';
+		ctx.lineWidth = 1.4;
+		ctx.beginPath();
+		ctx.arc(cx, cy, radius + 0.7, 0, Math.PI * 2);
+		ctx.stroke();
+
+		var glow = ctx.createRadialGradient(cx, cy, radius * 0.97, cx, cy, radius * 1.16);
+		glow.addColorStop(0, 'rgba(90, 170, 255, 0.30)');
+		glow.addColorStop(1, 'rgba(90, 170, 255, 0)');
+		ctx.fillStyle = glow;
+		ctx.beginPath();
+		ctx.arc(cx, cy, radius * 1.16, 0, Math.PI * 2);
+		ctx.fill();
+	}
+
+	function globeDrawLabel(ctx, cx, cy, radius) {
+		var country = globeCountryById(globe.hover);
+		var text = globeLabel(country);
+		if (!text) return;
+		ctx.font = '600 13px IRANSansX, system-ui, sans-serif';
+		ctx.textAlign = 'center';
+		ctx.textBaseline = 'middle';
+		var pad = 10;
+		var width = ctx.measureText(text).width + pad * 2;
+		var top = Math.max(4, cy - radius - 26);
+		ctx.fillStyle = 'rgba(8, 14, 22, 0.88)';
+		ctx.beginPath();
+		if (ctx.roundRect) ctx.roundRect(cx - width / 2, top, width, 24, 12);
+		else ctx.rect(cx - width / 2, top, width, 24);
+		ctx.fill();
+		ctx.fillStyle = '#e8f0f8';
+		ctx.fillText(text, cx, top + 12);
+	}
+
+	function globeFrame(now) {
+		var ctx = globe.ctx;
+		if (!ctx || !globe.canvas) return;
+		if (document.hidden) {
+			globe.last = 0;
+			globe.raf = window.requestAnimationFrame(globeFrame);
+			return;
+		}
+		var delta = globe.last ? Math.min(64, now - globe.last) : 16;
+		globe.last = now;
+		if (!globe.drag) globe.yaw += globe.spin * delta;
+
+		ctx.clearRect(0, 0, globe.width, globe.height);
+		var radius = Math.min(globe.width, globe.height) * 0.45;
+		var cx = globe.width / 2;
+		var cy = globe.height / 2;
+
+		globeDrawSphere(ctx, cx, cy, radius);
+		ctx.save();
+		ctx.beginPath();
+		ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+		ctx.clip();
+		globeDrawGraticule(ctx, cx, cy, radius);
+		globeDrawCountries(ctx, cx, cy, radius);
+		globeDrawShade(ctx, cx, cy, radius);
+		ctx.restore();
+		globeDrawLabel(ctx, cx, cy, radius);
+
+		globe.raf = window.requestAnimationFrame(globeFrame);
+	}
+
+	function globeTap(px, py) {
+		var id = globeHitTest(px, py);
+		if (!id) return;
+		var country = globeCountryById(id);
+		if (country && state.me && country.ownerId === state.me.id) {
+			toast(globeLabel(country) + ' — همین حالا در اختیار توست.');
+			return;
+		}
+		openAttack(id);
+	}
+
+	function globePointerDown(event) {
+		if (event.button && event.button !== 0) return;
+		globe.drag = { x: event.clientX, y: event.clientY, yaw: globe.yaw, pitch: globe.pitch, moved: 0 };
+		if (globe.canvas.setPointerCapture) {
+			try {
+				globe.canvas.setPointerCapture(event.pointerId);
+			} catch (error) {}
+		}
+	}
+
+	function globePointerMove(event) {
+		if (!globe.canvas) return;
+		globe.box = globe.canvas.getBoundingClientRect();
+		var px = event.clientX - globe.box.left;
+		var py = event.clientY - globe.box.top;
+		if (globe.drag) {
+			var dx = event.clientX - globe.drag.x;
+			var dy = event.clientY - globe.drag.y;
+			globe.drag.moved = Math.max(globe.drag.moved, Math.abs(dx) + Math.abs(dy));
+			globe.yaw = globe.drag.yaw + dx * 0.007;
+			globe.pitch = Math.max(-1.1, Math.min(1.1, globe.drag.pitch + dy * 0.006));
+			globe.canvas.style.cursor = 'grabbing';
+			return;
+		}
+		var hit = globeHitTest(px, py);
+		globe.hover = hit;
+		globe.canvas.style.cursor = hit ? 'pointer' : 'grab';
+	}
+
+	function globePointerUp(event) {
+		var wasDrag = globe.drag && globe.drag.moved > 8;
+		globe.drag = null;
+		if (!globe.canvas) return;
+		globe.canvas.style.cursor = 'grab';
+		if (wasDrag) return;
+		globe.box = globe.canvas.getBoundingClientRect();
+		globeTap(event.clientX - globe.box.left, event.clientY - globe.box.top);
+	}
+
+	function globeFillLegend() {
+		var list = state.countries || [];
+		var taken = 0;
+		var mine = 0;
+		var owners = [];
+		for (var i = 0; i < list.length; i++) {
+			if (!list[i].ownerId) continue;
+			taken++;
+			if (state.me && list[i].ownerId === state.me.id) {
+				mine++;
+				continue;
+			}
+			var name = list[i].ownerName || 'بازیکن';
+			var known = false;
+			for (var k = 0; k < owners.length; k++) if (owners[k].name === name) known = true;
+			if (!known) owners.push({ name: name, color: globeRivalColor(list[i].ownerId) });
+		}
+		var active = document.getElementById('globe-active');
+		if (active) active.textContent = fmt.format(taken);
+		var free = document.getElementById('globe-free');
+		if (free) free.textContent = fmt.format(list.length - taken);
+
+		var legend = document.getElementById('globe-legend');
+		if (!legend) return;
+		var html = '<span class="globe__key"><i style="background:' + GLOBE_MINE + '"></i>مال تو · ' + fmt.format(mine) + '</span>';
+		for (var j = 0; j < owners.length && j < 4; j++) {
+			html += '<span class="globe__key"><i style="background:' + owners[j].color + '"></i>' + esc(owners[j].name) + '</span>';
+		}
+		if (owners.length > 4) html += '<span class="globe__key">و ' + fmt.format(owners.length - 4) + ' رقیب دیگر</span>';
+		html += '<span class="globe__key"><i style="background:' + GLOBE_FREE + '"></i>آزاد · ' + fmt.format(list.length - taken) + '</span>';
+		legend.innerHTML = html;
+	}
+
+	function globeFocusOwn() {
+		var rings = globeRings();
+		if (!rings) return null;
+		var list = state.countries || [];
+		var mineId = null;
+		for (var i = 0; i < list.length; i++) {
+			if (state.me && list[i].ownerId === state.me.id) {
+				mineId = list[i].id;
+				break;
+			}
+		}
+		if (!mineId || !rings[mineId] || !rings[mineId].length) return null;
+		var ring = rings[mineId][0];
+		var minLon = Infinity;
+		var maxLon = -Infinity;
+		var minLat = Infinity;
+		var maxLat = -Infinity;
+		for (var k = 0; k < ring.length; k += 2) {
+			if (ring[k] < minLon) minLon = ring[k];
+			if (ring[k] > maxLon) maxLon = ring[k];
+			if (ring[k + 1] < minLat) minLat = ring[k + 1];
+			if (ring[k + 1] > maxLat) maxLat = ring[k + 1];
+		}
+		globe.yaw = -(minLon + maxLon) / 2 - 0.18;
+		globe.pitch = Math.max(-0.85, Math.min(0.85, (minLat + maxLat) / 2));
+		return mineId;
+	}
+
+	function globeDestroy() {
+		if (globe.raf) window.cancelAnimationFrame(globe.raf);
+		globe.raf = 0;
+		globe.canvas = null;
+		globe.ctx = null;
+		globe.hover = null;
+		globe.drag = null;
+		globe.palette = null;
+	}
+
+	function globeMount() {
+		globeDestroy();
+		var canvas = document.getElementById('globe-canvas');
+		if (!canvas) return;
+		globe.canvas = canvas;
+		globe.ctx = canvas.getContext('2d');
+		globeFillLegend();
+		var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		globe.spin = reduceMotion ? 0 : 0.00006;
+
+		globeLoad().then(function () {
+			if (!globe.canvas) return;
+			globeResize();
+			var onResize = function () {
+				if (globe.canvas) globeResize();
+			};
+			if (window.ResizeObserver) new ResizeObserver(onResize).observe(canvas);
+			else window.addEventListener('resize', onResize);
+
+			canvas.addEventListener('pointerdown', globePointerDown);
+			canvas.addEventListener('pointermove', globePointerMove);
+			canvas.addEventListener('pointerup', globePointerUp);
+			canvas.addEventListener('pointercancel', globePointerUp);
+			canvas.addEventListener('pointerleave', function () {
+				globe.hover = null;
+			});
+
+			var hint = document.getElementById('globe-hint');
+			if (hint) hint.hidden = false;
+			globeFocusOwn();
+			globe.last = 0;
+			globeFrame(performance.now());
+		});
+	}
+`;

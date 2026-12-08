@@ -194,6 +194,62 @@ export const APP_CSS = String.raw`
 
 .row .bar { margin-top: 2px; }
 
+/* ---------- globe ---------- */
+
+.globe {
+	position: relative;
+	margin-bottom: var(--s4);
+	border-radius: var(--r-lg);
+	overflow: hidden;
+	border: 1px solid rgba(90, 184, 255, 0.18);
+	background:
+		radial-gradient(120% 90% at 28% 8%, #12283c 0%, #0a1522 55%, #060c14 100%);
+	box-shadow: var(--sh-1), inset 0 0 70px rgba(20, 70, 120, 0.35);
+}
+.globe__canvas { display: block; width: 100%; height: 320px; touch-action: none; cursor: grab; }
+.globe__hud { position: absolute; top: var(--s3); inset-inline-start: var(--s3); display: flex; gap: 6px; z-index: 2; }
+.globe__stat {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 3px 9px;
+	border-radius: 999px;
+	font-size: var(--fs-xs);
+	color: var(--muted);
+	background: rgba(8, 14, 22, 0.72);
+	border: 1px solid rgba(90, 184, 255, 0.18);
+}
+.globe__stat b { font-family: var(--font-data); color: var(--text); font-weight: 700; }
+.globe__legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+	padding: 0 var(--s3);
+	margin-top: -4px;
+	position: relative;
+	z-index: 2;
+}
+.globe__key {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 10.5px;
+	color: #c6d8e8;
+	background: rgba(8, 14, 22, 0.72);
+	border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.globe__key i { width: 8px; height: 8px; border-radius: 2px; }
+.globe__hint {
+	margin: 6px 0 0;
+	padding-bottom: var(--s3);
+	text-align: center;
+	font-size: 11px;
+	color: rgba(180, 205, 225, 0.55);
+}
+@media (min-width: 900px) { .globe__canvas { height: 440px; } }
+
 /* ---------- map ---------- */
 
 .map-tools { display: grid; gap: var(--s2); }

@@ -247,6 +247,17 @@ export const APP_JS_VIEWS = String.raw`
 			group('کشورهای آزاد', freeRows, 'همه کشورها مالک دارند.');
 	}
 
+	function globeCardHtml() {
+		return (
+			'<div class="globe" id="globe-card">' +
+			'<div class="globe__hud"><span class="globe__stat">فعال <b id="globe-active">۰</b></span><span class="globe__stat">آزاد <b id="globe-free">۰</b></span></div>' +
+			'<canvas class="globe__canvas" id="globe-canvas" role="img" aria-label="کرهٔ سه‌بعدی کشورهای بازی؛ بکش تا بچرخد و روی کشور بزن تا هدف را انتخاب کنی"></canvas>' +
+			'<div class="globe__legend" id="globe-legend"></div>' +
+			'<p class="globe__hint" id="globe-hint" hidden>بکش تا بچرخد · روی کشور بزن</p>' +
+			'</div>'
+		);
+	}
+
 	function renderMap() {
 		panels.map.innerHTML =
 			'<div class="screen-head">' +
@@ -254,7 +265,10 @@ export const APP_JS_VIEWS = String.raw`
 			'<div class="map-tools"><input class="input" id="map-search" type="search" placeholder="جستجوی کشور یا مالک…" aria-label="جستجوی کشور یا مالک" value="' +
 			esc(state.mapQuery) + '"></div>' +
 			'</div>' +
+			globeCardHtml() +
 			'<div class="map-groups" id="map-groups">' + mapGroupsHtml() + '</div>';
+
+		globeMount();
 
 		var search = document.getElementById('map-search');
 		search.addEventListener('input', function () {
