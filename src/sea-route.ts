@@ -256,11 +256,7 @@ export function seaRoute(fromCountry: string, toCountry: string): SeaRoute {
 		index = prev[index];
 	}
 	cells.reverse();
-	for (let i = 0; i < cells.length; i++) {
-		// Keep the shape, drop the grid jitter: every third cell plus the misses.
-		if (i > 0 && i < cells.length - 1 && i % 3 !== 0) continue;
-		lane.push(cells[i]);
-	}
+	lane.push(...cells);
 	lane.push(toPort);
 	let distance = 0;
 	for (let i = 1; i < lane.length; i++) distance += greatCircleKm(lane[i - 1], lane[i]);
