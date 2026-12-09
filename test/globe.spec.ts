@@ -212,7 +212,7 @@ describe('globe geometry', () => {
 		expect(Math.abs(after[1] - before[1])).toBeLessThan(0.6);
 
 		globeView.zoomAt(50, 200, 200);
-		expect(globeView.zoomOf()).toBe(4.5);
+		expect(globeView.zoomOf()).toBe(8);
 	});
 
 	it('builds the province rings at the size of the payload', async () => {

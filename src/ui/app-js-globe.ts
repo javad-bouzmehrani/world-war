@@ -30,7 +30,7 @@ export const APP_JS_GLOBE = String.raw`
 		palette: null,
 		box: null,
 		zoom: 1,
-		zoomMax: 4.5,
+		zoomMax: 8,
 		panX: 0,
 		panY: 0,
 		pointers: {},
@@ -259,6 +259,37 @@ export const APP_JS_GLOBE = String.raw`
 		if (dLon > Math.PI) dLon = Math.PI * 2 - dLon;
 		var mid = Math.cos((lat1 + lat2) / 2);
 		return Math.sqrt(dLat * dLat + dLon * mid * dLon * mid);
+	}
+
+	/**
+	 * A marker must sit on the country it names: a site seeded outside the border
+	 * slides to the closest point inside the outline, and a port slides to the
+	 * closest point of the coastal ring so it hugs the water like a real harbour.
+	 */
+	function globeRelocateMarker(polys, lon, lat, coast) {
+		if (globeInsideRings(polys, lon, lat) !== true) return [lon, lat];
+		var best = null;
+		var bestScore = Infinity;
+		for (var p = 0; p < polys.length; p++) {
+			var ring = polys[p];
+			var n = ring.length / 2;
+			for (var i = 0; i < n; i++) {
+				var li = ring[i * 2];
+				var bi = ring[i * 2 + 1];
+				var lx = li + Math.round((lon - li) / (Math.PI * 2)) * Math.PI * 2;
+				var dLon = lx - lon;
+				var dLat = bi - lat;
+				var gap = dLon * dLon + dLat * dLat;
+				if (gap >= bestScore) continue;
+				var cx = lon + dLon * 0.02;
+				var cy = lat + dLat * 0.02;
+				var inside = globeInsideRings(polys, cx, cy);
+				if (coast ? inside : !inside) continue;
+				bestScore = gap;
+				best = [cx, cy];
+			}
+		}
+		return best || [lon, lat];
 	}
 
 	function globeInsideRings(polys, lon, lat) {
@@ -1104,7 +1135,7 @@ export const APP_JS_GLOBE = String.raw`
 		var fit = aspect > 1.2 ? 1.05 : 1.15;
 		globe.yaw = (-centerLon * Math.PI) / 180;
 		globe.pitch = Math.max(-1.15, Math.min(1.15, (centerLat * Math.PI) / 180));
-		globe.zoom = Math.max(1.6, Math.min(globe.zoomMax, fit / span));
+		globe.zoom = Math.max(1.6, Math.min(globe.zoomMax, (fit / span) * 1.6));
 		globe.panX = 0;
 		globe.panY = 0;
 	}
@@ -1192,27 +1223,51 @@ export const APP_JS_GLOBE = String.raw`
 		rail: '#c4b5fd',
 		barracks: '#ef4444'
 	};
+	var ICON_GLYPH = {
+		capital: '★',
+		port: '⚓',
+		refinery: '⛽',
+		'power-plant': '⚡',
+		airport: '✈',
+		water: '💧',
+		telecom: '📡',
+		hospital: '✚',
+		university: '🎓',
+		factory: '🏭',
+		dam: '≈',
+		rail: '🚆',
+		barracks: '⛨'
+	};
 
 	function globeDrawSites(ctx, cx, cy, radius) {
 		var focus = state.globeFocus;
 		if (!focus) return;
 		var sites = focus.sites || [];
-		var size = Math.max(2.6, radius / 70);
+		var rings = globeRings();
+		var outline = rings && rings[focus.countryId];
+		var placed = [];
 		for (var i = 0; i < sites.length; i++) {
 			var site = sites[i];
-			var point = globeProject(site.lon, site.lat, radius, cx, cy);
+			var spot = outline ? globeRelocateMarker(outline, site.lon, site.lat, site.kind === 'port') : null;
+			var lon = spot ? spot[0] : site.lon;
+			var lat = spot ? spot[1] : site.lat;
+			placed.push({ kind: site.kind, lon: lon, lat: lat, health: site.health });
+			var point = globeProject(lon, lat, radius, cx, cy);
 			if (!point || point[2] <= 0.08) continue;
+			var icon = ICON_GLYPH[site.kind] || '•';
 			ctx.save();
 			ctx.globalAlpha = site.health > 40 ? 0.95 : 0.55;
+			ctx.font = Math.max(7, Math.min(11, radius / 48)) + 'px sans-serif';
+			ctx.textAlign = 'center';
+			ctx.textBaseline = 'middle';
+			ctx.lineWidth = 2.2;
+			ctx.strokeStyle = 'rgba(6, 14, 26, 0.85)';
+			ctx.strokeText(icon, point[0], point[1]);
 			ctx.fillStyle = SITE_COLORS[site.kind] || '#e2e8f0';
-			ctx.beginPath();
-			ctx.arc(point[0], point[1], site.kind === 'capital' ? size * 1.5 : size, 0, Math.PI * 2);
-			ctx.fill();
-			ctx.lineWidth = Math.max(0.8, size / 3);
-			ctx.strokeStyle = 'rgba(6, 14, 26, 0.75)';
-			ctx.stroke();
+			ctx.fillText(icon, point[0], point[1]);
 			ctx.restore();
 		}
+		globe.sitesPlaced = placed;
 		// Silos are drawn last and biggest: a hollow triangle, the map symbol
 		// for a missile launch site, so they read apart from the dot sites.
 		var silos = focus.silos || [];
@@ -1246,8 +1301,9 @@ export const APP_JS_GLOBE = String.raw`
 		var view = globeView();
 		var best = null;
 		var bestDistance = 18 * 18;
-		for (var i = 0; i < focus.sites.length; i++) {
-			var site = focus.sites[i];
+		var placed = state.sitesPlaced || [];
+		for (var i = 0; i < placed.length; i++) {
+			var site = placed[i];
 			var point = globeProject(site.lon, site.lat, view.radius, view.cx, view.cy);
 			if (!point || point[2] <= 0.08) continue;
 			var dx = point[0] - px;

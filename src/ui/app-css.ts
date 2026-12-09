@@ -406,8 +406,8 @@ export const APP_CSS = String.raw`
 	opacity: 0.7;
 }
 .globe__chip.is-on::before { opacity: 1; }
-.globe__sat { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: auto; min-width: 0; flex: 1 1 100%; }
-.globe__satnote { flex: 1 1 100%; font-size: 10.5px; line-height: 1.7; color: rgba(180, 205, 225, 0.6); }
+.globe__sat { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 6px; margin-inline-start: auto; min-width: 0; flex: 1 1 100%; }
+.globe__satnote { display: block; flex: 1 1 100%; font-size: 10.5px; line-height: 1.8; color: rgba(180, 205, 225, 0.6); }
 .globe__satnote.is-live { color: #6ee7b7; }
 .globe__buy {
 	flex: 1 1 46%;
