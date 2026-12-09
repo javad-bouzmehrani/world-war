@@ -827,7 +827,9 @@ The response holds each commodity's quote (`worldPrice`, `changePct`, `supply`, 
 ```
 
 Files a request. `modes` lists every route the requester will accept (`sea`, `land`, `air`, any mix)
-and the other side picks one when accepting; a single `mode` is still taken for older clients. A sell
+and the other side picks one when accepting; a single `mode` is still taken for older clients. When the
+board is read, each request also carries `options`: one entry per named route with `ok`, a Persian
+`reasonFa` when the route cannot carry the load between the two countries, and the freight estimate. A sell
 request takes the goods out of the warehouse at once; a buy request takes `price × quantity` out of
 the treasury into escrow. The request then waits in `requests` until another player accepts it. Limits:
 12 open requests per player, 10,000 units per request, and a price between 20% and 500% of the world

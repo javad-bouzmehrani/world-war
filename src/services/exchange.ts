@@ -19,7 +19,7 @@ import {
 import type { PlayerRow } from '../db';
 import { badRequest, conflict, insufficientFunds, notFound } from '../http/errors';
 import { COMMODITY_BY_ID, commodityMarket } from './industry';
-import { type CargoMode, openShipment, quoteCargo } from './logistics';
+import { type CargoMode, countryPoint, estimateLegs, openShipment, quoteCargo } from './logistics';
 
 export interface OrderRow {
 	id: string;
@@ -39,6 +39,14 @@ export interface OrderRow {
 	updated_at: number;
 }
 
+export interface ModeOptionView {
+	id: CargoMode;
+	nameFa: string;
+	ok: boolean;
+	reasonFa: string | null;
+	freight: number;
+}
+
 export interface OrderView {
 	id: string;
 	commodityId: string;
@@ -51,6 +59,8 @@ export interface OrderView {
 	escrow: number;
 	mode: CargoMode;
 	modes: CargoMode[];
+	/** For somebody else's request: which of its routes can actually carry the load. */
+	options?: ModeOptionView[];
 	status: string;
 	createdAt: number;
 	countryId: string;
@@ -496,6 +506,46 @@ export async function cancelOrder(db: D1Database, player: PlayerRow, orderId: st
 	return toOrderView(after as NamedOrderRow, player.id);
 }
 
+/**
+ * The routes a request names that can actually carry the load between the two
+ * countries, with the reason when one cannot — so the accepter is only offered
+ * choices that will go through.
+ */
+async function routeOptions(
+	row: OrderRow,
+	myCountry: string | null,
+	myPoint: Awaited<ReturnType<typeof countryPoint>>,
+	pointOf: (countryId: string) => Promise<Awaited<ReturnType<typeof countryPoint>>>,
+): Promise<ModeOptionView[]> {
+	const modes = parseModes(row);
+	const named = (reasonFa: string | null, ok = false) =>
+		modes.map((id) => ({
+			id,
+			nameFa: CARGO_MODE_BY_ID.get(id)?.nameFa ?? id,
+			ok: ok && reasonFa === null,
+			reasonFa,
+			freight: 0,
+		}));
+	if (!myCountry || !myPoint) return named('برای تجارت اول باید کشور داشته باشی.');
+	const selling = row.side === 'sell';
+	const from = selling ? row.country_id : myCountry;
+	const to = selling ? myCountry : row.country_id;
+	const fromPoint = selling ? await pointOf(row.country_id) : myPoint;
+	const toPoint = selling ? myPoint : await pointOf(row.country_id);
+	if (!fromPoint || !toPoint) return named('مسیر این بار روی نقشه پیدا نشد.');
+	const legs = estimateLegs(from, to, fromPoint, toPoint, row.price * row.remaining);
+	return modes.map((id) => {
+		const leg = legs.find((item) => item.mode === id);
+		return {
+			id,
+			nameFa: CARGO_MODE_BY_ID.get(id)?.nameFa ?? id,
+			ok: !!leg && leg.available,
+			reasonFa: leg ? leg.reasonFa : 'این روش حمل در بازی نیست.',
+			freight: leg ? leg.freight : 0,
+		};
+	});
+}
+
 export async function marketView(db: D1Database, player: PlayerRow, now: number): Promise<MarketView> {
 	const { results: states } = await db
 		.prepare('SELECT id, price, last_price, last_trade_at FROM commodity_state')
@@ -512,7 +562,22 @@ export async function marketView(db: D1Database, player: PlayerRow, now: number)
 		)
 		.all<NamedOrderRow>();
 
-	const requests = orderRows.filter((row) => row.player_id !== player.id).map((row) => toOrderView(row, player.id));
+	const myCountry = player.capital_country_id;
+	const myPoint = myCountry ? await countryPoint(db, myCountry) : null;
+	const pointCache = new Map<string, Awaited<ReturnType<typeof countryPoint>>>();
+	const pointOf = async (countryId: string) => {
+		if (!pointCache.has(countryId)) pointCache.set(countryId, await countryPoint(db, countryId));
+		return pointCache.get(countryId) ?? null;
+	};
+	const requests = await Promise.all(
+		orderRows
+			.filter((row) => row.player_id !== player.id)
+			.map(async (row) => {
+				const view = toOrderView(row, player.id);
+				view.options = await routeOptions(row, myCountry, myPoint, pointOf);
+				return view;
+			}),
+	);
 	const orders = orderRows.filter((row) => row.player_id === player.id).map((row) => toOrderView(row, player.id));
 	const escrow = orders.filter((row) => row.side === 'buy').reduce((sum, row) => sum + row.escrow, 0);
 

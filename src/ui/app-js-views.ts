@@ -702,9 +702,19 @@ export const APP_JS_VIEWS = String.raw`
 	function requestRow(request) {
 		var selling = request.side === 'sell';
 		var allowed = request.modes && request.modes.length ? request.modes : [request.mode];
-		var modes = allowed.map(function (id) {
-			return '<option value="' + esc(id) + '"' + (id === request.mode ? ' selected' : '') + '>' + esc(modeLabel(id)) + '</option>';
+		var options = request.options && request.options.length
+			? request.options
+			: allowed.map(function (id) { return { id: id, nameFa: modeLabel(id), ok: true, reasonFa: null, freight: 0 }; });
+		var usable = options.filter(function (option) { return option.ok; });
+		var blocked = options.filter(function (option) { return !option.ok; });
+		var modes = usable.map(function (option) {
+			return '<option value="' + esc(option.id) + '">' + esc(option.nameFa) +
+				(option.freight ? ' · کرایه ' + money(option.freight) : '') + '</option>';
 		}).join('');
+		var noRoute = usable.length
+			? ''
+			: '<div class="request__blocked">با راه‌هایی که درخواست‌دهنده گفته نمی‌شود این بار را رساند: ' +
+				esc(blocked.map(function (option) { return option.nameFa + ' — ' + (option.reasonFa || 'مسیر نیست'); }).join('؛ ')) + '</div>';
 		return (
 			'<div class="request">' +
 			'<div class="request__head">' +
@@ -714,11 +724,16 @@ export const APP_JS_VIEWS = String.raw`
 			'</div>' +
 			'<div class="request__meta">' + fmt.format(request.remaining) + ' واحد · ' +
 			esc(request.playerName) + ' · ' + esc(request.countryFa) + '</div>' +
+			noRoute +
 			'<div class="request__act">' +
 			'<input class="input input--qty" type="number" min="1" max="' + request.remaining + '" value="' + request.remaining +
-			'" aria-label="تعداد قبولی از درخواست ' + esc(request.commodityFa) + '" data-accept-qty="' + esc(request.id) + '" />' +
-			'<select class="input input--mode" aria-label="روش حمل" data-accept-mode="' + esc(request.id) + '">' + modes + '</select>' +
-			'<button class="btn btn--sm btn--primary" type="button" data-action="order-accept" data-request="' + esc(request.id) + '">قبول</button>' +
+			'" aria-label="تعداد قبولی از درخواست ' + esc(request.commodityFa) + '" data-accept-qty="' + esc(request.id) + '"' +
+			(usable.length ? '' : ' disabled') + ' />' +
+			(usable.length
+				? '<select class="input input--mode" aria-label="روش حمل" data-accept-mode="' + esc(request.id) + '">' + modes + '</select>'
+				: '') +
+			'<button class="btn btn--sm btn--primary" type="button" data-action="order-accept" data-request="' + esc(request.id) + '"' +
+			(usable.length ? '' : ' disabled') + '>قبول</button>' +
 			'</div></div>'
 		);
 	}

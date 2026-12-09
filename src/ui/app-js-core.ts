@@ -146,6 +146,9 @@ export const APP_JS_CORE = String.raw`
 			return 'هر ۳۰ ثانیه یک حمله. ' + fmt.format(Math.max(1, err.retryAfterSeconds || 0)) + ' ثانیه صبر کن.';
 		}
 		if (err.status === 0 || err.code === 'offline') return ERROR_TEXT.offline;
+		// A conflict says exactly what went wrong on the server (the request is
+		// already taken, the route cannot carry the load); show that, not a guess.
+		if (err.message && /[\u0600-\u06FF]/.test(err.message)) return err.message;
 		return ERROR_TEXT[err.code] || err.message || 'مشکلی پیش آمد.';
 	}
 

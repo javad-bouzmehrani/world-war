@@ -540,6 +540,7 @@ export const APP_CSS = String.raw`
 .request__head { display: flex; align-items: center; gap: var(--s2); }
 .request__name { font-weight: 700; }
 .request__price { margin-inline-start: auto; font-family: var(--font-data); color: var(--text); }
+.request__blocked { margin-top: 4px; font-size: 10.5px; line-height: 1.7; color: rgba(248, 113, 113, 0.9); }
 .request__meta { font-size: 11px; color: var(--faint); }
 .request__act { display: grid; grid-template-columns: 90px 1fr auto; gap: 6px; align-items: center; }
 .request__act .input { min-width: 0; }

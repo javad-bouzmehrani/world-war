@@ -286,6 +286,37 @@ describe('the commodity exchange', () => {
 		expect(took.body.fills[0].mode).toBe('air');
 	});
 
+	it('tells the accepter which routes the load can actually take', async () => {
+		const seller = await join('RouteSeller', 'iran');
+		await stock(seller.id, 'oil', 20);
+		await freezeIncome(seller.id);
+		const filed = await api('/api/trade/orders', {
+			method: 'POST',
+			token: seller.token,
+			body: { commodityId: 'oil', side: 'sell', quantity: 20, price: 80, modes: ['sea', 'land', 'air'] },
+		});
+		expect(filed.status).toBe(201);
+
+		const buyer = await join('RouteBuyer', 'japan');
+		const board = await api('/api/trade', { token: buyer.token });
+		const request = (board.body.requests as { id: string; options: { id: string; ok: boolean; reasonFa: string | null }[] }[]).find(
+			(row) => row.id === filed.body.order.id,
+		)!;
+		const land = request.options.find((option) => option.id === 'land')!;
+		expect(land.ok).toBe(false);
+		expect(land.reasonFa).toContain('مرز زمینی');
+		expect(request.options.find((option) => option.id === 'sea')!.ok).toBe(true);
+		expect(request.options.find((option) => option.id === 'air')!.ok).toBe(true);
+
+		const refused = await api(`/api/trade/orders/${filed.body.order.id}/accept`, {
+			method: 'POST',
+			token: buyer.token,
+			body: { quantity: 20, mode: 'land' },
+		});
+		expect(refused.status).toBe(409);
+		expect(refused.body.error.message).toContain('زمینی');
+	});
+
 	it('refuses a request that names no route at all', async () => {
 		const player = await join('NoRoute', 'iran');
 		await stock(player.id, 'oil', 10);
