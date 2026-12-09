@@ -413,8 +413,19 @@ export const APP_JS_ACTIONS = String.raw`
 	}
 
 	document.addEventListener('click', function (event) {
-		var node = event.target && event.target.closest ? event.target.closest('[data-action], [data-go], [role="tab"]') : null;
+		var node = event.target && event.target.closest
+			? event.target.closest('[data-action], [data-go], [role="tab"], [data-dock], [data-more-close]')
+			: null;
 		if (!node) return;
+
+		if (node.getAttribute('data-dock') === 'more') {
+			toggleMore();
+			return;
+		}
+		if (node.hasAttribute('data-more-close')) {
+			closeMore(true);
+			return;
+		}
 
 		if (node.getAttribute('role') === 'tab') {
 			var tabName = node.getAttribute('data-tab');
@@ -440,7 +451,10 @@ export const APP_JS_ACTIONS = String.raw`
 			return;
 		}
 		if (action === 'logout') {
-			if (window.confirm('از حساب خارج شوی؟ توکن روی این مرورگر پاک می‌شود و برای برگشت باید کد رفرال تازه بگیری.')) logout();
+			if (window.confirm('از حساب خارج شوی؟ توکن روی این مرورگر پاک می‌شود و برای برگشت باید کد رفرال تازه بگیری.')) {
+				closeMore(false);
+				logout();
+			}
 			return;
 		}
 		if (action === 'attack') {
@@ -843,6 +857,28 @@ export const APP_JS_ACTIONS = String.raw`
 		}
 		if (event.key !== 'Tab') return;
 		var focusables = overlay.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+		if (!focusables.length) return;
+		var first = focusables[0];
+		var last = focusables[focusables.length - 1];
+		if (event.shiftKey && document.activeElement === first) {
+			event.preventDefault();
+			last.focus();
+		} else if (!event.shiftKey && document.activeElement === last) {
+			event.preventDefault();
+			first.focus();
+		}
+	});
+
+	document.addEventListener('keydown', function (event) {
+		var sheetEl = document.getElementById('more-sheet');
+		if (!sheetEl || sheetEl.hidden) return;
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			closeMore(true);
+			return;
+		}
+		if (event.key !== 'Tab') return;
+		var focusables = sheetEl.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
 		if (!focusables.length) return;
 		var first = focusables[0];
 		var last = focusables[focusables.length - 1];

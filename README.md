@@ -41,7 +41,7 @@ The game answers on http://localhost:8787, the panel on http://localhost:8787/ad
 
 ## The web app
 
-- `/` is the game: a join gate that reads `?ref=CODE`, then five tabs — command (balance, live income, own countries), map (attack sheet), shop, battles and leaderboard. Persian, right to left, mobile first from 360 px, with loading skeletons, empty views and errors that can be retried.
+- `/` is the game: a join gate that reads `?ref=CODE`, then a five-slot dock — command (balance, live income, own countries), the raised strike button on the map, war, shop, and a «بیشتر» sheet holding state, industry, events and the leaderboard. The wallet and the daily income stay in the top bar on every screen. Persian, right to left, mobile first from 360 px, with loading skeletons, empty views and errors that can be retried.
 - `/admin` is the owner panel: overview counters, referral code creation with a ready to send link, the list of codes and adding countries. It is `noindex`, and the session code stays in the browser's local storage.
 - Both pages are rendered by `src/routes/ui.ts` from the strings in `src/ui/`. Colours, type and spacing come from the tokens in `src/ui/base-css.ts`; there is no second build step, no CDN and no external font.
 

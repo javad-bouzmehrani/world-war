@@ -213,6 +213,12 @@ export const APP_JS_CORE = String.raw`
 		state.moneyBase = me.money || 0;
 		state.moneyAt = Date.now();
 		paintMoney();
+		var rate = document.getElementById('hud-rate');
+		if (rate) {
+			var daily = me.incomePerDay || 0;
+			rate.hidden = !daily;
+			rate.textContent = daily ? 'روزی ' + money(daily) : '';
+		}
 	}
 
 	function paintMoney() {
@@ -221,8 +227,60 @@ export const APP_JS_CORE = String.raw`
 		for (var i = 0; i < nodes.length; i++) nodes[i].textContent = text;
 	}
 
+	/* ---------- more sheet (desks that do not fit the five-slot dock) ---------- */
+
+	var MORE_TABS = { state: true, industry: true, events: true, board: true };
+
+	function openMore() {
+		var sheetEl = document.getElementById('more-sheet');
+		if (!sheetEl || !sheetEl.hidden) return;
+		var me = state.me;
+		if (me) {
+			var nameNode = document.getElementById('more-name');
+			if (nameNode) nameNode.textContent = me.name;
+			var metaNode = document.getElementById('more-meta');
+			if (metaNode) {
+				metaNode.textContent =
+					money(me.incomePerDay || 0) + ' در روز · ' + fmt.format((me.countries || []).length) + ' کشور';
+			}
+		}
+		state.moreReturn = document.activeElement;
+		sheetEl.hidden = false;
+		var scrim = document.getElementById('more-scrim');
+		if (scrim) scrim.hidden = false;
+		var btn = document.getElementById('dock-more');
+		if (btn) btn.setAttribute('aria-expanded', 'true');
+		document.body.style.overflow = 'hidden';
+		var first = sheetEl.querySelector('button');
+		if (first) first.focus({ preventScroll: true });
+	}
+
+	function closeMore(restoreFocus) {
+		var sheetEl = document.getElementById('more-sheet');
+		if (!sheetEl || sheetEl.hidden) return;
+		sheetEl.hidden = true;
+		var scrim = document.getElementById('more-scrim');
+		if (scrim) scrim.hidden = true;
+		var btn = document.getElementById('dock-more');
+		if (btn) btn.setAttribute('aria-expanded', 'false');
+		document.body.style.overflow = '';
+		if (restoreFocus && btn) btn.focus({ preventScroll: true });
+	}
+
+	function toggleMore() {
+		var sheetEl = document.getElementById('more-sheet');
+		if (!sheetEl) return;
+		if (sheetEl.hidden) openMore();
+		else closeMore(true);
+	}
+
 	function cooldownLeft() {
 		return Math.max(0, Math.ceil((state.cooldownUntil - Date.now()) / 1000));
+	}
+
+	function setFootJoin(visible) {
+		var link = document.getElementById('foot-join');
+		if (link) link.hidden = !visible;
 	}
 
 	function showGate() {
@@ -231,8 +289,10 @@ export const APP_JS_CORE = String.raw`
 		tabbar.hidden = true;
 		wallet.hidden = true;
 		refreshBtn.hidden = true;
+		setFootJoin(true);
 		var saved = localStorage.getItem(NAME_KEY);
 		if (saved && !nameInput.value) nameInput.value = saved;
+		loadHeadline();
 	}
 
 	function showShell() {
@@ -241,6 +301,7 @@ export const APP_JS_CORE = String.raw`
 		tabbar.hidden = false;
 		wallet.hidden = false;
 		refreshBtn.hidden = false;
+		setFootJoin(false);
 	}
 
 	function setFieldError(input, errorNode, message) {
@@ -308,6 +369,22 @@ export const APP_JS_CORE = String.raw`
 		setFieldError(nameInput, document.getElementById('name-error'), '');
 	});
 
+	var liveHeadline = '';
+	var liveWorld = '';
+
+	function renderLive() {
+		var line = document.getElementById('gate-live');
+		var text = document.getElementById('gate-live-text');
+		if (!line || !text) return;
+		var value = liveHeadline || liveWorld;
+		if (!value) {
+			line.hidden = true;
+			return;
+		}
+		text.textContent = value;
+		line.hidden = false;
+	}
+
 	function loadFrontline() {
 		api('/countries').then(
 			function (data) {
@@ -316,6 +393,10 @@ export const APP_JS_CORE = String.raw`
 				for (var i = 0; i < list.length; i++) if (list[i].ownerId) owned++;
 				document.getElementById('front-owned').textContent = fmt.format(owned);
 				document.getElementById('front-free').textContent = fmt.format(list.length - owned);
+				liveWorld = owned
+					? fmt.format(list.length) + ' کشور روی نقشه · ' + fmt.format(owned) + ' تصرف‌شده · ' + fmt.format(list.length - owned) + ' آزاد'
+					: fmt.format(list.length) + ' کشور آزاد و آمادهٔ تصرف';
+				renderLive();
 			},
 			function () {
 				document.getElementById('front-owned').textContent = '—';
@@ -332,6 +413,28 @@ export const APP_JS_CORE = String.raw`
 		);
 	}
 
+	function loadHeadline() {
+		var line = document.getElementById('gate-live');
+		var text = document.getElementById('gate-live-text');
+			if (!line || !text) return;
+			api('/news').then(
+				function (data) {
+					var list = (data && data.news) || [];
+					var top = list[0];
+					if (!top || !top.titleFa) {
+						renderLive();
+						return;
+					}
+					var where = top.scope === 'country' && top.countryName ? ' — ' + top.countryName : ' — جهان';
+					liveHeadline = top.titleFa + where;
+					renderLive();
+				},
+				function () {
+					renderLive();
+				}
+			);
+		}
+
 	function selectTab(name) {
 		state.tab = name;
 		var tabs = tabbar.querySelectorAll('[role="tab"]');
@@ -340,9 +443,19 @@ export const APP_JS_CORE = String.raw`
 			tabs[i].setAttribute('aria-selected', isCurrent ? 'true' : 'false');
 			tabs[i].tabIndex = isCurrent ? 0 : -1;
 		}
+		var moreBtn = document.getElementById('dock-more');
+		if (moreBtn) {
+			if (MORE_TABS[name]) moreBtn.setAttribute('aria-current', 'page');
+			else moreBtn.removeAttribute('aria-current');
+		}
+		closeMore(false);
 		Object.keys(panels).forEach(function (key) {
 			panels[key].hidden = key !== name;
 		});
+		var focus = document.activeElement;
+		if (focus && focus.closest && focus.closest('#more-sheet') && panels[name]) {
+			panels[name].focus({ preventScroll: true });
+		}
 	}
 
 	function logout() {

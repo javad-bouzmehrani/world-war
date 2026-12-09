@@ -170,12 +170,7 @@ export const APP_JS_VIEWS = String.raw`
 					'</div>'
 				: '<div class="empty"><h3>دشمنی در دسترس نیست</h3><p>همه کشورهای مالک‌دار از تو قوی‌ترند یا هنوز کسی وارد بازی نشده. از بازار موشک بخر تا آماده باشی.</p><button class="btn btn--ghost" type="button" data-go="shop">خرید موشک</button></div>') +
 			'</section>' +
-			'</div>' +
-			'<section class="card account">' +
-			'<div><div class="account__name">' + esc(me.name) + '</div><div class="tiny faint">در بازی از ' +
-			esc(relTime(me.createdAt)) + ' · ' + fmt.format(me.attacksLost || 0) + ' نبرد باخته</div></div>' +
-			'<button class="btn btn--sm btn--danger" type="button" data-action="logout">خروج از حساب</button>' +
-			'</section>';
+			'</div>';
 
 		panels.command.innerHTML = html;
 		paintMoney();

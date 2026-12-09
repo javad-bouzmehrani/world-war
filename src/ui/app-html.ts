@@ -1,6 +1,6 @@
 /**
  * The single document served at `/`: a join gate for first visit and a
- * seven-tab command room once the player has a token. Markup is static here;
+ * five-slot dock command room once the player has a token. Markup is static here;
  * the data views are filled in by the client script with skeletons first.
  */
 import { FONT_PRELOAD } from './fonts';
@@ -13,6 +13,12 @@ export function appShell(style: string, script: string): string {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0B0F14">
 <meta name="description" content="جنگ جهانی کلاس ما: با کد رفرال وارد شو، معدن بخر، موشک شلیک کن و کشور هم‌کلاسی‌ات را تصرف کن.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="جنگ جهانی">
+<meta property="og:title" content="جنگ جهانی · اتاق فرمان">
+<meta property="og:description" content="با کد رفرال وارد شو، ۵۰۰ میلیون دلار سرمایه بگیر، معدن طلا بخر و کشور هم‌کلاسی‌ات را تصرف کن.">
+<meta property="og:locale" content="fa_IR">
+<meta name="twitter:card" content="summary">
 <title>جنگ جهانی · اتاق فرمان</title>
 ${FONT_PRELOAD}
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23FF6B2C'/%3E%3Cpath d='M8 21 16 8l8 13H8z' fill='%23140D08'/%3E%3C/svg%3E">
@@ -29,9 +35,12 @@ ${style}
 		<span class="brand__name">جنگ جهانی</span>
 	</div>
 	<span class="topbar__spacer"></span>
-	<div class="wallet" id="wallet" hidden>
-		<span class="wallet__dot" aria-hidden="true"></span>
-		<span class="num" data-live-money aria-label="موجودی">—</span>
+	<div class="hud" id="wallet" hidden>
+		<div class="hud__money">
+			<span class="hud__label"><span class="wallet__dot" aria-hidden="true"></span>خزانه</span>
+			<span class="hud__value num" data-live-money aria-label="موجودی">—</span>
+		</div>
+		<span class="hud__rate num" id="hud-rate" hidden></span>
 	</div>
 	<button class="icon-btn" id="refresh-btn" type="button" aria-label="به‌روزرسانی داده‌ها" hidden>
 		<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.6 6.2"/><path d="M20 4v7h-7"/></svg>
@@ -62,6 +71,11 @@ ${style}
 					<div class="frontline__value num" id="front-free">—</div>
 					<div class="frontline__label">کشور بی‌مالک</div>
 				</div>
+			</div>
+			<div class="live-line" id="gate-live" hidden>
+				<span class="live-line__dot" aria-hidden="true"></span>
+				<span class="live-line__label">جبهه همین حالا</span>
+				<span class="live-line__text" id="gate-live-text"></span>
 			</div>
 			<div class="radar" aria-hidden="true">
 				<span class="radar__blip" style="top:38%;left:44%"></span>
@@ -110,40 +124,79 @@ ${style}
 	</div>
 </main>
 
-<nav class="tabbar" id="tabbar" role="tablist" aria-label="بخش‌های بازی" hidden>
-	<button class="tab" id="tab-command" type="button" role="tab" aria-selected="true" aria-controls="panel-command" data-tab="command">
-		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m15.4 8.6-2 4.8-4.8 2 2-4.8z"/></svg>
-		<span>فرماندهی</span>
+<footer class="site-foot" id="site-foot">
+	<span class="site-foot__note">جنگ جهانی · بازی کلاسی فصل اول</span>
+	<span class="site-foot__spacer"></span>
+	<a class="site-foot__link" href="#join-form" id="foot-join">ورود با کد رفرال</a>
+	<a class="site-foot__link" href="/admin" id="foot-admin">پنل ادمین</a>
+</footer>
+
+<nav class="dock" id="tabbar" role="tablist" aria-label="بخش‌های بازی" hidden>
+	<button class="dock__item" id="tab-command" type="button" role="tab" aria-selected="true" aria-controls="panel-command" data-tab="command">
+		<span class="dock__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m15.4 8.6-2 4.8-4.8 2 2-4.8z"/></svg></span>
+		<span class="dock__label">فرمان</span>
 	</button>
-	<button class="tab" id="tab-map" type="button" role="tab" aria-selected="false" aria-controls="panel-map" data-tab="map" tabindex="-1">
-		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.3 2.4 3.6 5.4 3.6 8.5s-1.3 6.1-3.6 8.5c-2.3-2.4-3.6-5.4-3.6-8.5S9.7 5.9 12 3.5z"/></svg>
-		<span>نقشه</span>
+	<button class="dock__item" id="tab-war" type="button" role="tab" aria-selected="false" aria-controls="panel-war" data-tab="war" tabindex="-1">
+		<span class="dock__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 5 13.5h5.5L9 21l8-10.5h-5.5z"/></svg></span>
+		<span class="dock__label">جنگ</span>
 	</button>
-	<button class="tab" id="tab-shop" type="button" role="tab" aria-selected="false" aria-controls="panel-shop" data-tab="shop" tabindex="-1">
-		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 8h15l-1.1 10.4a2 2 0 0 1-2 1.8H7.6a2 2 0 0 1-2-1.8z"/><path d="M9 8V6.2a3 3 0 0 1 6 0V8"/></svg>
-		<span>بازار</span>
+	<button class="dock__item dock__item--strike" id="tab-map" type="button" role="tab" aria-selected="false" aria-controls="panel-map" data-tab="map" tabindex="-1">
+		<span class="dock__strike" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/><circle cx="12" cy="12" r="2.2"/></svg></span>
+		<span class="dock__label">حمله</span>
 	</button>
-	<button class="tab" id="tab-state" type="button" role="tab" aria-selected="false" aria-controls="panel-state" data-tab="state" tabindex="-1">
-		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 9.5 12 4l8.5 5.5"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20.5h18"/></svg>
-		<span>دولت</span>
+	<button class="dock__item" id="tab-shop" type="button" role="tab" aria-selected="false" aria-controls="panel-shop" data-tab="shop" tabindex="-1">
+		<span class="dock__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 8h15l-1.1 10.4a2 2 0 0 1-2 1.8H7.6a2 2 0 0 1-2-1.8z"/><path d="M9 8V6.2a3 3 0 0 1 6 0V8"/></svg></span>
+		<span class="dock__label">بازار</span>
 	</button>
-	<button class="tab" id="tab-industry" type="button" role="tab" aria-selected="false" aria-controls="panel-industry" data-tab="industry" tabindex="-1">
-		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 20.5V11l5 3V9.5l5 3V7l6.5 4v9.5z"/><path d="M3.5 20.5h17"/></svg>
-		<span>صنعت</span>
-	</button>
-	<button class="tab" id="tab-war" type="button" role="tab" aria-selected="false" aria-controls="panel-war" data-tab="war" tabindex="-1">
-		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3 5 13.5h5.5L9 21l8-10.5h-5.5z"/></svg>
-		<span>جنگ</span>
-	</button>
-	<button class="tab" id="tab-events" type="button" role="tab" aria-selected="false" aria-controls="panel-events" data-tab="events" tabindex="-1">
-		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5.5h15v13h-15z"/><path d="M7.5 9.5h9M7.5 13h9M7.5 16.5h5"/></svg>
-		<span>رویدادها</span>
-	</button>
-	<button class="tab" id="tab-board" type="button" role="tab" aria-selected="false" aria-controls="panel-board" data-tab="board" tabindex="-1">
-		<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8v3.5a4 4 0 0 1-8 0z"/><path d="M8 5.5H5.5v1.8a3 3 0 0 0 3 3M16 5.5h2.5v1.8a3 3 0 0 1-3 3"/><path d="M12 11.5V16M9 20h6"/></svg>
-		<span>رتبه‌ها</span>
+	<button class="dock__item dock__item--more" id="dock-more" type="button" data-dock="more" aria-expanded="false" aria-controls="more-sheet">
+		<span class="dock__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg></span>
+		<span class="dock__label">بیشتر</span>
 	</button>
 </nav>
+
+<div class="sheet-backdrop" id="more-scrim" data-more-close hidden></div>
+<div class="sheet more" id="more-sheet" role="dialog" aria-modal="true" aria-labelledby="more-title" hidden>
+	<div class="sheet__grip" aria-hidden="true"></div>
+	<div class="more__head">
+		<div>
+			<span class="eyebrow">اتاق فرمان</span>
+			<h2 id="more-title">بخش‌های دیگر</h2>
+		</div>
+		<button class="icon-btn" type="button" data-more-close aria-label="بستن">
+			<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+		</button>
+	</div>
+	<div class="more__grid">
+		<button class="more__tile" id="tab-state" type="button" data-go="state" aria-controls="panel-state">
+			<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 9.5 12 4l8.5 5.5"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20.5h18"/></svg>
+			<b>دولت</b>
+			<span>مجلس، قوانین، اتحاد و جبهه‌ها</span>
+		</button>
+		<button class="more__tile" id="tab-industry" type="button" data-go="industry" aria-controls="panel-industry">
+			<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 20.5V11l5 3V9.5l5 3V7l6.5 4v9.5z"/><path d="M3.5 20.5h17"/></svg>
+			<b>صنعت</b>
+			<span>معدن، کارخانه و خط تولید</span>
+		</button>
+		<button class="more__tile" id="tab-events" type="button" data-go="events" aria-controls="panel-events">
+			<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5.5h15v13h-15z"/><path d="M7.5 9.5h9M7.5 13h9M7.5 16.5h5"/></svg>
+			<b>رویدادها</b>
+			<span>زلزله، سیل، ویروس و بحران‌ها</span>
+		</button>
+		<button class="more__tile" id="tab-board" type="button" data-go="board" aria-controls="panel-board">
+			<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h8v3.5a4 4 0 0 1-8 0z"/><path d="M8 5.5H5.5v1.8a3 3 0 0 0 3 3M16 5.5h2.5v1.8a3 3 0 0 1-3 3"/><path d="M12 11.5V16M9 20h6"/></svg>
+			<b>رتبه‌ها</b>
+			<span>جدول فرماندهان و قدرت‌ها</span>
+		</button>
+	</div>
+	<div class="more__account">
+		<div class="more__who">
+			<span class="eyebrow">فرمانده</span>
+			<b id="more-name">—</b>
+			<span class="more__meta num" id="more-meta"></span>
+		</div>
+		<button class="btn btn--ghost btn--sm" type="button" data-action="logout">خروج</button>
+	</div>
+</div>
 
 <div id="overlay" hidden></div>
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
