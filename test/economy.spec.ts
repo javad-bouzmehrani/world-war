@@ -78,6 +78,7 @@ describe('army salaries', () => {
 describe('the World Bank', () => {
 	it('lends against ninety days of income and records the debt', async () => {
 		const player = await join('Ali', 'iran');
+		await freezeIncome(player.id);
 
 		const loan = await api('/api/bank/borrow', { method: 'POST', token: player.token, body: { amount: 100_000_000 } });
 

@@ -19,9 +19,11 @@ import {
 	LANDLOCKED_COUNTRIES,
 	LAND_BORDERS,
 	SATELLITE_PRICE,
+	CARGO_TIME_SCALE,
 } from '../config';
 import type { PlayerRow } from '../db';
 import { conflict, insufficientFunds, notFound } from '../http/errors';
+import { hasPort, seaRoute } from '../sea-route';
 import { COMMODITIES, COMMODITY_BY_ID } from './industry';
 
 export type CargoMode = 'sea' | 'land' | 'air';
@@ -43,7 +45,7 @@ export function greatCircleKm(a: GeoPoint, b: GeoPoint): number {
 
 /** Countries whose shore a ship can reach. */
 export function hasSeaAccess(countryId: string): boolean {
-	return !LANDLOCKED_COUNTRIES.includes(countryId);
+	return hasPort(countryId);
 }
 
 /** Can a truck drive from here to there without a ferry? */
@@ -78,12 +80,13 @@ export interface LegEstimate {
 /** Everything the client needs to choose between the three ways of moving cargo. */
 export function estimateLegs(from: string, to: string, pointFrom: GeoPoint, pointTo: GeoPoint, cargoValue: number): LegEstimate[] {
 	const air = greatCircleKm(pointFrom, pointTo);
+	const sea = seaRoute(from, to);
 	return CARGO_MODES.map((mode) => {
-		const distanceKm = mode.id === 'land' ? Math.round(air * ROAD_FACTOR) : air;
+		let distanceKm = mode.id === 'land' ? Math.round(air * ROAD_FACTOR) : air;
 		let reasonFa: string | null = null;
 		if (mode.id === 'sea') {
-			if (!hasSeaAccess(from)) reasonFa = 'کشور مبدأ به دریا راه ندارد.';
-			else if (!hasSeaAccess(to)) reasonFa = 'کشور مقصد به دریا راه ندارد.';
+			if (!sea.ok) reasonFa = sea.reasonFa ?? 'کشور مبدأ یا مقصد به دریا راه ندارد.';
+			else distanceKm = sea.distanceKm;
 		}
 		if (mode.id === 'land' && !landRouteExists(from, to)) reasonFa = 'مرز زمینی پیوسته‌ای بین این دو کشور نیست.';
 		const freight = freightFor(mode, cargoValue, distanceKm);
@@ -99,7 +102,7 @@ export function estimateLegs(from: string, to: string, pointFrom: GeoPoint, poin
 }
 
 export function travelSeconds(mode: CargoModeSpec, distanceKm: number): number {
-	return Math.max(1, Math.round(mode.handlingSeconds + distanceKm / mode.speedKmPerSecond));
+	return Math.max(1, Math.round((mode.handlingSeconds + distanceKm / mode.speedKmPerSecond) * CARGO_TIME_SCALE));
 }
 
 /**
@@ -196,6 +199,8 @@ export interface ShipmentView {
 	mine: boolean;
 	inbound: boolean;
 	sellerName: string | null;
+	/** Sea lanes, [lon, lat], so the globe can draw a ship on water. */
+	route?: [number, number][];
 }
 
 function toShipmentView(row: ShipmentRow, playerId: string, now: number): ShipmentView {
@@ -218,6 +223,7 @@ function toShipmentView(row: ShipmentRow, playerId: string, now: number): Shipme
 		mine: row.seller_id === playerId,
 		inbound: row.buyer_id === playerId,
 		sellerName: row.seller_name ?? null,
+		route: row.mode === 'sea' ? seaRoute(row.from_country, row.to_country).points.map((point) => [point.lon, point.lat] as [number, number]) : undefined,
 	};
 }
 

@@ -530,6 +530,8 @@ export const CARGO_MODES: CargoModeSpec[] = [
 
 export const CARGO_MODE_BY_ID = new Map(CARGO_MODES.map((mode) => [mode.id, mode]));
 /** Half the globe: the longest route a cargo can take, in kilometres. */
+/** The whole world is three times slower to cross than the first balance pass. */
+export const CARGO_TIME_SCALE = 3;
 export const CARGO_MAX_ROUTE_KM = 20_000;
 
 /** Countries with no ocean shore: freight leaves them by road, rail or air. */

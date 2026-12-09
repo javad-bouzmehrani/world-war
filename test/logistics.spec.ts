@@ -1,7 +1,8 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { SATELLITE_PRICE } from '../src/config';
-import { estimateLegs, greatCircleKm, landRouteExists } from '../src/services/logistics';
+import { CARGO_TIME_SCALE, CARGO_MODES, SATELLITE_PRICE } from '../src/config';
+import { estimateLegs, greatCircleKm, landRouteExists, travelSeconds } from '../src/services/logistics';
+import { laneWaterShare, seaRoute } from '../src/sea-route';
 import { api, freezeIncome, join, stock, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
@@ -17,8 +18,14 @@ describe('cargo routes', () => {
 
 		const legs = estimateLegs('iran', 'japan', TEHRAN, TOKYO, 100_000);
 		const byMode = new Map(legs.map((leg) => [leg.mode, leg]));
+		const sea = seaRoute('iran', 'japan');
+		expect(sea.ok).toBe(true);
 		expect(byMode.get('sea')?.available).toBe(true);
-		expect(byMode.get('sea')?.distanceKm).toBe(air);
+		expect(byMode.get('sea')?.distanceKm).toBe(sea.distanceKm);
+		// A sea lane is never shorter than the great circle and leaves the map.
+		expect(sea.distanceKm).toBeGreaterThan(air);
+		expect(sea.distanceKm).toBeLessThan(air * 3);
+		expect(laneWaterShare(sea.points)).toBeGreaterThan(0.98);
 		expect(byMode.get('land')?.available).toBe(false);
 		expect(byMode.get('land')?.distanceKm).toBeGreaterThan(air);
 	});
@@ -63,6 +70,14 @@ describe('satellites and convoys', () => {
 		expect(again.status).toBe(409);
 	});
 
+	it('triples the travel time of every cargo mode', () => {
+		for (const mode of CARGO_MODES) {
+			const base = mode.handlingSeconds + 1_000 / mode.speedKmPerSecond;
+			expect(travelSeconds(mode, 1_000)).toBe(Math.round(base * CARGO_TIME_SCALE));
+		}
+		expect(CARGO_TIME_SCALE).toBe(3);
+	});
+
 	it('carries sold cargo to the buyer and pays the seller on landing', async () => {
 		const seller = await join('Exporter', 'iran');
 		const buyer = await join('Importer', 'japan');
@@ -97,6 +112,9 @@ describe('satellites and convoys', () => {
 
 		const traffic = await api('/api/logistics', { token: seller.token });
 		expect((traffic.body.shipments as unknown[]).length).toBe(1);
+		const ship = (traffic.body.shipments as { route?: [number, number][] }[])[0];
+		expect(ship.route?.length ?? 0).toBeGreaterThan(2);
+		expect(laneWaterShare((ship.route ?? []).map(([lon, lat]) => ({ lon, lat })))).toBeGreaterThan(0.98);
 
 		const sellerBefore = (await api('/api/me', { token: seller.token })).body.money as number;
 		await env.DB.prepare('UPDATE shipments SET arrive_at = 1 WHERE trade_id = ?').bind(fill.tradeId).run();

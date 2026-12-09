@@ -821,6 +821,69 @@ export const APP_JS_GLOBE = String.raw`
 		ctx.restore();
 	}
 
+	function globeLaneOf(ship, from, to) {
+		var route = ship.route;
+		var lane;
+		if (route && route.length > 1) {
+			lane = [];
+			for (var i = 0; i < route.length; i++) {
+				lane.push({ lon: (route[i][0] * Math.PI) / 180, lat: (route[i][1] * Math.PI) / 180 });
+			}
+		} else lane = globeArcPoints(from, to, 44);
+		var total = 0;
+		lane[0].cum = 0;
+		for (var j = 1; j < lane.length; j++) {
+			var dLon = lane[j].lon - lane[j - 1].lon;
+			while (dLon > Math.PI) dLon -= Math.PI * 2;
+			while (dLon < -Math.PI) dLon += Math.PI * 2;
+			var dLat = lane[j].lat - lane[j - 1].lat;
+			total += Math.sqrt(dLat * dLat + dLon * dLon * Math.cos((lane[j].lat + lane[j - 1].lat) / 2));
+			lane[j].cum = total;
+		}
+		lane.total = total;
+		return lane;
+	}
+
+	function globeLaneXY(lane, t, radius, cx, cy) {
+		var target = (lane.total || 0) * Math.max(0, Math.min(1, t));
+		var i = 1;
+		while (i < lane.length - 1 && lane[i].cum < target) i++;
+		var a = lane[i - 1];
+		var b = lane[i];
+		var span = b.cum - a.cum;
+		var f = span > 0 ? (target - a.cum) / span : 0;
+		var lon = a.lon + (b.lon - a.lon) * f;
+		var lat = a.lat + (b.lat - a.lat) * f;
+		var point = globeProject(lon, lat, radius, cx, cy);
+		if (point[2] <= 0.02) return null;
+		return point;
+	}
+
+	function globePathLane(ctx, lane, progress, radius, cx, cy, width, color, dash, alpha) {
+		ctx.save();
+		ctx.strokeStyle = color;
+		ctx.lineWidth = width;
+		ctx.globalAlpha = alpha;
+		ctx.setLineDash(dash || []);
+		ctx.beginPath();
+		var drawing = false;
+		var limit = (lane.total || 0) * progress;
+		for (var i = 0; i < lane.length; i++) {
+			if (lane[i].cum > limit + 0.0001) break;
+			var point = globeProject(lane[i].lon, lane[i].lat, radius, cx, cy);
+			if (point[2] <= 0.02) {
+				drawing = false;
+				continue;
+			}
+			if (!drawing) {
+				ctx.moveTo(point[0], point[1]);
+				drawing = true;
+			} else ctx.lineTo(point[0], point[1]);
+		}
+		ctx.stroke();
+		ctx.restore();
+	}
+
 	function globeConvoys(ctx, cx, cy, radius, nowSec) {
 		var list = (layer.data && layer.data.shipments) || [];
 		for (var i = 0; i < list.length; i++) {
@@ -829,18 +892,18 @@ export const APP_JS_GLOBE = String.raw`
 			var from = globeAnchorOf(ship.from);
 			var to = globeAnchorOf(ship.to);
 			if (!from || !to) continue;
-			var arc = globeArcPoints(from, to, 44);
+			var lane = globeLaneOf(ship, from, to);
 			var span = ship.arriveAt - ship.departAt;
 			var t = span > 0 ? (nowSec - ship.departAt) / span : 1;
 			t = Math.max(0, Math.min(1, t));
 			var color = GLOBE_MODE_COLOR[ship.mode] || GLOBE_PROVINCE;
 			if (layer.filters.routes) {
-				globePathArc(ctx, arc, 1, radius, cx, cy, 1.1, color, [3, 4], 0.3);
-				globePathArc(ctx, arc, t, radius, cx, cy, 1.9, color, [], 0.9);
+				globePathLane(ctx, lane, 1, radius, cx, cy, 1.1, color, [3, 4], 0.3);
+				globePathLane(ctx, lane, t, radius, cx, cy, 1.9, color, [], 0.9);
 			}
-			var point = globeArcXY(arc, t, radius, cx, cy);
+			var point = globeLaneXY(lane, t, radius, cx, cy);
 			if (!point) continue;
-			var ahead = globeArcXY(arc, Math.min(1, t + 0.05), radius, cx, cy);
+			var ahead = globeLaneXY(lane, Math.min(1, t + 0.02), radius, cx, cy);
 			var heading = ahead ? Math.atan2(ahead[1] - point[1], ahead[0] - point[0]) : 0;
 			globeSprite(ctx, ship.mode, point[0], point[1], heading, radius / 170);
 		}
