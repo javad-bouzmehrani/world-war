@@ -1313,7 +1313,10 @@ export const APP_JS_GLOBE = String.raw`
 		var outline = rings && rings[focus.countryId];
 		var placed = [];
 		var gap = 15 / Math.max(1, radius);
-		var signature = focus.countryId + '|' + sites.length + '|' + Math.round(radius);
+		// The spread is laid out once, at the zoom the focus opened with, and the
+		// cache keeps it: a zoom that re-ran the spread with a new pixel gap would
+		// shove every icon somewhere else while the user is reading the map.
+		var signature = focus.countryId + '|' + sites.length;
 		for (var w = 0; w < sites.length; w++) signature += '|' + sites[w].id + ':' + sites[w].health;
 		if (globe.sitesCache && globe.sitesCache.signature === signature) {
 			placed = globe.sitesCache.placed;
