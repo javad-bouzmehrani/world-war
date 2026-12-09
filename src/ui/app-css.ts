@@ -705,6 +705,8 @@ export const APP_CSS = String.raw`
 
 .province { border: 1px solid var(--border); border-radius: var(--r-sm); padding: var(--s2) var(--s3); background: rgba(255, 255, 255, 0.02); margin-top: var(--s2); }
 .province summary { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); cursor: pointer; font-size: var(--fs-xs); font-weight: 600; list-style: none; }
+.province summary > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.province summary > span:last-child { flex: none; }
 .province summary::-webkit-details-marker { display: none; }
 .asset {
 	display: grid;
