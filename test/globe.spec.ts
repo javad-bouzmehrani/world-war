@@ -37,6 +37,9 @@ interface GlobeHarness {
 	spread: (id: string, lon: number, lat: number, count: number, gapPx: number, radiusPx: number) => [number, number][];
 	inside: (id: string, lon: number, lat: number) => boolean;
 	borderKm: (id: string, lon: number, lat: number) => number;
+	focusSites: (sites: Record<string, unknown>[]) => void;
+	placed: () => { lon: number; lat: number; site: { id: string; nameFa: string } }[];
+	siteAt: (x: number, y: number) => { id: string; nameFa: string } | null;
 }
 
 function harness(data: Record<string, number[][]>): GlobeHarness {
@@ -49,6 +52,12 @@ function harness(data: Record<string, number[][]>): GlobeHarness {
 		'openAttack',
 		APP_JS_GLOBE +
 			`
+		function stubCtx() {
+			return new Proxy({}, {
+				get: function (target, key) { return target[key] || function () {}; },
+				set: function (target, key, value) { target[key] = value; return true; }
+			});
+		}
 		return {
 			setData: function (value) { GLOBE_DATA = value; },
 			setView: function (width, height, yaw, pitch) {
@@ -105,7 +114,15 @@ function harness(data: Record<string, number[][]>): GlobeHarness {
 				var dLat = border[1] - (latDeg * Math.PI) / 180;
 				var dLon = border[0] - (lonDeg * Math.PI) / 180;
 				return Math.sqrt(dLat * dLat + dLon * dLon) * 6371;
-			}
+			},
+			focusSites: function (list) {
+				state.globeFocus = { countryId: 'iran', nameFa: 'ایران', sites: list, silos: [], loading: false };
+				globe.sitesCache = null;
+				var v = globeView();
+				globeDrawSites(stubCtx(), v.cx, v.cy, v.radius);
+			},
+			placed: function () { return globe.sitesPlaced || []; },
+			siteAt: function (x, y) { return globeNearbySite(x, y); }
 		};`,
 	);
 
@@ -407,5 +424,29 @@ describe('globe geometry', () => {
 			const [id, , picked] = check.split(':');
 			expect(picked, check).toBe(id);
 		}
+	});
+
+	it('opens the site that sits under a tap', async () => {
+		const { countries } = await globe();
+		const map = harness(countries);
+		map.setView(900, 900, -rad(51.4), 0);
+
+		const sites = [
+			{ id: 'iran-tehran-capital', kind: 'capital', nameFa: 'کاخ حکومت تهران', provinceFa: 'تهران', health: 100, lat: 35.7, lon: 51.4 },
+			{ id: 'iran-port-shahid-rajaee', kind: 'port', nameFa: 'بندر شهید رجایی', provinceFa: 'هرمزگان', health: 100, lat: 27.14, lon: 56.21 },
+		];
+		map.focusSites(sites);
+
+		const placed = map.placed();
+		expect(placed).toHaveLength(2);
+		for (const entry of placed) {
+			map.setView(900, 900, -entry.lon, 0);
+			const point = map.pointOf(entry.lon, entry.lat);
+			expect(point[2], entry.site.id).toBeGreaterThan(0.08);
+			const hit = map.siteAt(point[0], point[1]);
+			expect(hit?.id, entry.site.id).toBe(entry.site.id);
+			expect(hit?.nameFa, entry.site.id).toBe(entry.site.nameFa);
+		}
+		expect(map.siteAt(4, 4)).toBeNull();
 	});
 });

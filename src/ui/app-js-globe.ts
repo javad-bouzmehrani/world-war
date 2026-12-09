@@ -1335,7 +1335,7 @@ export const APP_JS_GLOBE = String.raw`
 					lat = spread[1];
 				}
 				taken.push([lon, lat]);
-				placed.push({ kind: site.kind, lon: lon, lat: lat, health: site.health });
+				placed.push({ kind: site.kind, lon: lon, lat: lat, health: site.health, site: site });
 			}
 			globe.sitesCache = { signature: signature, placed: placed };
 		}
@@ -1343,16 +1343,30 @@ export const APP_JS_GLOBE = String.raw`
 			var icon = ICON_GLYPH[placed[p].kind] || '•';
 			var point = globeProject(placed[p].lon, placed[p].lat, radius, cx, cy);
 			if (!point || point[2] <= 0.08) continue;
+			var glyphSize = Math.max(9, Math.min(15, radius / 40));
+			var badge = glyphSize * 0.95;
+			var healthy = placed[p].health > 40;
+			var colour = SITE_COLORS[placed[p].kind] || '#e2e8f0';
 			ctx.save();
-			ctx.globalAlpha = placed[p].health > 40 ? 0.95 : 0.55;
-			ctx.font = Math.max(7, Math.min(11, radius / 48)) + 'px sans-serif';
+			ctx.globalAlpha = healthy ? 1 : 0.65;
+			ctx.shadowColor = 'rgba(4, 9, 16, 0.6)';
+			ctx.shadowBlur = 6;
+			ctx.shadowOffsetY = 1.5;
+			ctx.beginPath();
+			ctx.arc(point[0], point[1], badge, 0, Math.PI * 2);
+			ctx.fillStyle = colour;
+			ctx.fill();
+			ctx.shadowColor = 'transparent';
+			ctx.shadowBlur = 0;
+			ctx.shadowOffsetY = 0;
+			ctx.lineWidth = Math.max(1, badge / 5);
+			ctx.strokeStyle = placed[p].health > 0 ? 'rgba(8, 14, 22, 0.88)' : '#f43f5e';
+			ctx.stroke();
+			ctx.font = '600 ' + glyphSize + 'px sans-serif';
 			ctx.textAlign = 'center';
 			ctx.textBaseline = 'middle';
-			ctx.lineWidth = 2.2;
-			ctx.strokeStyle = 'rgba(6, 14, 26, 0.85)';
-			ctx.strokeText(icon, point[0], point[1]);
-			ctx.fillStyle = SITE_COLORS[placed[p].kind] || '#e2e8f0';
-			ctx.fillText(icon, point[0], point[1]);
+			ctx.fillStyle = '#08111d';
+			ctx.fillText(icon, point[0], point[1] + glyphSize * 0.04);
 			ctx.restore();
 		}
 		globe.sitesPlaced = placed;
@@ -1388,8 +1402,8 @@ export const APP_JS_GLOBE = String.raw`
 		if (!focus || !focus.sites.length) return null;
 		var view = globeView();
 		var best = null;
-		var bestDistance = 18 * 18;
-		var placed = state.sitesPlaced || [];
+		var bestDistance = 22 * 22;
+		var placed = globe.sitesPlaced || [];
 		for (var i = 0; i < placed.length; i++) {
 			var site = placed[i];
 			var point = globeProject(site.lon, site.lat, view.radius, view.cx, view.cy);
@@ -1402,7 +1416,7 @@ export const APP_JS_GLOBE = String.raw`
 				best = site;
 			}
 		}
-		return best;
+		return best ? best.site || best : null;
 	}
 
 	/**
