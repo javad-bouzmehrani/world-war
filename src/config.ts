@@ -647,6 +647,19 @@ export const RECON_SATELLITE_PRICE = 40_000_000;
 export const RECON_SATELLITE_NAME = 'KH-11 KENNEN';
 export const RECON_SATELLITE_NAME_FA = 'ماهواره شناسایی KH-11';
 
+/**
+ * The third bird is space-based radar: it images through cloud and at night,
+ * which is what finding a buried silo takes. Locked behind research, and
+ * priced like a national programme.
+ */
+export const RADAR_SATELLITE_PRICE = 150_000_000;
+export const RADAR_SATELLITE_NAME = 'LACROSSE-5';
+export const RADAR_SATELLITE_NAME_FA = 'ماهواره رادار لکروس';
+export const RADAR_SATELLITE_TECH = 'orbital-imaging';
+
+/** How many missiles one silo hides before the next one has to be dug. */
+export const MISSILE_SILO_CAPACITY = 30;
+
 /** How long a strike keeps its fighters in the air over the front. */
 export const FIGHTER_WINDOW_SECONDS = 900;
 export const FIGHTERS_MAX = 12;

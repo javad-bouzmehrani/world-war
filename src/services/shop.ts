@@ -1,6 +1,7 @@
 import { MAX_ITEMS_PER_PURCHASE, getItem, type GameItem } from '../config';
 import type { PlayerRow } from '../db';
 import { badRequest, insufficientFunds, notFound } from '../http/errors';
+import { allocateSilos } from './silos';
 import { applyPct, type Effects } from './country-effects';
 import { accrueIncome } from './economy';
 import { priceOf, recordPurchase } from './market';
@@ -60,6 +61,9 @@ export async function buyItem(
 
 	// The purchase itself moves the market: less stock on the shelf, more demand.
 	await recordPurchase(db, item.id, quantity, now);
+
+	// A missile needs a hole in the ground: dig the silos the new arsenal needs.
+	if (item.kind === 'missile') await allocateSilos(db, player, quantity, now);
 
 	return {
 		item,

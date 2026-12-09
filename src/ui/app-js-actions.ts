@@ -258,6 +258,23 @@ export const APP_JS_ACTIONS = String.raw`
 		);
 	}
 
+	function openSilo(countryId, silo) {
+		var country = findCountry(countryId);
+		sheetShell(
+			'<div class="sheet__body">' +
+				'<div class="site-sheet">' +
+				'<div class="site-sheet__kind">انبار موشکی</div>' +
+				'<h2 class="sheet__title">' + (silo.mine ? 'انبار موشکی ما' : 'انبار موشکی دشمن') + '</h2>' +
+				'<p class="small muted">' + (country ? esc(country.nameFa) : esc(countryId)) + ' · مختصات ' + silo.lat.toFixed(2) + '، ' + silo.lon.toFixed(2) + '</p>' +
+				'<div class="meter"><span style="width:' + Math.max(0, Math.min(100, (silo.stored / Math.max(1, silo.capacity)) * 100)) + '%"></span></div>' +
+				'<p class="small">ذخیره: <b>' + fmt.format(silo.stored) + '</b> از ' + fmt.format(silo.capacity) + ' موشک</p>' +
+				'</div>' +
+				'<div class="hero__actions">' +
+				'<button class="btn btn--ghost" type="button" data-action="sheet-close">بستن</button>' +
+				'</div></div>'
+		);
+	}
+
 	function closeSheet() {
 		stopCooldownTicker();
 		overlay.hidden = true;
@@ -460,6 +477,14 @@ export const APP_JS_ACTIONS = String.raw`
 				return entry.id === node.getAttribute('data-site');
 			})[0];
 			if (focusCountry && site) openSite(focusCountry, site);
+			return;
+		}
+		if (action === 'open-silo') {
+			var siloCountry = state.globeFocus && state.globeFocus.countryId;
+			var silo = state.globeFocus && (state.globeFocus.silos || []).filter(function (entry) {
+				return entry.id === node.getAttribute('data-silo');
+			})[0];
+			if (siloCountry && silo) openSilo(siloCountry, silo);
 			return;
 		}
 		if (action === 'pick-missile') {

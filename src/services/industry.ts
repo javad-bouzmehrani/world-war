@@ -18,6 +18,7 @@ import {
 	PRODUCTION_LINE_MAX,
 	PRODUCTION_LINE_RATE_PER_DAY,
 	PRODUCTION_UNIT_COST,
+	RADAR_SATELLITE_TECH,
 	RESEARCH_TECH_COST_PER_DAY,
 	RESEARCH_TECH_DAYS,
 	SECONDS_PER_DAY,
@@ -554,6 +555,12 @@ export const TECHS: TechDefinition[] = [
 		nameFa: 'اقتصاد جنگی',
 		descFa: 'خطوط تولید ۳۰٪ سریع‌تر کار می‌کنند.',
 		cost: Math.round(RESEARCH_TECH_COST_PER_DAY * RESEARCH_TECH_DAYS * 1.1),
+	},
+	{
+		id: RADAR_SATELLITE_TECH,
+		nameFa: 'تصویربرداری مداری',
+		descFa: 'خرید ماهوارهٔ رادار لکروس را باز می‌کند؛ راداری که انبارهای موشکی دشمن را از فضا پیدا می‌کند.',
+		cost: Math.round(RESEARCH_TECH_COST_PER_DAY * RESEARCH_TECH_DAYS * 2),
 	},
 ];
 

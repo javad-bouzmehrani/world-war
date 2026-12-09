@@ -270,6 +270,7 @@ export const APP_CSS = String.raw`
 .globe__site i { flex: none; width: 7px; height: 7px; border-radius: 999px; }
 .globe__site span { overflow: hidden; text-overflow: ellipsis; }
 .globe__site:active { border-color: rgba(90, 184, 255, 0.5); }
+.globe__site.is-silo { border-color: rgba(74, 222, 128, 0.45); }
 .globe__legend {
 	display: flex;
 	flex-wrap: wrap;

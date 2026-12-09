@@ -531,6 +531,18 @@ export const APP_JS_GLOBE = String.raw`
 					'</button>',
 			);
 		}
+		if (data.radarSatellite) {
+			if (data.radarSatellite.owned) {
+				parts.push('<span class="globe__satnote is-live">LACROSSE-5 · رادار انبارها فعال</span>');
+			} else {
+				parts.push(
+					'<span class="globe__satnote">انبارهای موشکی دشمن پنهان‌اند.</span>' +
+						'<button type="button" class="globe__buy" data-globe-buy="radar">ماهواره رادار لکروس · ' +
+						money(data.radarSatellite.price) +
+						'</button>',
+				);
+			}
+		}
 		sat.innerHTML = parts.join('');
 	}
 
@@ -1011,17 +1023,18 @@ export const APP_JS_GLOBE = String.raw`
 	 * The view is fitted to the sites themselves, so the whole country lands in
 	 * the middle of the canvas even on a phone.
 	 */
-	function globeFocusCountry(countryId) {
+	function globeFocusCountry(countryId, keepView) {
 		if (!countryId) return;
-		state.globeFocus = { countryId: countryId, nameFa: '', sites: [], loading: true };
+		state.globeFocus = { countryId: countryId, nameFa: '', sites: [], silos: [], loading: true };
 		globeFocusBar();
 		api('/countries/' + encodeURIComponent(countryId) + '/sites')
 			.then(function (data) {
 				if (!state.globeFocus || state.globeFocus.countryId !== countryId) return;
 				state.globeFocus.sites = data.sites || [];
+				state.globeFocus.silos = data.silos || [];
 				state.globeFocus.nameFa = data.country ? data.country.nameFa : countryId;
 				state.globeFocus.loading = false;
-				globeFocusFit();
+				if (!keepView) globeFocusFit();
 				globeFocusBar();
 			})
 			.catch(function (error) {
@@ -1038,6 +1051,7 @@ export const APP_JS_GLOBE = String.raw`
 			.then(function (data) {
 				if (!state.globeFocus || state.globeFocus.countryId !== focus.countryId) return;
 				state.globeFocus.sites = data.sites || [];
+				state.globeFocus.silos = data.silos || [];
 				state.globeFocus.nameFa = data.country ? data.country.nameFa : focus.countryId;
 				state.globeFocus.loading = false;
 				globeFocusBar();
@@ -1103,6 +1117,14 @@ export const APP_JS_GLOBE = String.raw`
 			return (left.health || 0) - (right.health || 0);
 		});
 		var chips = '';
+		for (var s = 0; s < (focus.silos || []).length; s++) {
+			var silo = focus.silos[s];
+			chips +=
+				'<button type="button" class="globe__site is-silo" data-action="open-silo" data-silo="' + esc(silo.id) + '">' +
+				'<i style="background:' + (silo.mine ? '#4ade80' : '#f43f5e') + '"></i>' +
+				'<span>انبار موشکی · ' + fmt.format(silo.stored) + '/' + fmt.format(silo.capacity) + '</span>' +
+				'</button>';
+		}
 		for (var j = 0; j < sorted.length; j++) {
 			var site = sorted[j];
 			chips +=
@@ -1113,7 +1135,7 @@ export const APP_JS_GLOBE = String.raw`
 		}
 		bar.innerHTML =
 			'<span class="globe__focusname">فوکوس: ' + esc(focus.nameFa || focus.countryId) + '</span>' +
-			'<span class="globe__focusmeta">' + (focus.loading ? 'در حال خواندن مراکز…' : fmt.format(centers) + ' مرکز مهم · ' + fmt.format(ports) + ' بندر') + '</span>' +
+			'<span class="globe__focusmeta">' + (focus.loading ? 'در حال خواندن مراکز…' : fmt.format(centers) + ' مرکز مهم · ' + fmt.format(ports) + ' بندر' + ((focus.silos || []).length ? ' · ' + fmt.format(focus.silos.length) + ' انبار موشکی' : '')) + '</span>' +
 			'<button type="button" class="globe__buy" data-action="unfocus">خروج از فوکوس</button>' +
 			(focus.loading ? '' : '<div class="globe__sites">' + chips + '</div>');
 	}
@@ -1151,6 +1173,31 @@ export const APP_JS_GLOBE = String.raw`
 			ctx.fill();
 			ctx.lineWidth = Math.max(0.8, size / 3);
 			ctx.strokeStyle = 'rgba(6, 14, 26, 0.75)';
+			ctx.stroke();
+			ctx.restore();
+		}
+		// Silos are drawn last and biggest: a hollow triangle, the map symbol
+		// for a missile launch site, so they read apart from the dot sites.
+		var silos = focus.silos || [];
+		var siloSize = Math.max(4.5, radius / 38);
+		for (var j = 0; j < silos.length; j++) {
+			var silo = silos[j];
+			var spot = globeProject(silo.lon, silo.lat, radius, cx, cy);
+			if (!spot || spot[2] <= 0.08) continue;
+			ctx.save();
+			ctx.globalAlpha = silo.mine ? 1 : 0.85;
+			ctx.translate(spot[0], spot[1]);
+			ctx.beginPath();
+			ctx.moveTo(0, -siloSize);
+			ctx.lineTo(siloSize, siloSize);
+			ctx.lineTo(-siloSize, siloSize);
+			ctx.closePath();
+			ctx.fillStyle = silo.mine ? '#4ade80' : '#f43f5e';
+			ctx.globalAlpha *= 0.35;
+			ctx.fill();
+			ctx.globalAlpha = silo.mine ? 1 : 0.85;
+			ctx.lineWidth = Math.max(1.2, siloSize / 3.2);
+			ctx.strokeStyle = silo.mine ? '#4ade80' : '#f43f5e';
 			ctx.stroke();
 			ctx.restore();
 		}
@@ -1476,10 +1523,11 @@ export const APP_JS_GLOBE = String.raw`
 				if (buy) {
 					var kind = buy.getAttribute('data-globe-buy') || 'logistics';
 					buy.disabled = true;
-					api('/logistics/satellite', { method: 'POST', body: { kind: kind } })
-						.then(function () {
-							toast(kind === 'recon' ? 'KH-11 KENNEN در مدار است؛ حالا موشک‌های کل جهان را می‌بینی.' : 'ماهواره در مدار است؛ حالا ترافیک کل جهان را می‌بینی.');
+					var call = kind === 'radar' ? api('/logistics/radar-satellite', { method: 'POST', body: {} }) : api('/logistics/satellite', { method: 'POST', body: { kind: kind } });
+					call.then(function () {
+							toast(kind === 'radar' ? 'لکروس در مدار است؛ حالا انبارهای موشکی کشورها را می‌بینی.' : kind === 'recon' ? 'KH-11 KENNEN در مدار است؛ حالا موشک‌های کل جهان را می‌بینی.' : 'ماهواره در مدار است؛ حالا ترافیک کل جهان را می‌بینی.');
 							globeLayerLoad(true);
+							if (state.globeFocus) globeFocusCountry(state.globeFocus.countryId, true);
 						})
 						.catch(function (error) {
 							buy.disabled = false;

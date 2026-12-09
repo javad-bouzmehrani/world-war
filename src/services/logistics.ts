@@ -18,6 +18,9 @@ import {
 	FIGHTER_WINDOW_SECONDS,
 	LANDLOCKED_COUNTRIES,
 	LAND_BORDERS,
+	RADAR_SATELLITE_NAME,
+	RADAR_SATELLITE_NAME_FA,
+	RADAR_SATELLITE_PRICE,
 	RECON_SATELLITE_NAME,
 	RECON_SATELLITE_NAME_FA,
 	RECON_SATELLITE_PRICE,
@@ -138,7 +141,7 @@ export function modeViews(): ModeView[] {
 	}));
 }
 
-export type SatelliteKind = 'logistics' | 'recon';
+export type SatelliteKind = 'logistics' | 'recon' | 'radar-imaging';
 
 export interface SatelliteView {
 	kind: SatelliteKind;
@@ -153,7 +156,20 @@ export interface SatelliteView {
 const SATELLITE_SPECS: Record<SatelliteKind, { name: string; nameFa: string; price: number }> = {
 	logistics: { name: 'Logistics watch', nameFa: SATELLITE_NAME_FA, price: SATELLITE_PRICE },
 	recon: { name: RECON_SATELLITE_NAME, nameFa: RECON_SATELLITE_NAME_FA, price: RECON_SATELLITE_PRICE },
+	'radar-imaging': { name: RADAR_SATELLITE_NAME, nameFa: RADAR_SATELLITE_NAME_FA, price: RADAR_SATELLITE_PRICE },
 };
+
+/** The Lacrosse radar bird: priced like a national programme, gated by research. */
+export function radarSatelliteView(): SatelliteView {
+	return {
+		kind: 'radar-imaging',
+		name: RADAR_SATELLITE_NAME,
+		nameFa: RADAR_SATELLITE_NAME_FA,
+		owned: false,
+		price: RADAR_SATELLITE_PRICE,
+		boughtAt: null,
+	};
+}
 
 export async function satelliteOf(db: D1Database, playerId: string, kind: SatelliteKind = 'logistics'): Promise<SatelliteView> {
 	const row = await db
@@ -411,6 +427,7 @@ export interface LogisticsView {
 	now: number;
 	satellite: SatelliteView;
 	satellites: SatelliteView[];
+	radarSatellite: SatelliteView;
 	modes: ModeView[];
 	shipments: ShipmentView[];
 	fighters: FighterView[];
@@ -427,6 +444,13 @@ export interface LogisticsView {
 export async function logisticsView(db: D1Database, player: PlayerRow, now: number): Promise<LogisticsView> {
 	const satellite = await satelliteOf(db, player.id, 'logistics');
 	const satellites = [satellite, await satelliteOf(db, player.id, 'recon')];
+	const radar = radarSatelliteView();
+	const radarRow = await db
+		.prepare("SELECT bought_at FROM satellites WHERE player_id = ? AND kind = 'radar-imaging'")
+		.bind(player.id)
+		.first<{ bought_at: number }>();
+	radar.owned = radarRow !== null && radarRow !== undefined;
+	radar.boughtAt = radarRow?.bought_at ?? null;
 
 	const { results: shipments } = await db
 		.prepare(
@@ -468,6 +492,7 @@ export async function logisticsView(db: D1Database, player: PlayerRow, now: numb
 		now,
 		satellite,
 		satellites,
+		radarSatellite: radar,
 		modes: modeViews(),
 		shipments: shipments.map((row) => toShipmentView(row, player.id, now)),
 		fighters: satellite.owned ? await fightersInAir(db, now) : [],
