@@ -1020,8 +1020,8 @@ export const APP_JS_GLOBE = String.raw`
 
 	/**
 	 * Focus mode: zoom the globe onto one country and pin its strategic sites.
-	 * The view is fitted to the sites themselves, so the whole country lands in
-	 * the middle of the canvas even on a phone.
+	 * The fit uses the country's own outline, so a country fills the canvas even
+	 * when its sites are few, missing, or seeded without coordinates.
 	 */
 	function globeFocusCountry(countryId, keepView) {
 		if (!countryId) return;
@@ -1060,26 +1060,51 @@ export const APP_JS_GLOBE = String.raw`
 	}
 
 	function globeFocusFit() {
-		var sites = (state.globeFocus && state.globeFocus.sites) || [];
-		if (!sites.length) return;
+		var focus = state.globeFocus;
+		if (!focus) return;
 		var minLat = 90;
 		var maxLat = -90;
 		var minLon = 180;
 		var maxLon = -180;
-		for (var i = 0; i < sites.length; i++) {
-			minLat = Math.min(minLat, sites[i].lat);
-			maxLat = Math.max(maxLat, sites[i].lat);
-			minLon = Math.min(minLon, sites[i].lon);
-			maxLon = Math.max(maxLon, sites[i].lon);
+		var seen = 0;
+		function addPoint(lat, lon) {
+			if (!isFinite(lat) || !isFinite(lon)) return;
+			// A site seeded without coordinates sits at null island; skipping it
+			// keeps one bad row from dragging the whole country off the canvas.
+			if (Math.abs(lat) < 0.0001 && Math.abs(lon) < 0.0001) return;
+			minLat = Math.min(minLat, lat);
+			maxLat = Math.max(maxLat, lat);
+			minLon = Math.min(minLon, lon);
+			maxLon = Math.max(maxLon, lon);
+			seen += 1;
 		}
+		// The outline is what has to fill the screen: a country is bigger than the
+		// handful of sites it happens to name.
+		var rings = globeRings();
+		var polys = rings && rings[focus.countryId];
+		if (polys) {
+			for (var p = 0; p < polys.length; p += 1) {
+				var ring = polys[p];
+				for (var i = 0; i < ring.length; i += 2) {
+					addPoint((ring[i + 1] * 180) / Math.PI, (ring[i] * 180) / Math.PI);
+				}
+			}
+		}
+		var sites = focus.sites || [];
+		for (var s = 0; s < sites.length; s += 1) addPoint(sites[s].lat, sites[s].lon);
+		if (!seen) return;
 		var centerLat = (minLat + maxLat) / 2;
 		var centerLon = (minLon + maxLon) / 2;
-		var spanLat = ((maxLat - minLat) * Math.PI) / 180;
-		var spanLon = ((maxLon - minLon) * Math.PI) / 180 * Math.cos((centerLat * Math.PI) / 180);
-		var span = Math.max(0.02, spanLat, spanLon) * 1.35;
+		var spanLat = (((maxLat - minLat) * Math.PI) / 180) * 1.25;
+		var spanLon = (((maxLon - minLon) * Math.PI) / 180) * Math.cos((centerLat * Math.PI) / 180) * 1.25;
+		var span = Math.max(0.02, spanLat, spanLon);
+		// A wide screen reads the country across its width; a phone reads it across
+		// the short side, so the phone fit keeps a little more air at the edges.
+		var aspect = globe.width > 0 && globe.height > 0 ? globe.width / globe.height : 1;
+		var fit = aspect > 1.2 ? 1.05 : 1.15;
 		globe.yaw = (-centerLon * Math.PI) / 180;
 		globe.pitch = Math.max(-1.15, Math.min(1.15, (centerLat * Math.PI) / 180));
-		globe.zoom = Math.max(1.6, Math.min(globe.zoomMax, 1.15 / span));
+		globe.zoom = Math.max(1.6, Math.min(globe.zoomMax, fit / span));
 		globe.panX = 0;
 		globe.panY = 0;
 	}
@@ -1125,12 +1150,24 @@ export const APP_JS_GLOBE = String.raw`
 				'<span>انبار موشکی · ' + fmt.format(silo.stored) + '/' + fmt.format(silo.capacity) + '</span>' +
 				'</button>';
 		}
+		var counts = {};
+		for (var k = 0; k < sorted.length; k += 1) {
+			var key = sorted[k].kind + '|' + sorted[k].nameFa;
+			counts[key] = (counts[key] || 0) + 1;
+		}
+		var shown = {};
 		for (var j = 0; j < sorted.length; j++) {
 			var site = sorted[j];
+			// Two seeds wrote the same site twice; the list says "×2" instead of
+			// repeating the name, so the country's key points stay readable.
+			var nameKey = site.kind + '|' + site.nameFa;
+			if (shown[nameKey]) continue;
+			shown[nameKey] = true;
+			var times = counts[nameKey] > 1 ? ' ×' + counts[nameKey] : '';
 			chips +=
 				'<button type="button" class="globe__site" data-action="open-site" data-site="' + esc(site.id) + '">' +
 				'<i style="background:' + (SITE_COLORS[site.kind] || '#94a3b8') + '"></i>' +
-				'<span>' + esc(site.nameFa) + '</span>' +
+				'<span>' + esc(site.nameFa) + times + '</span>' +
 				'</button>';
 		}
 		bar.innerHTML =
@@ -1356,11 +1393,8 @@ export const APP_JS_GLOBE = String.raw`
 			return;
 		}
 		globe.hover = id;
-		var country = globeCountryById(id);
-		if (country && state.me && country.ownerId === state.me.id) {
-			toast(globeLabel(country) + ' — همین حالا در اختیار توست.');
-			return;
-		}
+		// Tapping any country opens its sheet, your own included: that is where
+		// its sites, its garrisons and the focus view live.
 		openAttack(id);
 	}
 
