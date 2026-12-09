@@ -224,6 +224,52 @@ export const APP_CSS = String.raw`
 	border: 1px solid rgba(90, 184, 255, 0.18);
 }
 .globe__stat b { font-family: var(--font-data); color: var(--text); font-weight: 700; }
+.globe__focusbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 10px;
+	padding: 8px var(--s3);
+	position: relative;
+	z-index: 2;
+	background: linear-gradient(180deg, rgba(14, 30, 48, 0.94), rgba(8, 16, 26, 0.94));
+	border-block: 1px solid rgba(90, 184, 255, 0.22);
+}
+.globe__focusbar[hidden] { display: none; }
+.globe__focusname { font-size: var(--fs-xs); font-weight: 700; color: #dbeafe; line-height: 1.7; }
+.globe__focusmeta { font-size: 10.5px; color: rgba(180, 205, 225, 0.75); line-height: 1.7; }
+.globe__focusbar .globe__buy { flex: 0 0 auto; margin-inline-start: auto; }
+.globe__sites {
+	flex: 1 0 100%;
+	display: flex;
+	gap: 5px;
+	overflow-x: auto;
+	padding-bottom: 2px;
+	scrollbar-width: none;
+	-webkit-overflow-scrolling: touch;
+}
+.globe__sites::-webkit-scrollbar { display: none; }
+.globe__site {
+	appearance: none;
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	max-width: 140px;
+	border: 1px solid rgba(90, 184, 255, 0.2);
+	background: rgba(12, 26, 42, 0.7);
+	color: #dbeafe;
+	font: inherit;
+	font-size: 10.5px;
+	line-height: 1;
+	padding: 6px 9px;
+	border-radius: 999px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+.globe__site i { flex: none; width: 7px; height: 7px; border-radius: 999px; }
+.globe__site span { overflow: hidden; text-overflow: ellipsis; }
+.globe__site:active { border-color: rgba(90, 184, 255, 0.5); }
 .globe__legend {
 	display: flex;
 	flex-wrap: wrap;
@@ -414,6 +460,18 @@ export const APP_CSS = String.raw`
 /* ---------- attack sheet ---------- */
 
 .sheet__body { display: grid; gap: var(--s4); }
+.site-sheet { display: grid; gap: var(--s2); }
+.site-sheet__kind {
+	justify-self: start;
+	font-size: 10.5px;
+	padding: 3px 9px;
+	border-radius: 999px;
+	color: #dbeafe;
+	background: rgba(90, 184, 255, 0.14);
+	border: 1px solid rgba(90, 184, 255, 0.28);
+}
+.meter { height: 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.22); overflow: hidden; }
+.meter span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #f87171, #facc15 45%, #34d399); }
 .sheet__country { display: flex; align-items: center; gap: var(--s3); }
 .sheet__flag { font-size: 30px; line-height: 1; }
 .sheet__h { font-size: var(--fs-lg); font-weight: 800; }

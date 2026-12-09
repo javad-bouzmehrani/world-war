@@ -4,10 +4,13 @@
  */
 
 import { requirePlayer } from '../auth';
+import { findCountry } from '../db';
 import { idempotent } from '../http/idempotency';
+import { notFound } from '../http/errors';
 import { json } from '../http/responses';
 import type { Router } from '../http/router';
 import { intField, requireObject, stringField } from '../http/validate';
+import { sitesOf, summariseSites } from '../services/sites';
 import { invade, provinceViews, repairAsset, warStateOf } from '../services/war';
 
 export function registerWarRoutes(router: Router): void {
@@ -20,6 +23,20 @@ export function registerWarRoutes(router: Router): void {
 	router.get('/api/countries/:id/provinces', async (c) => {
 		const id = c.params.id ?? '';
 		return json({ countryId: id, provinces: await provinceViews(c.env.DB, id) });
+	});
+
+	// The focus view: every strategic site of one country, with its real point,
+	// so the globe can zoom in and a salvo can name a single target.
+	router.get('/api/countries/:id/sites', async (c) => {
+		const id = c.params.id ?? '';
+		const country = await findCountry(c.env.DB, id);
+		if (!country) throw notFound('Country not found');
+		const sites = await sitesOf(c.env.DB, id);
+		return json({
+			country: { id: country.id, name: country.name, nameFa: country.name_fa, flag: country.flag },
+			sites,
+			summary: summariseSites(sites),
+		});
 	});
 
 	router.post('/api/invasions', async (c) => {

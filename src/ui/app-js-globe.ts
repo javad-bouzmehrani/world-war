@@ -1006,6 +1006,177 @@ export const APP_JS_GLOBE = String.raw`
 		}
 	}
 
+	/**
+	 * Focus mode: zoom the globe onto one country and pin its strategic sites.
+	 * The view is fitted to the sites themselves, so the whole country lands in
+	 * the middle of the canvas even on a phone.
+	 */
+	function globeFocusCountry(countryId) {
+		if (!countryId) return;
+		state.globeFocus = { countryId: countryId, nameFa: '', sites: [], loading: true };
+		globeFocusBar();
+		api('/countries/' + encodeURIComponent(countryId) + '/sites')
+			.then(function (data) {
+				if (!state.globeFocus || state.globeFocus.countryId !== countryId) return;
+				state.globeFocus.sites = data.sites || [];
+				state.globeFocus.nameFa = data.country ? data.country.nameFa : countryId;
+				state.globeFocus.loading = false;
+				globeFocusFit();
+				globeFocusBar();
+			})
+			.catch(function (error) {
+				state.globeFocus = null;
+				globeFocusBar();
+				toast(errText(error), 'error');
+			});
+	}
+
+	function globeReloadSites() {
+		var focus = state.globeFocus;
+		if (!focus) return;
+		api('/countries/' + encodeURIComponent(focus.countryId) + '/sites')
+			.then(function (data) {
+				if (!state.globeFocus || state.globeFocus.countryId !== focus.countryId) return;
+				state.globeFocus.sites = data.sites || [];
+				state.globeFocus.nameFa = data.country ? data.country.nameFa : focus.countryId;
+				state.globeFocus.loading = false;
+				globeFocusBar();
+			})
+			.catch(function () {});
+	}
+
+	function globeFocusFit() {
+		var sites = (state.globeFocus && state.globeFocus.sites) || [];
+		if (!sites.length) return;
+		var minLat = 90;
+		var maxLat = -90;
+		var minLon = 180;
+		var maxLon = -180;
+		for (var i = 0; i < sites.length; i++) {
+			minLat = Math.min(minLat, sites[i].lat);
+			maxLat = Math.max(maxLat, sites[i].lat);
+			minLon = Math.min(minLon, sites[i].lon);
+			maxLon = Math.max(maxLon, sites[i].lon);
+		}
+		var centerLat = (minLat + maxLat) / 2;
+		var centerLon = (minLon + maxLon) / 2;
+		var spanLat = ((maxLat - minLat) * Math.PI) / 180;
+		var spanLon = ((maxLon - minLon) * Math.PI) / 180 * Math.cos((centerLat * Math.PI) / 180);
+		var span = Math.max(0.02, spanLat, spanLon) * 1.35;
+		globe.yaw = (-centerLon * Math.PI) / 180;
+		globe.pitch = Math.max(-1.15, Math.min(1.15, (centerLat * Math.PI) / 180));
+		globe.zoom = Math.max(1.6, Math.min(globe.zoomMax, 1.15 / span));
+		globe.panX = 0;
+		globe.panY = 0;
+	}
+
+	function globeUnfocus() {
+		state.globeFocus = null;
+		globe.zoom = 1;
+		globe.panX = 0;
+		globe.panY = 0;
+		globeFocusBar();
+	}
+
+	function globeFocusBar() {
+		var bar = document.getElementById('globe-focusbar');
+		if (!bar) return;
+		var focus = state.globeFocus;
+		if (!focus) {
+			bar.hidden = true;
+			bar.innerHTML = '';
+			return;
+		}
+		bar.hidden = false;
+		var centers = 0;
+		var ports = 0;
+		for (var i = 0; i < focus.sites.length; i++) {
+			if (focus.sites[i].kind === 'barracks') continue;
+			centers += 1;
+			if (focus.sites[i].kind === 'port') ports += 1;
+		}
+		var order = ['port', 'refinery', 'power-plant', 'airport', 'water', 'telecom', 'hospital', 'university', 'factory', 'dam', 'rail', 'capital', 'barracks'];
+		var sorted = focus.sites.slice().sort(function (left, right) {
+			var a = order.indexOf(left.kind);
+			var b = order.indexOf(right.kind);
+			if (a !== b) return a - b;
+			return (left.health || 0) - (right.health || 0);
+		});
+		var chips = '';
+		for (var j = 0; j < sorted.length; j++) {
+			var site = sorted[j];
+			chips +=
+				'<button type="button" class="globe__site" data-action="open-site" data-site="' + esc(site.id) + '">' +
+				'<i style="background:' + (SITE_COLORS[site.kind] || '#94a3b8') + '"></i>' +
+				'<span>' + esc(site.nameFa) + '</span>' +
+				'</button>';
+		}
+		bar.innerHTML =
+			'<span class="globe__focusname">فوکوس: ' + esc(focus.nameFa || focus.countryId) + '</span>' +
+			'<span class="globe__focusmeta">' + (focus.loading ? 'در حال خواندن مراکز…' : fmt.format(centers) + ' مرکز مهم · ' + fmt.format(ports) + ' بندر') + '</span>' +
+			'<button type="button" class="globe__buy" data-action="unfocus">خروج از فوکوس</button>' +
+			(focus.loading ? '' : '<div class="globe__sites">' + chips + '</div>');
+	}
+
+	var SITE_COLORS = {
+		capital: '#fbbf24',
+		port: '#38bdf8',
+		refinery: '#fb923c',
+		'power-plant': '#facc15',
+		airport: '#a78bfa',
+		water: '#22d3ee',
+		telecom: '#34d399',
+		hospital: '#f87171',
+		university: '#93c5fd',
+		factory: '#cbd5e1',
+		dam: '#2dd4bf',
+		rail: '#c4b5fd',
+		barracks: '#ef4444'
+	};
+
+	function globeDrawSites(ctx, cx, cy, radius) {
+		var focus = state.globeFocus;
+		if (!focus) return;
+		var sites = focus.sites || [];
+		var size = Math.max(2.6, radius / 70);
+		for (var i = 0; i < sites.length; i++) {
+			var site = sites[i];
+			var point = globeProject(site.lon, site.lat, radius, cx, cy);
+			if (!point || point[2] <= 0.08) continue;
+			ctx.save();
+			ctx.globalAlpha = site.health > 40 ? 0.95 : 0.55;
+			ctx.fillStyle = SITE_COLORS[site.kind] || '#e2e8f0';
+			ctx.beginPath();
+			ctx.arc(point[0], point[1], site.kind === 'capital' ? size * 1.5 : size, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.lineWidth = Math.max(0.8, size / 3);
+			ctx.strokeStyle = 'rgba(6, 14, 26, 0.75)';
+			ctx.stroke();
+			ctx.restore();
+		}
+	}
+
+	function globeNearbySite(px, py) {
+		var focus = state.globeFocus;
+		if (!focus || !focus.sites.length) return null;
+		var view = globeView();
+		var best = null;
+		var bestDistance = 18 * 18;
+		for (var i = 0; i < focus.sites.length; i++) {
+			var site = focus.sites[i];
+			var point = globeProject(site.lon, site.lat, view.radius, view.cx, view.cy);
+			if (!point || point[2] <= 0.08) continue;
+			var dx = point[0] - px;
+			var dy = point[1] - py;
+			var distance = dx * dx + dy * dy;
+			if (distance < bestDistance) {
+				bestDistance = distance;
+				best = site;
+			}
+		}
+		return best;
+	}
+
 	function globeDrawTraffic(ctx, cx, cy, radius, nowSec) {
 		if (!layer.data) return;
 		globeConvoys(ctx, cx, cy, radius, nowSec);
@@ -1045,6 +1216,7 @@ export const APP_JS_GLOBE = String.raw`
 		globeDrawProvinces(ctx, cx, cy, radius);
 		globeDrawTraffic(ctx, cx, cy, radius, Date.now() / 1000);
 		globeDrawShade(ctx, cx, cy, radius);
+		globeDrawSites(ctx, cx, cy, radius);
 		ctx.restore();
 		globeDrawLabel(ctx, cx, cy, radius);
 
@@ -1077,6 +1249,11 @@ export const APP_JS_GLOBE = String.raw`
 	}
 
 	function globeTap(px, py) {
+		var site = globeNearbySite(px, py);
+		if (site) {
+			openSite(state.globeFocus.countryId, site);
+			return;
+		}
 		var id = globeNearbyHit(px, py);
 		if (!id) {
 			var view = globeView();
@@ -1270,6 +1447,7 @@ export const APP_JS_GLOBE = String.raw`
 		globeFillLegend();
 		globeLayerChrome();
 		globeLayerLoad(true);
+		globeFocusBar();
 
 		var traffic = document.getElementById('globe-card');
 		if (traffic) {

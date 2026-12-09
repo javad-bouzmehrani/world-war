@@ -257,6 +257,7 @@ export const APP_JS_VIEWS = String.raw`
 			'<button type="button" class="globe__zoombtn globe__zoombtn--reset" data-globe-zoom="reset" aria-label="نمای کامل">⌂</button>' +
 			'</div>' +
 			'<canvas class="globe__canvas" id="globe-canvas" role="img" aria-label="کرهٔ سه‌بعدی کشورهای بازی؛ با دو انگشت بزرگ و کوچک می‌شود، بکش تا بچرخد و روی کشور بزن تا هدف را انتخاب کنی"></canvas>' +
+			'<div class="globe__focusbar" id="globe-focusbar" hidden></div>' +
 			'<div class="globe__legend" id="globe-legend"></div>' +
 			'<div class="globe__traffic" id="globe-traffic">' +
 			'<div class="globe__filters" role="group" aria-label="لایه‌های نقشه">' +
@@ -1396,7 +1397,12 @@ export const APP_JS_VIEWS = String.raw`
 		state.err.war = null;
 		return Promise.all([
 			api('/war').then(function (data) { state.war = data; }),
-			api('/attacks?limit=20').then(function (data) { state.battles = data.battles || []; state.missiles = data.missiles || []; }).catch(function () { state.battles = []; state.missiles = []; }),
+			api('/attacks?limit=20').then(function (data) {
+				var before = (state.missiles || []).length;
+				state.battles = data.battles || [];
+				state.missiles = data.missiles || [];
+				if (before > state.missiles.length && state.globeFocus) globeReloadSites();
+			}).catch(function () { state.battles = []; state.missiles = []; }),
 			api('/countries').then(function (data) { state.countries = data.countries || []; }).catch(function () {})
 		]);
 	}

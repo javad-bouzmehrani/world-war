@@ -46,9 +46,53 @@ import { spawnNews } from './news';
 import { mobilization, peopleOf } from './people';
 import { profileOfCountry, type CountryProfile } from './profiles';
 
-export type AssetKind = 'refinery' | 'power-plant' | 'port' | 'airport' | 'barracks' | 'capital';
+export type AssetKind =
+	| 'refinery'
+	| 'power-plant'
+	| 'port'
+	| 'airport'
+	| 'barracks'
+	| 'capital'
+	| 'water'
+	| 'telecom'
+	| 'hospital'
+	| 'university'
+	| 'factory'
+	| 'dam'
+	| 'rail';
 
-export const ASSET_KINDS: AssetKind[] = ['refinery', 'power-plant', 'port', 'airport', 'barracks', 'capital'];
+export const ASSET_KINDS: AssetKind[] = [
+	'refinery',
+	'power-plant',
+	'port',
+	'airport',
+	'barracks',
+	'capital',
+	'water',
+	'telecom',
+	'hospital',
+	'university',
+	'factory',
+	'dam',
+	'rail',
+];
+
+/** How a site is named on the war map. */
+export const ASSET_LABELS: Record<AssetKind, string> = {
+	refinery: 'پالایشگاه',
+	'power-plant': 'نیروگاه',
+	port: 'بندر',
+	airport: 'فرودگاه',
+	barracks: 'پادگان',
+	capital: 'مرکز حکومت',
+	water: 'تصفیه‌خانه آب',
+	telecom: 'مرکز مخابرات',
+	hospital: 'بیمارستان',
+	university: 'دانشگاه',
+	factory: 'کارخانه',
+	dam: 'سد',
+	rail: 'ایستگاه راه‌آهن',
+};
 
 export interface ProvinceRow {
 	country_id: string;

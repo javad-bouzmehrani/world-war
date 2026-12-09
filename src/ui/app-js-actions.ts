@@ -39,10 +39,18 @@ export const APP_JS_ACTIONS = String.raw`
 		var a = state.attack;
 		var country = a.country;
 		var missiles = ownedMissiles();
+		var focusButton =
+			'<div class="sheet__row"><button class="btn btn--ghost btn--sm" type="button" data-action="focus-country" data-country="' +
+			esc(country.id) + '">فوکوس روی نقشه و مراکز مهم</button>' +
+			(a.target
+				? '<span class="chip">هدف: ' + esc(a.target.nameFa) + '</span><button class="btn btn--sm btn--ghost" type="button" data-action="clear-target">حذف هدف</button>'
+				: '') +
+			'</div>';
 		if (!missiles.length) {
 			return (
 				'<div class="sheet__body">' +
 				integrityRow(country) +
+				focusButton +
 				'<div class="empty"><h3>موشکی در انبار نداری</h3>' +
 				'<p>بدون موشک نمی‌شود حمله کرد. از بازار موشک M1 بخر؛ ارزان‌ترین راه برای شروع.</p>' +
 				'<button class="btn btn--primary" type="button" data-action="go-shop-from-sheet">رفتن به بازار</button></div>' +
@@ -73,6 +81,7 @@ export const APP_JS_ACTIONS = String.raw`
 		return (
 			'<div class="sheet__body">' +
 			integrityRow(country) +
+			focusButton +
 			'<div><div class="section-head"><h3 class="small">موشک را انتخاب کن</h3><span class="hint">سقف ۵۰ موشک در هر حمله</span></div>' +
 			'<div class="picks" role="radiogroup" aria-label="انتخاب موشک">' + parts + '</div></div>' +
 			'<div class="dial"><div><div class="tiny faint">تعداد</div><div class="dial__value">' + fmt.format(a.qty) + ' موشک</div></div>' +
@@ -99,12 +108,14 @@ export const APP_JS_ACTIONS = String.raw`
 		// The salvo is in the air: nothing has landed yet, and the sheet counts
 		// down the flight instead of showing a damage report.
 		var name = esc(result.country.nameFa || result.country.name);
+		var targetName = state.attack.target ? esc(state.attack.target.nameFa) : '';
 		var total = 0;
 		for (var i = 0; i < (result.missiles || []).length; i++) total += result.missiles[i].quantity;
 		return (
 			'<div class="sheet__body">' +
 			'<div class="result result--captured">' +
 			'<div class="result__title">موشک‌ها در راه‌اند</div>' +
+			(targetName ? '<p class="small muted">هدف: <b>' + targetName + '</b></p>' : '') +
 			'<p class="small muted">' + fmt.format(total) + ' موشک به سمت ' + name + ' شلیک شد. ' +
 			'فاصله ' + fmt.format(result.distanceKm) + ' کیلومتر است و با سرعت ' + fmt.format(result.speedKmPerSec) +
 			' کیلومتر بر ثانیه، ' + flightLabel(result.flightSeconds) + ' بعد می‌رسد. تا آن موقع پدافند دشمن آماده می‌شود.</p>' +
@@ -184,12 +195,19 @@ export const APP_JS_ACTIONS = String.raw`
 		}
 	}
 
-	function openAttack(countryId) {
+	function openAttack(countryId, target) {
 		var country = findCountry(countryId);
 		if (!country) return;
 		state.lastFocus = document.activeElement;
 		var missiles = ownedMissiles();
-		state.attack = { country: country, itemId: missiles.length ? missiles[0].item.id : null, qty: 1, result: null, busy: false };
+		state.attack = {
+			country: country,
+			target: target || null,
+			itemId: missiles.length ? missiles[0].item.id : null,
+			qty: 1,
+			result: null,
+			busy: false
+		};
 		renderSheet(true);
 		// The warehouse can change a moment before this sheet opens (a purchase,
 		// a battle): re-read it, so a fresh salvo is never shown as an empty one.
@@ -204,11 +222,46 @@ export const APP_JS_ACTIONS = String.raw`
 			.catch(function () {});
 	}
 
+	var SITE_LABEL = {
+		refinery: 'پالایشگاه',
+		'power-plant': 'نیروگاه',
+		port: 'بندر',
+		airport: 'فرودگاه',
+		barracks: 'پادگان',
+		capital: 'مرکز حکومت',
+		water: 'تصفیه‌خانه آب',
+		telecom: 'مرکز مخابرات',
+		hospital: 'بیمارستان',
+		university: 'دانشگاه',
+		factory: 'کارخانه',
+		dam: 'سد',
+		rail: 'ایستگاه راه‌آهن'
+	};
+
+	/** One site of a country: what it is, how hurt it is, and how to hit it. */
+	function openSite(countryId, site) {
+		var country = findCountry(countryId);
+		state.globeFocus = state.globeFocus || null;
+		sheetShell(
+			'<div class="sheet__body">' +
+				'<div class="site-sheet">' +
+				'<div class="site-sheet__kind">' + esc(SITE_LABEL[site.kind] || site.kind) + '</div>' +
+				'<h2 class="sheet__title">' + esc(site.nameFa) + '</h2>' +
+				'<p class="small muted">' + esc(site.provinceFa) + (country ? ' · ' + esc(country.nameFa) : '') + '</p>' +
+				'<div class="meter"><span style="width:' + Math.max(0, Math.min(100, site.health)) + '%"></span></div>' +
+				'<p class="small">سلامت مرکز: <b>' + fmt.format(site.health) + '٪</b>' + (site.destroyed ? ' · از کار افتاده' : '') + '</p>' +
+				'</div>' +
+				'<div class="hero__actions">' +
+				'<button class="btn btn--primary" type="button" data-action="strike-site" data-country="' + esc(countryId) + '" data-site="' + esc(site.id) + '">شلیک موشک به این مرکز</button>' +
+				'<button class="btn btn--ghost" type="button" data-action="sheet-close">بستن</button>' +
+				'</div></div>'
+		);
+	}
+
 	function closeSheet() {
 		stopCooldownTicker();
 		overlay.hidden = true;
-		overlay.innerHTML = '';
-		document.body.style.overflow = '';
+		overlay.innerHTML = '';		document.body.style.overflow = '';
 		state.attack = { country: null, itemId: null, qty: 1, result: null, busy: false };
 		if (state.lastFocus && state.lastFocus.focus) state.lastFocus.focus();
 	}
@@ -233,7 +286,11 @@ export const APP_JS_ACTIONS = String.raw`
 		}
 		api('/attacks', {
 			method: 'POST',
-			body: { countryId: a.country.id, missiles: [{ itemId: a.itemId, quantity: a.qty }] },
+			body: {
+				countryId: a.country.id,
+				missiles: [{ itemId: a.itemId, quantity: a.qty }],
+				targets: a.target ? [{ assetId: a.target.id }] : undefined
+			},
 			idempotency: newKey()
 		})
 			.then(function (result) {
@@ -371,6 +428,38 @@ export const APP_JS_ACTIONS = String.raw`
 		}
 		if (action === 'attack') {
 			openAttack(node.getAttribute('data-country'));
+			return;
+		}
+		if (action === 'focus-country') {
+			closeSheet();
+			selectTab('map');
+			loadTab('map', false);
+			globeFocusCountry(node.getAttribute('data-country'));
+			return;
+		}
+		if (action === 'clear-target') {
+			state.attack.target = null;
+			renderSheet(false);
+			return;
+		}
+		if (action === 'unfocus') {
+			globeUnfocus();
+			return;
+		}
+		if (action === 'strike-site') {
+			var strikeCountry = node.getAttribute('data-country');
+			var strikeSite = state.globeFocus && state.globeFocus.sites.filter(function (entry) {
+				return entry.id === node.getAttribute('data-site');
+			})[0];
+			if (strikeSite) openAttack(strikeCountry, strikeSite);
+			return;
+		}
+		if (action === 'open-site') {
+			var focusCountry = state.globeFocus && state.globeFocus.countryId;
+			var site = state.globeFocus && state.globeFocus.sites.filter(function (entry) {
+				return entry.id === node.getAttribute('data-site');
+			})[0];
+			if (focusCountry && site) openSite(focusCountry, site);
 			return;
 		}
 		if (action === 'pick-missile') {

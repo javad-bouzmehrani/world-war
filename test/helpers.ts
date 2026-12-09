@@ -14,6 +14,7 @@ import logisticsSql from '../migrations/0011_logistics.sql';
 import exchangeSql from '../migrations/0012_exchange.sql';
 import orderModesSql from '../migrations/0013_order_modes.sql';
 import missilesSql from '../migrations/0014_missiles.sql';
+import sitesSql from '../migrations/0015_sites.sql';
 
 export const ADMIN_TOKEN = 'test-admin-token';
 
@@ -95,6 +96,7 @@ export async function resetDatabase(): Promise<void> {
 	for (const statement of splitStatements(exchangeSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(orderModesSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(missilesSql)) await env.DB.prepare(statement).run();
+	for (const statement of splitStatements(sitesSql)) await env.DB.prepare(statement).run();
 }
 
 /** Stops the daily income clock, so a test's money figures stay exact. */
