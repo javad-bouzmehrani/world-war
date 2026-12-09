@@ -279,7 +279,7 @@ export const APP_JS_VIEWS = String.raw`
 	function renderMap() {
 		panels.map.innerHTML =
 			'<div class="screen-head">' +
-			'<div><h1>نقشه جهان</h1><p>با موشک، یکپارچگی کشور را تا صفر پایین بیاور تا تصرف شود. هر ۳۰ ثانیه یک حمله.</p></div>' +
+			'<div><h1>نقشه جهان</h1><p>موشک مراکز کشور را ویران می‌کند و مردم را ناراضی؛ کشور فقط با حملهٔ زمینی و استان‌به‌استان گرفته می‌شود. هر ۳۰ ثانیه یک حمله.</p></div>' +
 			'<div class="map-tools"><input class="input" id="map-search" type="search" placeholder="جستجوی کشور یا مالک…" aria-label="جستجوی کشور یا مالک" value="' +
 			esc(state.mapQuery) + '"></div>' +
 			'</div>' +
