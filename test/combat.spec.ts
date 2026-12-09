@@ -53,11 +53,12 @@ describe('attacking a country', () => {
 		// Iran's missile doctrine adds 12% to every warhead: 120 -> 134.
 		expect(report.damage).toBe(1_340);
 		expect(report.integrityBefore).toBe(5_000);
-		expect(report.integrityAfter).toBe(3_660);
+		// Missiles wreck what the country runs on; they no longer take it.
+		expect(report.integrityAfter).toBe(5_000);
 		expect(report.captured).toBe(false);
 
 		const country = await api('/api/countries/japan');
-		expect(country.body.integrity).toBe(3_660);
+		expect(country.body.integrity).toBe(5_000);
 	});
 
 	it('lets a tier 1 defense stop 15 incoming tier 1 missiles', async () => {
@@ -71,7 +72,7 @@ describe('attacking a country', () => {
 		// Japan's island defense lifts a D1 battery from 15 to 17 interceptions.
 		expect(report.intercepted).toBe(17);
 		expect(report.damage).toBe(402);
-		expect(report.integrityAfter).toBe(4_598);
+		expect(report.integrityAfter).toBe(5_000);
 
 		const defenderState = await api('/api/me', { token: defender.token });
 		expect(defenderState.body.inventory).toEqual([{ itemId: 'defense_1', quantity: 1 }]);
@@ -87,7 +88,7 @@ describe('attacking a country', () => {
 
 		expect(report.intercepted).toBe(0);
 		expect(report.damage).toBe(2_240);
-		expect(report.integrityAfter).toBe(2_760);
+		expect(report.integrityAfter).toBe(5_000);
 	});
 
 	it('destroys tanks that absorb the damage', async () => {
@@ -102,13 +103,13 @@ describe('attacking a country', () => {
 		expect(report.armorAbsorbed).toBe(400);
 		expect(report.damage).toBe(48);
 		expect(report.tanksLost).toBe(2);
-		expect(report.integrityAfter).toBe(4_952);
+		expect(report.integrityAfter).toBe(5_000);
 
 		const defenderState = await api('/api/me', { token: defender.token });
 		expect(defenderState.body.inventory).toEqual([]);
 	});
 
-	it('captures a country when its integrity reaches zero', async () => {
+	it('leaves the country standing even when its integrity is nearly gone', async () => {
 		const { attacker, defender } = await twoPlayers();
 		await buy(attacker.token, 'missile_1', 1);
 		await env.DB.prepare('UPDATE countries SET integrity = 100 WHERE id = ?').bind('japan').run();
@@ -116,22 +117,19 @@ describe('attacking a country', () => {
 		await fire(attacker.token, 'japan', 'missile_1', 1);
 		const report = await impact(attacker.token);
 
-		expect(report.captured).toBe(true);
-		expect(report.ownerIdAfter).toBe(attacker.id);
-		expect(report.integrityAfter).toBe(5_000);
-		expect(report.defenderEliminated).toBe(true);
+		// Air power wrecks the country but never signs it over: only a ground
+		// offensive that takes every province can do that.
+		expect(report.captured).toBe(false);
+		expect(report.ownerIdAfter).toBe(defender.id);
+		expect(report.defenderEliminated).toBe(false);
 
 		const country = await api('/api/countries/japan');
-		expect(country.body.ownerId).toBe(attacker.id);
-		expect(country.body.integrity).toBe(5_000);
+		expect(country.body.ownerId).toBe(defender.id);
 
-		// Japan was their only country, so the defender is out of the game.
 		const defenderState = await api('/api/me', { token: defender.token });
-		expect(defenderState.status).toBe(401);
-
+		expect(defenderState.status).toBe(200);
 		const attackerState = await api('/api/me', { token: attacker.token });
-		expect(attackerState.body.countries).toHaveLength(2);
-		expect(attackerState.body.attacksWon).toBe(1);
+		expect(attackerState.body.countries).toHaveLength(1);
 	});
 
 	it('refuses to attack a country the player owns', async () => {
@@ -188,7 +186,7 @@ describe('attacking a country', () => {
 
 		await landStrikes(attacker.token);
 		const country = await api('/api/countries/japan');
-		expect(country.body.integrity).toBe(4_732);
+		expect(country.body.integrity).toBe(5_000);
 	});
 
 	it('lists the battles a player took part in', async () => {

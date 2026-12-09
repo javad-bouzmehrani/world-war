@@ -72,6 +72,7 @@ export const APP_JS_CORE = String.raw`
 		people: null,
 		warTab: 'front',
 		warForm: { country: '', province: '' },
+		ground: null,
 		events: null,
 		news: null,
 		diplomacy: null,

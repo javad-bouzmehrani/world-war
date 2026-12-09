@@ -755,29 +755,34 @@ export const APP_JS_ACTIONS = String.raw`
 				.then(renderState);
 			return;
 		}
-		if (action === 'invade') {
+		if (action === 'ground-launch') {
 			var invCountry = document.getElementById('invade-country');
 			var invProvince = document.getElementById('invade-province');
+			var invMode = document.getElementById('invade-mode');
 			var invTanks = document.getElementById('invade-tanks');
 			var invTroops = document.getElementById('invade-troops');
 			if (!invCountry || !invCountry.value || !invProvince || !invProvince.value) {
 				toast('اول کشور و استان را انتخاب کن.', 'error');
 				return;
 			}
-			mutate('/war/invade', {
+			mutate('/ground/launch', {
 				countryId: invCountry.value,
 				provinceId: invProvince.value,
+				mode: invMode ? invMode.value : 'apc',
 				tanks: Number(invTanks ? invTanks.value : 0) || 0,
 				troops: Number(invTroops ? invTroops.value : 0) || 0
-			}, 'حمله زمینی آغاز شد')
-				.then(function () { return fetchWar(); })
-				.then(function () { renderWar(); });
+			}, 'نیرو اعزام شد؛ محموله در راه است')
+				.then(function () { return Promise.all([fetchWar(), fetchMe()]); })
+				.then(function () { renderWar(); })
+				.then(renderState);
 			return;
 		}
 		if (action === 'repair') {
-			mutate('/war/assets/' + encodeURIComponent(node.getAttribute('data-asset')) + '/repair', {}, 'زیرساخت بازسازی شد')
-				.then(function () { return fetchWar(); })
-				.then(function () { renderWar(); });
+			var assetId = node.getAttribute('data-asset');
+			mutate('/infrastructure/repair', { assetId: assetId }, 'زیرساخت بازسازی شد')
+				.then(function () { return Promise.all([fetchWar(), fetchMe()]); })
+				.then(function () { renderWar(); })
+				.then(renderState);
 			return;
 		}
 		if (action === 'event-respond') {

@@ -1224,9 +1224,54 @@ export const APP_JS_GLOBE = String.raw`
 		return best;
 	}
 
+	/**
+	 * Ground armies on the map. Your own lift runs its lane with the vehicle it
+	 * really uses; everyone else's is a red contact, and only if you bought the
+	 * reconnaissance satellite — no route, no destination, no name.
+	 */
+	function globeGround(ctx, cx, cy, radius, nowSec) {
+		var ground = layer.data && layer.data.ground;
+		if (!ground) return;
+		var list = (ground.units || []).concat(ground.reconOwned ? (ground.contacts || []) : []);
+		for (var i = 0; i < list.length; i++) {
+			var unit = list[i];
+			if (!unit.from || !unit.to) continue;
+			var lane = globeLaneOf({ route: [unit.from, unit.to] }, [unit.from[0], unit.from[1]], [unit.to[0], unit.to[1]]);
+			var span = unit.arriveAt - unit.departAt;
+			var t = span > 0 ? (nowSec - unit.departAt) / span : 1;
+			t = Math.max(0, Math.min(1, t));
+			var point = globeLaneXY(lane, t, radius, cx, cy);
+			if (!point) continue;
+			var ahead = globeLaneXY(lane, Math.min(1, t + 0.02), radius, cx, cy);
+			var heading = ahead ? Math.atan2(ahead[1] - point[1], ahead[0] - point[0]) : 0;
+			if (unit.mine) {
+				if (layer.filters.routes) globePathLane(ctx, lane, 1, radius, cx, cy, 1, '#f97316', [3, 5], 0.25);
+				var kind = unit.mode === 'helicopter' ? 'air' : unit.mode === 'carrier' ? 'sea' : 'land';
+				globeSprite(ctx, kind, point[0], point[1], heading, radius / 220);
+			} else {
+				ctx.save();
+				ctx.translate(point[0], point[1]);
+				ctx.rotate(heading);
+				ctx.fillStyle = '#ef4444';
+				ctx.strokeStyle = 'rgba(254, 202, 202, 0.9)';
+				ctx.lineWidth = 0.8;
+				ctx.beginPath();
+				ctx.moveTo(3.4, 0);
+				ctx.lineTo(0, 2.4);
+				ctx.lineTo(-3.4, 0);
+				ctx.lineTo(0, -2.4);
+				ctx.closePath();
+				ctx.fill();
+				ctx.stroke();
+				ctx.restore();
+			}
+		}
+	}
+
 	function globeDrawTraffic(ctx, cx, cy, radius, nowSec) {
 		if (!layer.data) return;
 		globeConvoys(ctx, cx, cy, radius, nowSec);
+		globeGround(ctx, cx, cy, radius, nowSec);
 		globeMissiles(ctx, cx, cy, radius, nowSec);
 	}
 

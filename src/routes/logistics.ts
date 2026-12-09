@@ -10,13 +10,16 @@ import { json } from '../http/responses';
 import type { Router } from '../http/router';
 import { requireObject } from '../http/validate';
 import { buySatellite, logisticsView, tickShipments } from '../services/logistics';
+import { groundStateOf, resolveDueGround } from '../services/ground';
 
 export function registerLogisticsRoutes(router: Router): void {
 	router.get('/api/logistics', async (c) => {
 		const player = await requirePlayer(c);
 		const now = Math.floor(Date.now() / 1000);
 		await tickShipments(c.env.DB, now);
-		return json(await logisticsView(c.env.DB, player, now));
+		await resolveDueGround(c.env.DB, now);
+		const view = await logisticsView(c.env.DB, player, now);
+		return json({ ...view, ground: await groundStateOf(c.env.DB, player, now) });
 	});
 
 	router.post('/api/logistics/satellite', async (c) => {

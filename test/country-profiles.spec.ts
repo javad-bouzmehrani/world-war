@@ -155,10 +155,9 @@ describe('traits in the shop', () => {
 });
 
 describe('traits in war', () => {
-	it('captures a resistant country only once it drops below its resistance', async () => {
+	it('never lets a missile take a country, however low its integrity', async () => {
 		const attacker = await join('Ali', 'iran');
 		await join('Sara', 'poland');
-		// Poland resists 12%: with 5000 integrity it falls below 600, not at zero.
 		await env.DB.prepare('UPDATE countries SET integrity = 700 WHERE id = ?').bind('poland').run();
 
 		await buy(attacker.token, 'missile_1', 1);
@@ -172,12 +171,13 @@ describe('traits in war', () => {
 		const landed = await landStrikes(attacker.token);
 		const report = landed.body.landed[0];
 		expect(report.damage).toBe(134);
-		// 566 is below Poland's 600 resistance, so the country changes hands.
-		expect(report.captured).toBe(true);
-		expect(report.integrityAfter).toBe(5_000);
+		// 700 minus the damage would once have been a capture; air power alone
+		// no longer signs a country over, it only wrecks what it runs on.
+		expect(report.captured).toBe(false);
+		expect(report.integrityAfter).toBe(700);
 	});
 
-	it('does not capture a country without resistance at the same integrity', async () => {
+	it('leaves integrity untouched even when the strike outclasses the defences', async () => {
 		const attacker = await join('Ali', 'iran');
 		await join('Sara', 'canada');
 		await env.DB.prepare('UPDATE countries SET integrity = 700 WHERE id = ?').bind('canada').run();
@@ -192,11 +192,11 @@ describe('traits in war', () => {
 
 		const landed = await landStrikes(attacker.token);
 		const report = landed.body.landed[0];
-		expect(report.integrityAfter).toBe(566);
+		expect(report.integrityAfter).toBe(700);
 		expect(report.captured).toBe(false);
 	});
 
-	it('removes a player who loses their last country, inventory included', async () => {
+	it('keeps a player in the game when their only country is bombed to rubble', async () => {
 		const attacker = await join('Ali', 'iran');
 		const defender = await join('Sara', 'canada');
 		await buy(defender.token, 'missile_1', 1);
@@ -210,24 +210,19 @@ describe('traits in war', () => {
 		});
 		const landed = await landStrikes(attacker.token);
 		const report = landed.body.landed[0];
-		expect(report.captured).toBe(true);
-		expect(report.defenderEliminated).toBe(true);
+		expect(report.captured).toBe(false);
+		expect(report.defenderEliminated).toBe(false);
 
-		expect((await api('/api/me', { token: defender.token })).status).toBe(401);
-		const players = await env.DB.prepare('SELECT COUNT(*) AS n FROM players WHERE id = ?')
-			.bind(defender.id)
-			.first<{ n: number }>();
-		const inventory = await env.DB.prepare('SELECT COUNT(*) AS n FROM inventory WHERE player_id = ?')
-			.bind(defender.id)
-			.first<{ n: number }>();
-		expect(players?.n).toBe(0);
-		expect(inventory?.n).toBe(0);
+		expect((await api('/api/me', { token: defender.token })).status).toBe(200);
+		const owner = await env.DB.prepare('SELECT owner_id FROM countries WHERE id = ?')
+			.bind('canada')
+			.first<{ owner_id: string | null }>();
+		expect(owner?.owner_id).toBe(defender.id);
 	});
 
-	it('moves the capital to another country when the capital falls', async () => {
+	it('keeps the capital where it is when the capital is only bombed', async () => {
 		const attacker = await join('Ali', 'iran');
 		const defender = await join('Sara', 'japan');
-		// Sara also holds Canada, so the fall of Japan does not end her game.
 		await env.DB.prepare('UPDATE countries SET owner_id = ? WHERE id = ?').bind(defender.id, 'canada').run();
 		await env.DB.prepare('UPDATE countries SET integrity = 10 WHERE id = ?').bind('japan').run();
 
@@ -239,10 +234,11 @@ describe('traits in war', () => {
 		});
 		const landed = await landStrikes(attacker.token);
 
+		expect(landed.body.landed[0].captured).toBe(false);
 		expect(landed.body.landed[0].defenderEliminated).toBe(false);
 		const me = await api('/api/me', { token: defender.token });
 		expect(me.status).toBe(200);
-		expect(me.body.capitalCountryId).toBe('canada');
-		expect(me.body.countries.map((country: { id: string }) => country.id)).toEqual(['canada']);
+		expect(me.body.capitalCountryId).toBe('japan');
+		expect(me.body.countries.map((country: { id: string }) => country.id).sort()).toEqual(['canada', 'japan']);
 	});
 });

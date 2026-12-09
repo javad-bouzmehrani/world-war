@@ -14,6 +14,7 @@ import { RADAR_SATELLITE_NAME, RADAR_SATELLITE_NAME_FA, RADAR_SATELLITE_PRICE } 
 import { sitesOf, summariseSites } from '../services/sites';
 import { buyRadarSatellite, siloViews } from '../services/silos';
 import { invade, provinceViews, repairAsset, warStateOf } from '../services/war';
+import { groundStateOf, launchGround, resolveDueGround } from '../services/ground';
 
 export function registerWarRoutes(router: Router): void {
 	router.get('/api/war', async (c) => {
@@ -80,6 +81,33 @@ export function registerWarRoutes(router: Router): void {
 		return idempotent(c, player.id, { repair: { assetId, points } }, now, async () => ({
 			status: 200,
 			body: await repairAsset(c.env.DB, player, { assetId, points }, now),
+		}));
+	});
+
+	// The ground desk. An army is bought and lifted here, then it sails, rolls or
+	// flies for a while, and only fights once it lands.
+	router.get('/api/ground', async (c) => {
+		const player = await requirePlayer(c);
+		const now = Math.floor(Date.now() / 1000);
+		await resolveDueGround(c.env.DB, now);
+		return json(await groundStateOf(c.env.DB, player, now));
+	});
+
+	router.post('/api/ground/launch', async (c) => {
+		const player = await requirePlayer(c);
+		const body = requireObject(c.body);
+		const input = {
+			countryId: stringField(body, 'countryId', { max: 64 }),
+			provinceId: stringField(body, 'provinceId', { max: 64 }),
+			mode: stringField(body, 'mode', { max: 24 }),
+			troops: intField(body, 'troops', { min: 1, max: 10_000_000 }),
+			tanks: intField(body, 'tanks', { min: 0, max: 100_000 }),
+		};
+		const now = Math.floor(Date.now() / 1000);
+
+		return idempotent(c, player.id, { ground: input }, now, async () => ({
+			status: 201,
+			body: await launchGround(c.env.DB, player, input, now),
 		}));
 	});
 }

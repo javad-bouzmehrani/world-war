@@ -58,7 +58,7 @@ describe('the people of a country', () => {
 		expect(battle.body.civilianLosses).toBeGreaterThanOrEqual(Math.round(after.population * MASS_CASUALTY_SHARE));
 	});
 
-	it('destroys air defense batteries and wipes the garrison of a captured country', async () => {
+	it('destroys air defense batteries without taking the country', async () => {
 		const attacker = await join('Attacker', 'iran');
 		const defender = await join('Defender', 'japan');
 		await buy(attacker.token, 'missile_3', 2);
@@ -76,14 +76,17 @@ describe('the people of a country', () => {
 		await env.DB.prepare('UPDATE countries SET integrity = 300 WHERE id = ?').bind('japan').run();
 		// The next strike has to wait out the cooldown, so pretend a minute has passed.
 		await env.DB.prepare('UPDATE players SET last_attack_at = last_attack_at - 60').run();
-		const capture = await strike(attacker.token, 'japan', [{ itemId: 'missile_3', quantity: 1 }]);
+		const second = await strike(attacker.token, 'japan', [{ itemId: 'missile_3', quantity: 1 }]);
 
-		expect(capture.body.captured).toBe(true);
-		const left = await env.DB.prepare(
-			"SELECT SUM(quantity) AS total FROM inventory WHERE player_id = (SELECT id FROM players WHERE name = 'Defender') AND item_id IN ('defense_1','tank_1')",
-		).first<{ total: number | null }>();
-		expect(left?.total ?? 0).toBe(0);
-		expect(capture.body.militaryLosses).toBe(300);
+		// The garrison still holds the country: only an army that lands can take it,
+		// so the defender keeps their kit and the country keeps its owner.
+		expect(second.body.captured).toBe(false);
+		expect(second.body.militaryLosses).toBe(300);
+		const owner = await env.DB.prepare('SELECT owner_id FROM countries WHERE id = ?')
+			.bind('japan')
+			.first<{ owner_id: string | null }>();
+		expect(owner?.owner_id).toBe(defender.id);
+		expect((await api('/api/me', { token: defender.token })).status).toBe(200);
 	});
 
 	it('grows a poor young country and shrinks an ageing rich one', async () => {

@@ -13,6 +13,8 @@ import {
 	ATROCITY_SHARE,
 	ATROCITY_STANDING_COST,
 	CAPITAL_DEFENCE_BONUS,
+	COHESION_FLOOR,
+	COHESION_MAX,
 	COUNTRY_MAX_INTEGRITY,
 	GARRISON_READINESS,
 	INFRA_BARRACKS_DEFENCE_PCT,
@@ -392,6 +394,8 @@ export interface InvasionResult {
 	defenderGarrison: number;
 	attackerPower: number;
 	defenderPower: number;
+	/** The defender's cohesion when the attack landed: 75 at its worst, 100 at its best. */
+	defenderCohesion: number;
 	tanks: number;
 	tanksLost: number;
 	attackerLosses: number;
@@ -439,6 +443,20 @@ function tankCount(inventory: { itemId: string; quantity: number }[]): number {
  * people and tanks from its depots; the defender fights with its garrison, its
  * barracks and whatever armour it still has in the country.
  */
+/**
+ * National cohesion: whether a country still holds together. It comes from how
+ * its people feel, and it never drops below the floor — a hated state still has
+ * an army, it just fights for a country that has stopped caring.
+ */
+export async function cohesionOf(db: D1Database, profile: CountryProfile, now: number): Promise<number> {
+	const people = await peopleOf(db, profile, now);
+	return clamp(
+		Math.round(COHESION_FLOOR + (people.happiness / 100) * (COHESION_MAX - COHESION_FLOOR)),
+		COHESION_FLOOR,
+		COHESION_MAX,
+	);
+}
+
 export async function invade(
 	db: D1Database,
 	player: PlayerRow,
@@ -506,7 +524,10 @@ export async function invade(
 	const attackerPower = Math.round(attackerPower0 * logistics);
 	const defenderResearch = country.owner_id ? await researchBonus(db, country.owner_id) : null;
 	const armor = 1 + (defenderResearch?.armorPct ?? 0) / 100;
-	const defenderPower = Math.round(garrison + defenderTanks * TANK_ASSAULT_TROOPS * armor);
+	// A country that has stopped believing in itself defends with less: at the
+	// floor it fights at three quarters strength, at full cohesion with everything.
+	const cohesion = defenderProfile ? await cohesionOf(db, defenderProfile, now) : COHESION_MAX;
+	const defenderPower = Math.round((garrison + defenderTanks * TANK_ASSAULT_TROOPS * armor) * (cohesion / 100));
 	const ratio = attackerPower / Math.max(1, attackerPower + defenderPower);
 	const won = ratio >= INVASION_WIN_RATIO;
 
@@ -619,6 +640,7 @@ export async function invade(
 		defenderGarrison: garrison,
 		attackerPower,
 		defenderPower,
+		defenderCohesion: cohesion,
 		tanks,
 		tanksLost,
 		attackerLosses,

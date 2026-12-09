@@ -110,7 +110,7 @@ describe('the news desk', () => {
 		expect(response.body.worldInflationBp).toBe(80);
 	});
 
-	it('files a war-economy story when a country changes hands', async () => {
+	it('files no war-economy story when a strike does not take the country', async () => {
 		const attacker = await join('Attacker', 'iran');
 		await join('Defender', 'japan');
 		await buy(attacker.token, 'missile_1', 1);
@@ -123,11 +123,10 @@ describe('the news desk', () => {
 		});
 		const landed = await landStrikes(attacker.token);
 
-		expect(landed.body.landed[0].captured).toBe(true);
+		expect(landed.body.landed[0].captured).toBe(false);
 		const story = await env.DB.prepare(
 			"SELECT country_id, severity FROM news_events WHERE template = 'war-economy'",
 		).first<{ country_id: string; severity: number }>();
-		expect(story?.country_id).toBe('japan');
-		expect(story?.severity).toBe(2);
+		expect(story).toBeNull();
 	});
 });

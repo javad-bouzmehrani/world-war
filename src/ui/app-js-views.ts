@@ -1139,7 +1139,7 @@ export const APP_JS_VIEWS = String.raw`
 					return (
 						'<div class="asset"><span class="asset__name">' + esc(asset.nameFa) + '</span>' +
 						barRow(health, health > 60 ? 'ok' : health > 25 ? 'warn' : 'danger') +
-						(asset.destroyed
+						(asset.destroyed || health < 40
 							? '<button class="btn btn--sm btn--ghost" type="button" data-action="repair" data-asset="' + esc(asset.id) + '">بازسازی</button>'
 							: '<span class="asset__health">' + fmt.format(Math.round(health)) + '٪</span>') +
 						'</div>'
@@ -1171,8 +1171,22 @@ export const APP_JS_VIEWS = String.raw`
 		var targetOptions = targets.map(function (c) {
 			return '<option value="' + esc(c.id) + '"' + (state.warForm.country === c.id ? ' selected' : '') + '>' + esc(countryLabel(c)) + '</option>';
 		}).join('');
-		var provinceOptions = (state.provincePicker || []).map(function (province) {
+		var provinces = (state.provincePicker || []).map(function (province) {
 			return '<option value="' + esc(province.id) + '">' + esc(province.nameFa) + '</option>';
+		}).join('');
+		var ground = state.ground || { modes: [], units: [], contacts: [], reconOwned: false };
+		var modeOptions = (ground.modes || []).map(function (mode) {
+			return '<option value="' + esc(mode.id) + '">' + esc(mode.label) + ' · ' + String(mode.pricePer1000 / 1e6).replace('.0', '') + 'M به‌ازای هر هزار نفر</option>';
+		}).join('');
+		var convoys = (ground.units || []).map(function (unit) {
+			var left = Math.max(0, (unit.arriveAt || 0) - Math.floor(Date.now() / 1000));
+			return '<div class="row row--tight"><div class="row__body"><div class="row__title">' + esc(unit.modeFa) + ' · ' + fmt.format(unit.troops) + ' سرباز</div>' +
+				'<div class="row__meta">' + esc(countryNameOf(unit.countryId)) + ' · ' + (left > 0 ? 'رسیدن ' + countLabel(left) : 'در حال نبرد') + '</div></div>' +
+				badge(left > 0 ? fmt.format(Math.round((unit.progress || 0) * 100)) + '٪ راه' : 'رسید', left > 0 ? 'warn' : 'ok') + '</div>';
+		}).join('');
+		var contacts = (ground.contacts || []).map(function () {
+			return '<div class="row row--tight"><div class="row__body"><div class="row__title">تماس ناشناس</div>' +
+				'<div class="row__meta">ارتش در حرکت · مقصد نامعلوم</div></div>' + badge('قرمز', 'danger') + '</div>';
 		}).join('');
 		return (
 			'<section class="card"><div class="card__head"><h2>حمله زمینی</h2></div>' +
@@ -1182,12 +1196,18 @@ export const APP_JS_VIEWS = String.raw`
 			'<option value="">انتخاب کن…</option>' + targetOptions + '</select>' +
 			'<label class="label" for="invade-province">استان</label>' +
 			'<select class="input" id="invade-province">' +
-			(provinceOptions || '<option value="">اول کشور را انتخاب کن</option>') + '</select>' +
+			(provinces || '<option value="">اول کشور را انتخاب کن</option>') + '</select>' +
+			'<label class="label" for="invade-mode">شیوهٔ انتقال</label>' +
+			'<select class="input" id="invade-mode">' +
+			(modeOptions || '<option value="apc">نفربر زرهی</option>') + '</select>' +
 			'<div class="form-row form-row--split">' +
-			'<label class="field"><span class="label">تانک</span><input class="input" id="invade-tanks" type="number" min="0" value="1" /></label>' +
-			'<label class="field"><span class="label">سرباز</span><input class="input" id="invade-troops" type="number" min="0" value="100" /></label>' +
+			'<label class="field"><span class="label">تانک</span><input class="input" id="invade-tanks" type="number" min="0" value="0" /></label>' +
+			'<label class="field"><span class="label">سرباز</span><input class="input" id="invade-troops" type="number" min="0" value="2000" /></label>' +
 			'</div>' +
-			'<button class="btn btn--danger btn--block" type="button" data-action="invade">شروع حمله</button></section>' +
+			'<button class="btn btn--danger btn--block" type="button" data-action="ground-launch">اعزام نیرو</button>' +
+			(convoys ? '<h2 class="section-head">نیروهای در راه</h2><div class="rows">' + convoys + '</div>' : '') +
+			(contacts ? '<h2 class="section-head">تماس‌های ماهواره</h2><div class="rows">' + contacts + '</div>' : '') +
+			'</section>' +
 			fronts +
 			'<h2 class="section-head">سرزمین‌های اشغالی</h2>' + (occupied ? '<div class="rows">' + occupied + '</div>' : '<p class="muted">چیزی در اشغال تو نیست.</p>') +
 			'<div class="callout"><span>خراج روزانه از سرزمین‌های اشغالی</span><strong>' + money(tribute.perDay || 0) + '</strong></div>' +
@@ -1403,7 +1423,8 @@ export const APP_JS_VIEWS = String.raw`
 				state.missiles = data.missiles || [];
 				if (before > state.missiles.length && state.globeFocus) globeReloadSites();
 			}).catch(function () { state.battles = []; state.missiles = []; }),
-			api('/countries').then(function (data) { state.countries = data.countries || []; }).catch(function () {})
+			api('/countries').then(function (data) { state.countries = data.countries || []; }).catch(function () {}),
+			api('/ground').then(function (data) { state.ground = data; }).catch(function () { state.ground = null; })
 		]);
 	}
 

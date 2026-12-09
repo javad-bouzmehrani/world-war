@@ -1,8 +1,10 @@
 import {
+	ASSET_HEALTH_MAX,
 	ATTACK_COOLDOWN_SECONDS,
 	BATTERY_LOSS_DAMAGE_SHARE,
 	DEFAULT_MISSILE_SPEED_KMPS,
 	MASS_CASUALTY_SHARE,
+	MOOD_PER_WRECKED_ASSET,
 	MAX_MISSILES_PER_ATTACK,
 	MISSILE_MAX_FLIGHT_SECONDS,
 	MISSILE_MIN_FLIGHT_SECONDS,
@@ -16,7 +18,7 @@ import {
 	SURPRISE_ATTACK_STANDING_COST,
 	TRUST_HOSTILE_THRESHOLD,
 } from '../config';
-import { NEUTRAL_EFFECTS, applyPct, captureThreshold } from './country-effects';
+import { NEUTRAL_EFFECTS, applyPct } from './country-effects';
 import { changeWorldStanding, relationOf, setAtWar, setTrust } from './diplomacy';
 import { accrueIncome, projectedIntegrity } from './economy';
 import { countryPoint, greatCircleKm } from './logistics';
@@ -31,6 +33,7 @@ import {
 	type StrikeTargetInput,
 } from './war';
 import { recordWarLosses } from './people';
+import { dropMood } from './mood';
 import { settleCountryLoss } from './players';
 import { profileOfCountry } from './profiles';
 
@@ -394,12 +397,13 @@ async function resolveStrikeRow(db: D1Database, row: StrikeRow, now: number): Pr
 	}
 
 	const resolution = resolveAttack(missiles, defenses, tanks);
+	// Missiles no longer take a country: they wreck what it runs on and sicken its
+	// people. Only a ground offensive can take a province away, so integrity is
+	// reported as it stands and nothing changes hands from the air.
 	const integrityBefore = projectedIntegrity(country, now, defenderEffects.regenPct);
-	const integrityAfter = Math.max(0, integrityBefore - resolution.damage);
-	const captured = integrityAfter <= captureThreshold(country.max_integrity, defenderEffects);
-	// A captured country changes hands at full integrity: that is the number the
-	// report shows and the number the battle row keeps.
-	const finalIntegrity = captured ? country.max_integrity : integrityAfter;
+	const integrityAfter = integrityBefore;
+	const captured = false;
+	const finalIntegrity = integrityAfter;
 	const battleId = crypto.randomUUID();
 	const statements: D1PreparedStatement[] = [];
 
@@ -480,6 +484,14 @@ async function resolveStrikeRow(db: D1Database, row: StrikeRow, now: number): Pr
 		now,
 	});
 	const civilianLosses = losses.civilianDeaths + strike.civilianDeaths;
+
+	// What the missiles hit is what people start living without: a dark grid, a
+	// dry refinery, a closed port. That unrest is what makes the country's own
+	// army answer to a smaller power when the ground offensive finally comes.
+	if (strike.hits.length > 0) {
+		const wrecked = strike.hits.reduce((sum, hit) => sum + Math.max(0, hit.healthBefore - hit.healthAfter), 0);
+		if (wrecked > 0) await dropMood(db, country.id, (wrecked / ASSET_HEALTH_MAX) * MOOD_PER_WRECKED_ASSET, now);
+	}
 
 	statements.push(
 		captured

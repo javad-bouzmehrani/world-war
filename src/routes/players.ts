@@ -4,6 +4,7 @@ import { json } from '../http/responses';
 import type { Router } from '../http/router';
 import { requireObject, stringField } from '../http/validate';
 import { listStrikes, recentBattles, resolveDueStrikes } from '../services/combat';
+import { resolveDueGround } from '../services/ground';
 import { getCountrySummary } from '../services/countries';
 import { satelliteOf } from '../services/logistics';
 import { buildPlayerView, joinGame, leaderboard } from '../services/players';
@@ -47,10 +48,13 @@ export function registerPlayerRoutes(router: Router): void {
 		// Reading the war also moves it: every salvo that has had its flight
 		// time lands here, and the reporter sees the fresh battle reports.
 		const landed = await resolveDueStrikes(c.env.DB, now);
+		// Ground lifts land on the same clock: an army that has arrived fights.
+		const groundLanded = await resolveDueGround(c.env.DB, now);
 		const recon = await satelliteOf(c.env.DB, player.id, 'recon');
 		return json({
 			now,
 			landed,
+			groundLanded,
 			battles: await recentBattles(c.env.DB, player.id, limit),
 			missiles: await listStrikes(c.env.DB, player, now, recon.owned),
 		});

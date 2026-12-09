@@ -663,3 +663,53 @@ export const MISSILE_SILO_CAPACITY = 30;
 /** How long a strike keeps its fighters in the air over the front. */
 export const FIGHTER_WINDOW_SECONDS = 900;
 export const FIGHTERS_MAX = 12;
+
+/**
+ * National cohesion. A country is held together by how its people feel: a
+ * contented nation is a wall, a miserable one is a door left open. Cohesion
+ * never falls below the floor, because even a hated state still has an army.
+ */
+export const COHESION_FLOOR = 75;
+export const COHESION_MAX = 100;
+
+/**
+ * How many points of national mood one strategic site costs when it is wrecked
+ * from the air. Power first: the lights going out is what people remember.
+ */
+export const MOOD_PER_WRECKED_ASSET = 10;
+
+/**
+ * How an army gets to a foreign province. Real lift, real limits: a helicopter
+ * lift is quick and tiny, an armoured column is cheap and slow and needs a
+ * border to roll over, and a carrier group can cross an ocean but takes its
+ * time doing it.
+ */
+export interface GroundModeSpec {
+	id: 'helicopter' | 'apc' | 'carrier';
+	nameFa: string;
+	/** Money per 1,000 soldiers lifted. */
+	pricePer1000: number;
+	/** Soldiers one lift may carry. */
+	capacity: number;
+	/** Money per tank lifted. */
+	tankPrice: number;
+	/** Map kilometres covered per second of real time. */
+	speedKmPerSecond: number;
+	/** Loading, arming and the crossing before it leaves. */
+	handlingSeconds: number;
+	/** Nothing arrives sooner than this, however short the hop. */
+	minSeconds: number;
+}
+
+export const GROUND_MODES: GroundModeSpec[] = [
+	{ id: 'helicopter', nameFa: 'هلیکوپتر', pricePer1000: 4_000_000, capacity: 2_500, tankPrice: 1_500_000, speedKmPerSecond: 8, handlingSeconds: 45, minSeconds: 180 },
+	{ id: 'apc', nameFa: 'نفربر زرهی', pricePer1000: 1_500_000, capacity: 6_000, tankPrice: 800_000, speedKmPerSecond: 3.2, handlingSeconds: 60, minSeconds: 420 },
+	{ id: 'carrier', nameFa: 'ناوگروه آبراهام لینکلن', pricePer1000: 600_000, capacity: 20_000, tankPrice: 400_000, speedKmPerSecond: 1.2, handlingSeconds: 120, minSeconds: 1_200 },
+];
+
+export const GROUND_MODE_BY_ID = new Map(GROUND_MODES.map((mode) => [mode.id, mode]));
+
+/** A helicopter lift cannot refuel past this many kilometres. */
+export const GROUND_HELICOPTER_RANGE_KM = 1_800;
+/** An armoured column only rolls between countries that share a border. */
+export const GROUND_MAX_LIFTS = 4;
