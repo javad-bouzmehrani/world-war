@@ -1,6 +1,6 @@
 /**
  * Ships go where there is water: shortest sea lane between two real ports over a
- * 0.5° land mask, found with A* and cached per country pair.
+ * 0.25° land mask, found with A* and cached per country pair.
  */
 import { SEA_GRID_COLUMNS, SEA_GRID_ROWS, SEA_GRID_STEP, SEA_LAND_BITS } from './sea-grid';
 
@@ -13,7 +13,7 @@ export interface GeoPoint {
 export const SEA_PORTS: Readonly<Record<string, GeoPoint>> = {
 	iran: { lat: 27.1, lon: 56.3 },
 	iraq: { lat: 29.9, lon: 48.6 },
-	turkey: { lat: 41.0, lon: 29.0 },
+	turkey: { lat: 36.79, lon: 34.63 },
 	'saudi-arabia': { lat: 21.5, lon: 39.2 },
 	uae: { lat: 25.3, lon: 55.3 },
 	qatar: { lat: 25.3, lon: 51.5 },
@@ -92,18 +92,79 @@ function centreOf(x: number, y: number): GeoPoint {
 
 function isWater(x: number, y: number): boolean {
 	if (y < 0 || y >= SEA_GRID_ROWS) return false;
+	const lat = -90 + (y + 0.5) * SEA_GRID_STEP;
+	// Ice: no cargo lane takes the Northwest Passage or sails the Antarctic.
+	if (lat > 66 || lat < -60) return false;
 	const wrapped = ((x % SEA_GRID_COLUMNS) + SEA_GRID_COLUMNS) % SEA_GRID_COLUMNS;
 	return waterMap()[y * SEA_GRID_COLUMNS + wrapped] === 1;
 }
 
-/** The nearest open-water cell to a port, so a harbour just inside the coast works. */
+/**
+ * The open ocean, filled once from the Atlantic. A harbour tucked behind a
+ * lagoon or a narrow river mouth must reach this water, or its lanes would sit
+ * in a closed basin that no other port can enter.
+ */
+let oceanMap: Uint8Array | null = null;
+function ocean(): Uint8Array {
+	if (oceanMap) return oceanMap;
+	const cols = SEA_GRID_COLUMNS;
+	const rows = SEA_GRID_ROWS;
+	const water = waterMap();
+	const map = new Uint8Array(cols * rows);
+	let seed = -1;
+	outer: for (let y = Math.floor(rows / 2) - 4; y <= Math.floor(rows / 2) + 4; y++) {
+		for (let x = Math.floor(cols * 0.4); x < cols; x++) {
+			const i = y * cols + x;
+			if (water[i] === 1) {
+				seed = i;
+				break outer;
+			}
+		}
+	}
+	if (seed < 0) return (oceanMap = map);
+	const queue = new Int32Array(cols * rows);
+	let head = 0;
+	let tail = 0;
+	queue[tail++] = seed;
+	map[seed] = 1;
+	while (head < tail) {
+		const current = queue[head++];
+		const x = current % cols;
+		const y = Math.floor(current / cols);
+		for (let k = 0; k < 8; k++) {
+			const dx = k < 4 ? [1, -1, 0, 0][k] : [1, 1, -1, -1][k - 4];
+			const dy = k < 4 ? [0, 0, 1, -1][k] : [1, -1, 1, -1][k - 4];
+			const ny = y + dy;
+			if (ny < 0 || ny >= rows) continue;
+			const nx = (x + dx + cols) % cols;
+			const next = ny * cols + nx;
+			if (map[next] === 1 || water[next] !== 1) continue;
+			if (dx !== 0 && dy !== 0) {
+				const sideA = y * cols + ((x + dx + cols) % cols);
+				const sideB = ny * cols + x;
+				if (water[sideA] !== 1 || water[sideB] !== 1) continue;
+			}
+			map[next] = 1;
+			queue[tail++] = next;
+		}
+	}
+	return (oceanMap = map);
+}
+
+function onOcean(x: number, y: number): boolean {
+	if (y < 0 || y >= SEA_GRID_ROWS) return false;
+	const wrapped = ((x % SEA_GRID_COLUMNS) + SEA_GRID_COLUMNS) % SEA_GRID_COLUMNS;
+	return ocean()[y * SEA_GRID_COLUMNS + wrapped] === 1;
+}
+
+/** The nearest ocean cell to a port, so a harbour just inside the coast works. */
 function nearestWater(cell: [number, number]): [number, number] | null {
-	if (isWater(cell[0], cell[1])) return cell;
-	for (let radius = 1; radius <= 8; radius++) {
+	if (onOcean(cell[0], cell[1])) return cell;
+	for (let radius = 1; radius <= 24; radius++) {
 		for (let dy = -radius; dy <= radius; dy++) {
 			for (let dx = -radius; dx <= radius; dx++) {
 				if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
-				if (isWater(cell[0] + dx, cell[1] + dy)) return [cell[0] + dx, cell[1] + dy];
+				if (onOcean(cell[0] + dx, cell[1] + dy)) return [cell[0] + dx, cell[1] + dy];
 			}
 		}
 	}
@@ -214,7 +275,7 @@ export function seaRoute(fromCountry: string, toCountry: string): SeaRoute {
 	open.push(greatCircleKm(centreOf(start[0], start[1]), goalPoint), startIndex);
 	let expanded = 0;
 	let found = false;
-	while (open.size > 0 && expanded < 1_000_000) {
+	while (open.size > 0 && expanded < 3_000_000) {
 		const popped = open.pop();
 		if (!popped) break;
 		const current = popped[1];
@@ -260,9 +321,30 @@ export function seaRoute(fromCountry: string, toCountry: string): SeaRoute {
 	lane.push(toPort);
 	let distance = 0;
 	for (let i = 1; i < lane.length; i++) distance += greatCircleKm(lane[i - 1], lane[i]);
-	const out: SeaRoute = { ok: true, reasonFa: null, distanceKm: Math.round(distance), points: smooth(lane) };
+	const out: SeaRoute = { ok: true, reasonFa: null, distanceKm: Math.round(distance), points: unwrap(smooth(lane)) };
 	cache.set(key, out);
 	cache.set(`${toCountry}>${fromCountry}`, { ...out, points: [...out.points].reverse() });
+	return out;
+}
+
+/**
+ * Keeps longitudes continuous across the date line: a Pacific lane goes from
+ * 179.5° to 180.5° instead of jumping to -179.5°, so the drawn line and the ship
+ * never race the wrong way round the world.
+ */
+function unwrap(points: GeoPoint[]): GeoPoint[] {
+	const out = points.map((point) => ({ lat: point.lat, lon: point.lon }));
+	for (let i = 1; i < out.length; i++) {
+		let delta = out[i].lon - out[i - 1].lon;
+		while (delta > 180) {
+			out[i].lon -= 360;
+			delta -= 360;
+		}
+		while (delta < -180) {
+			out[i].lon += 360;
+			delta += 360;
+		}
+	}
 	return out;
 }
 

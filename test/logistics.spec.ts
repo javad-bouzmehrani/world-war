@@ -2,13 +2,49 @@ import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { CARGO_TIME_SCALE, CARGO_MODES, SATELLITE_PRICE } from '../src/config';
 import { estimateLegs, greatCircleKm, landRouteExists, travelSeconds } from '../src/services/logistics';
-import { laneWaterShare, seaRoute } from '../src/sea-route';
+import { SEA_PORTS, laneWaterShare, seaRoute } from '../src/sea-route';
+import { GLOBE_COUNTRIES } from '../src/ui/globe-data';
 import { api, freezeIncome, join, stock, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
 
 const TEHRAN = { lat: 35.7, lon: 51.4 };
 const TOKYO = { lat: 35.7, lon: 139.7 };
+
+/** Every country outline the globe draws, with a bounding box for a quick reject. */
+const LAND = Object.values(GLOBE_COUNTRIES).flatMap((rings) =>
+	rings.map((ring) => {
+		let minLon = 180;
+		let maxLon = -180;
+		let minLat = 90;
+		let maxLat = -90;
+		for (let i = 0; i < ring.length; i += 2) {
+			minLon = Math.min(minLon, ring[i]);
+			maxLon = Math.max(maxLon, ring[i]);
+			minLat = Math.min(minLat, ring[i + 1]);
+			maxLat = Math.max(maxLat, ring[i + 1]);
+		}
+		return { ring, minLon, maxLon, minLat, maxLat };
+	})
+);
+
+function onLand(lon: number, lat: number): boolean {
+	for (const poly of LAND) {
+		if (poly.maxLon - poly.minLon > 300) continue; // rings that straddle the dateline
+		if (lon < poly.minLon || lon > poly.maxLon || lat < poly.minLat || lat > poly.maxLat) continue;
+		const ring = poly.ring;
+		let inside = false;
+		for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+			const xi = ring[i];
+			const yi = ring[i + 1];
+			const xj = ring[j];
+			const yj = ring[j + 1];
+			if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+		}
+		if (inside) return true;
+	}
+	return false;
+}
 
 describe('cargo routes', () => {
 	it('measures real great-circle distance and bends the road', () => {
@@ -28,6 +64,63 @@ describe('cargo routes', () => {
 		expect(laneWaterShare(sea.points)).toBeGreaterThan(0.98);
 		expect(byMode.get('land')?.available).toBe(false);
 		expect(byMode.get('land')?.distanceKm).toBeGreaterThan(air);
+	});
+
+	it('connects every port to the open ocean', () => {
+		const missing: string[] = [];
+		for (const id of Object.keys(SEA_PORTS)) {
+			if (id === 'iran') continue;
+			const lane = seaRoute(id, 'iran');
+			if (!lane.ok) missing.push(`${id}: ${lane.reasonFa ?? ''}`);
+		}
+		expect(missing).toEqual([]);
+	});
+
+	it('keeps every drawn sea lane outside the country outlines', () => {
+		const pairs: [string, string][] = [
+			['canada', 'united-kingdom'],
+			['iran', 'japan'],
+			['greece', 'spain'],
+			['turkey', 'egypt'],
+			['united-states', 'china'],
+			['indonesia', 'australia'],
+		];
+		const crosses: string[] = [];
+		const deep: string[] = [];
+		for (const [from, to] of pairs) {
+			const lane = seaRoute(from, to);
+			expect(lane.ok, `${from} → ${to}: ${lane.reasonFa ?? ''}`).toBe(true);
+			const points = lane.points;
+			const first = points[0];
+			const last = points[points.length - 1];
+			let run = 0;
+			let runAt = '';
+			for (let i = 1; i < points.length; i++) {
+				const a = points[i - 1];
+				const b = points[i];
+				const steps = Math.max(1, Math.ceil(Math.max(Math.abs(b.lon - a.lon), Math.abs(b.lat - a.lat)) / 0.05));
+				for (let s = 1; s < steps; s++) {
+					const lon = a.lon + ((b.lon - a.lon) * s) / steps;
+					const lat = a.lat + ((b.lat - a.lat) * s) / steps;
+					// Harbours sit on the coast; leave their own cell alone.
+					if (Math.hypot(lon - first.lon, lat - first.lat) < 0.45) continue;
+					if (Math.hypot(lon - last.lon, lat - last.lat) < 0.45) continue;
+					if (onLand(lon, lat)) {
+						if (run === 0) {
+							runAt = `${lon.toFixed(2)},${lat.toFixed(2)}`;
+							crosses.push(`${from} → ${to} at ${runAt}`);
+						}
+						run += 1;
+						// A 0.25° mask cannot resolve a spit narrower than its cells;
+						// anything wider than ~0.35° is a real cut across land.
+						if (run * 0.05 > 0.35 && !deep.includes(`${from} → ${to} at ${runAt}`)) deep.push(`${from} → ${to} at ${runAt}`);
+					} else {
+						run = 0;
+					}
+				}
+			}
+		}
+		expect(deep, `${crosses.length} short coastal grazes allowed`).toEqual([]);
 	});
 
 	it('orders the three ways of moving freight by speed and price', () => {
@@ -90,7 +183,7 @@ describe('satellites and convoys', () => {
 		];
 		for (const [from, to] of pairs) {
 			const lane = seaRoute(from, to);
-			expect(lane.ok, `${from} → ${to}`).toBe(true);
+			expect(lane.ok, `${from} → ${to}: ${lane.reasonFa ?? ''}`).toBe(true);
 			expect(laneWaterShare(lane.points), `${from} → ${to}`).toBeGreaterThan(0.99);
 			expect(lane.points.length, `${from} → ${to}`).toBeLessThan(400);
 		}
