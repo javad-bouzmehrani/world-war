@@ -35,7 +35,8 @@ export const APP_JS_GLOBE = String.raw`
 		panY: 0,
 		pointers: {},
 		pinch: null,
-		lastTapAt: 0
+		lastTapAt: 0,
+		sitesCache: null
 	};
 
 	function globeView() {
@@ -1272,6 +1273,38 @@ export const APP_JS_GLOBE = String.raw`
 		barracks: '⛨'
 	};
 
+	function globeFreeAt(taken, lon, lat, gap) {
+		for (var t = 0; t < taken.length; t++) {
+			var dLon = taken[t][0] - lon;
+			dLon -= Math.round(dLon / (Math.PI * 2)) * Math.PI * 2;
+			var dLat = taken[t][1] - lat;
+			if (dLon * dLon + dLat * dLat < gap * gap) return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Two sites seeded from the same province centre would sit on the same pixel.
+	 * Walk a small ring around the point until a spot is free, keeping the icon
+	 * inside the country outline; a country too small for that keeps the overlap
+	 * rather than pushing a marker into the sea.
+	 */
+	function globeSpreadMarker(polys, taken, lon, lat, gap) {
+		if (globeFreeAt(taken, lon, lat, gap)) return [lon, lat];
+		for (var ring = 1; ring <= 12; ring++) {
+			for (var step = 0; step < 24; step++) {
+				var angle = (step / 24) * Math.PI * 2 + ring * 0.3;
+				var cLat = Math.max(-1.45, Math.min(1.45, lat + Math.sin(angle) * gap * ring));
+				var cLon = lon + Math.cos(angle) * gap * ring;
+				cLon -= Math.round(cLon / (Math.PI * 2)) * Math.PI * 2;
+				if (!globeInsideRings(polys, cLon, cLat)) continue;
+				if (!globeFreeAt(taken, cLon, cLat, gap)) continue;
+				return [cLon, cLat];
+			}
+		}
+		return [lon, lat];
+	}
+
 	function globeDrawSites(ctx, cx, cy, radius) {
 		var focus = state.globeFocus;
 		if (!focus) return;
@@ -1279,28 +1312,43 @@ export const APP_JS_GLOBE = String.raw`
 		var rings = globeRings();
 		var outline = rings && rings[focus.countryId];
 		var placed = [];
-		for (var i = 0; i < sites.length; i++) {
-			var site = sites[i];
-			var lon = (site.lon * Math.PI) / 180;
-			var lat = (site.lat * Math.PI) / 180;
-			if (outline) {
-				var spot = globeRelocateMarker(outline, lon, lat, site.kind === 'port');
-				lon = spot[0];
-				lat = spot[1];
+		var gap = 15 / Math.max(1, radius);
+		var signature = focus.countryId + '|' + sites.length + '|' + Math.round(radius);
+		for (var w = 0; w < sites.length; w++) signature += '|' + sites[w].id + ':' + sites[w].health;
+		if (globe.sitesCache && globe.sitesCache.signature === signature) {
+			placed = globe.sitesCache.placed;
+		} else {
+			var taken = [];
+			for (var i = 0; i < sites.length; i++) {
+				var site = sites[i];
+				var lon = (site.lon * Math.PI) / 180;
+				var lat = (site.lat * Math.PI) / 180;
+				if (outline) {
+					var spot = globeRelocateMarker(outline, lon, lat, site.kind === 'port');
+					lon = spot[0];
+					lat = spot[1];
+					var spread = globeSpreadMarker(outline, taken, lon, lat, gap);
+					lon = spread[0];
+					lat = spread[1];
+				}
+				taken.push([lon, lat]);
+				placed.push({ kind: site.kind, lon: lon, lat: lat, health: site.health });
 			}
-			placed.push({ kind: site.kind, lon: lon, lat: lat, health: site.health });
-			var point = globeProject(lon, lat, radius, cx, cy);
+			globe.sitesCache = { signature: signature, placed: placed };
+		}
+		for (var p = 0; p < placed.length; p++) {
+			var icon = ICON_GLYPH[placed[p].kind] || '•';
+			var point = globeProject(placed[p].lon, placed[p].lat, radius, cx, cy);
 			if (!point || point[2] <= 0.08) continue;
-			var icon = ICON_GLYPH[site.kind] || '•';
 			ctx.save();
-			ctx.globalAlpha = site.health > 40 ? 0.95 : 0.55;
+			ctx.globalAlpha = placed[p].health > 40 ? 0.95 : 0.55;
 			ctx.font = Math.max(7, Math.min(11, radius / 48)) + 'px sans-serif';
 			ctx.textAlign = 'center';
 			ctx.textBaseline = 'middle';
 			ctx.lineWidth = 2.2;
 			ctx.strokeStyle = 'rgba(6, 14, 26, 0.85)';
 			ctx.strokeText(icon, point[0], point[1]);
-			ctx.fillStyle = SITE_COLORS[site.kind] || '#e2e8f0';
+			ctx.fillStyle = SITE_COLORS[placed[p].kind] || '#e2e8f0';
 			ctx.fillText(icon, point[0], point[1]);
 			ctx.restore();
 		}

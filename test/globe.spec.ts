@@ -34,6 +34,7 @@ interface GlobeHarness {
 	setZoom: (zoom: number) => void;
 	setFilters: (next: Record<string, boolean>) => void;
 	relocate: (id: string, lon: number, lat: number, port: boolean) => [number, number];
+	spread: (id: string, lon: number, lat: number, count: number, gapPx: number, radiusPx: number) => [number, number][];
 	inside: (id: string, lon: number, lat: number) => boolean;
 	borderKm: (id: string, lon: number, lat: number) => number;
 }
@@ -86,6 +87,18 @@ function harness(data: Record<string, number[][]>): GlobeHarness {
 			},
 			inside: function (id, lonDeg, latDeg) {
 				return globeInsideRings(globeRings()[id], (lonDeg * Math.PI) / 180, (latDeg * Math.PI) / 180);
+			},
+			spread: function (id, lonDeg, latDeg, count, gapPx, radiusPx) {
+				var polys = globeRings()[id];
+				var gap = gapPx / radiusPx;
+				var taken = [];
+				var out = [];
+				for (var i = 0; i < count; i++) {
+					var point = globeSpreadMarker(polys, taken, (lonDeg * Math.PI) / 180, (latDeg * Math.PI) / 180, gap);
+					taken.push(point);
+					out.push([(point[0] * 180) / Math.PI, (point[1] * 180) / Math.PI]);
+				}
+				return out;
 			},
 			borderKm: function (id, lonDeg, latDeg) {
 				var border = globeNearestBorder(globeRings()[id], (lonDeg * Math.PI) / 180, (latDeg * Math.PI) / 180);
@@ -191,6 +204,24 @@ describe('globe geometry', () => {
 		const [lon, lat] = view.relocate('iran', 2.35, 48.85, false);
 		expect(view.inside('iran', lon, lat)).toBe(true);
 		expect(view.borderKm('iran', lon, lat)).toBeLessThan(120);
+	});
+
+	it('spreads markers that share one coordinate so none sits on another', async () => {
+		const { countries } = await globe();
+		const view = harness(countries);
+
+		const points = view.spread('iran', 51.4, 35.7, 10, 15, 240);
+		for (const [lon, lat] of points) expect(view.inside('iran', lon, lat)).toBe(true);
+		for (let a = 0; a < points.length; a += 1) {
+			for (let b = a + 1; b < points.length; b += 1) {
+				const dLon = rad(points[a][0] - points[b][0]);
+				const dLat = rad(points[a][1] - points[b][1]);
+				expect(
+					Math.sqrt(dLon * dLon + dLat * dLat) * 240,
+					`points ${a}=${JSON.stringify(points[a])} and ${b}=${JSON.stringify(points[b])}`
+				).toBeGreaterThanOrEqual(14.5);
+			}
+		}
 	});
 
 	it('sets a port on the coast, still inside the country', async () => {
