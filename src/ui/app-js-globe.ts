@@ -903,6 +903,12 @@ export const APP_JS_GLOBE = String.raw`
 				drawing = true;
 			} else ctx.lineTo(point[0], point[1]);
 		}
+		// A simplified lane has long stretches between vertices; end the solid
+		// line on the interpolated dot, not on the last vertex behind it.
+		if (drawing && progress > 0 && progress < 1) {
+			var tip = globeLaneXY(lane, progress, radius, cx, cy);
+			if (tip) ctx.lineTo(tip[0], tip[1]);
+		}
 		ctx.stroke();
 		ctx.restore();
 	}
