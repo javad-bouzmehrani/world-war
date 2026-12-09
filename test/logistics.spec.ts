@@ -78,6 +78,24 @@ describe('satellites and convoys', () => {
 		expect(CARGO_TIME_SCALE).toBe(3);
 	});
 
+	it('keeps every sea lane on open water all the way between the ports', () => {
+		const pairs: [string, string][] = [
+			['iran', 'japan'],
+			['saudi-arabia', 'germany'],
+			['turkey', 'egypt'],
+			['united-states', 'china'],
+			['greece', 'spain'],
+			['brazil', 'south-africa'],
+			['indonesia', 'australia'],
+		];
+		for (const [from, to] of pairs) {
+			const lane = seaRoute(from, to);
+			expect(lane.ok, `${from} → ${to}`).toBe(true);
+			expect(laneWaterShare(lane.points), `${from} → ${to}`).toBeGreaterThan(0.99);
+			expect(lane.points.length, `${from} → ${to}`).toBeLessThan(400);
+		}
+	});
+
 	it('carries sold cargo to the buyer and pays the seller on landing', async () => {
 		const seller = await join('Exporter', 'iran');
 		const buyer = await join('Importer', 'japan');

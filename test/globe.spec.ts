@@ -219,7 +219,7 @@ describe('globe geometry', () => {
 		const { countries, provinces } = await globe();
 		const globeView = harness(countries);
 		const shapes = globeView.provinceShapes(provinces);
-		expect(shapes.length).toBe(1405);
+		expect(shapes.length).toBe(1461);
 		for (const shape of shapes) {
 			expect(shape.rings.length).toBeGreaterThan(0);
 			for (const ring of shape.rings) {
@@ -269,6 +269,35 @@ describe('globe geometry', () => {
 		viewer.setFilters({ provinces: false });
 		viewer.drawProvinces(ctx as unknown as Record<string, unknown>);
 		expect(calls.strokes).toBe(quiet.strokes);
+	});
+
+	it('draws province outlines after a small pinch on a phone', async () => {
+		const { countries, provinces } = await globe();
+		const viewer = harness(countries);
+		viewer.setView(390, 380, -rad(53.5), 0);
+		viewer.provinceShapes(provinces);
+		viewer.setZoom(1.2);
+
+		const calls = { strokes: 0, points: 0 };
+		const ctx = {
+			save() {},
+			restore() {},
+			beginPath() {},
+			moveTo: () => void (calls.points += 1),
+			lineTo: () => void (calls.points += 1),
+			closePath() {},
+			arc: () => void (calls.points += 1),
+			stroke: () => void (calls.strokes += 1),
+			fill() {},
+			set lineJoin(_value: string) {},
+			set lineWidth(_value: number) {},
+			set fillStyle(_value: string) {},
+			set strokeStyle(_value: string) {},
+			set globalAlpha(_value: number) {},
+		};
+		viewer.drawProvinces(ctx as unknown as Record<string, unknown>);
+		expect(calls.strokes).toBeGreaterThan(20);
+		expect(calls.points).toBeGreaterThan(200);
 	});
 
 	it('picks the country facing the player for every one of the 40 countries', async () => {

@@ -44,7 +44,10 @@ export const APP_JS_GLOBE = String.raw`
 	}
 
 	function globeClampView() {
+		if (!isFinite(globe.zoom)) globe.zoom = 1;
 		globe.zoom = Math.max(1, Math.min(globe.zoomMax, globe.zoom));
+		if (!isFinite(globe.panX)) globe.panX = 0;
+		if (!isFinite(globe.panY)) globe.panY = 0;
 		var view = globeView();
 		var slack = view.radius * 0.85;
 		globe.panX = Math.max(-slack, Math.min(slack, globe.panX));
@@ -53,6 +56,7 @@ export const APP_JS_GLOBE = String.raw`
 
 	function globeZoomAt(nextZoom, px, py) {
 		var before = globeView();
+		if (!(before.radius > 0)) return;
 		var nx = (px - before.cx) / before.radius;
 		var ny = (py - before.cy) / before.radius;
 		globe.zoom = Math.max(1, Math.min(globe.zoomMax, nextZoom));
@@ -673,21 +677,40 @@ export const APP_JS_GLOBE = String.raw`
 					}
 				}
 				if (found) found.province = list[s].province;
+				else {
+					// A spot on a coast can fall just outside its simplified outline;
+					// take the closest province of the same country instead of leaving
+					// that province uncoloured.
+					var nearest = null;
+					var nearestD = 0.01;
+					for (var j = 0; j < shapes.length; j++) {
+						var candidate = shapes[j];
+						if (candidate.country !== id) continue;
+						var dx = candidate.lon - at[0];
+						var dy = candidate.lat - at[1];
+						var gap = dx * dx + dy * dy;
+						if (gap < nearestD) {
+							nearestD = gap;
+							nearest = candidate;
+						}
+					}
+					if (nearest && !nearest.province) nearest.province = list[s].province;
+				}
 			}
 		});
 	}
 
 	function globeDrawProvinces(ctx, cx, cy, radius) {
 		if (!layer.filters.provinces) return;
-		if (globe.zoom < 1.35) return;
+		if (globe.zoom < 1.08) return;
 		var shapes = globeProvinceShapes();
 		if (!shapes) return;
 		var spots = globeProvinceSpots();
 		if (spots) globeAssignProvinces(shapes, spots);
 		ctx.save();
 		ctx.lineJoin = 'round';
-		var border = globe.zoom > 2.4 ? 'rgba(198, 222, 244, 0.5)' : 'rgba(198, 222, 244, 0.28)';
-		var width = globe.zoom > 2.4 ? 1.1 : 0.8;
+		var border = globe.zoom > 2.4 ? 'rgba(198, 222, 244, 0.62)' : 'rgba(198, 222, 244, 0.36)';
+		var width = globe.zoom > 2.4 ? 1.2 : 0.9;
 		for (var i = 0; i < shapes.length; i++) {
 			var shape = shapes[i];
 			var center = globeProject(shape.lon, shape.lat, radius, cx, cy);
@@ -924,6 +947,10 @@ export const APP_JS_GLOBE = String.raw`
 		}
 		var delta = globe.last ? Math.min(64, now - globe.last) : 16;
 		globe.last = now;
+		if (!(globe.width > 0) || !(globe.height > 0)) {
+			globe.raf = window.requestAnimationFrame(globeFrame);
+			return;
+		}
 		if (!globe.drag && !globe.pinch && globe.zoom < 1.05) globe.yaw += globe.spin * delta;
 		if (!layer.loading && (!layer.loadedAt || Date.now() - layer.loadedAt > GLOBE_LAYER_REFRESH_MS)) globeLayerLoad(false);
 

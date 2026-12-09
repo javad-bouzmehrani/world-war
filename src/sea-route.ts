@@ -266,21 +266,24 @@ export function seaRoute(fromCountry: string, toCountry: string): SeaRoute {
 	return out;
 }
 
-/** Douglas–Peucker, so a 600-point lane becomes about 60 readable points. */
+/**
+ * Simplifies a lane down to the fewest points whose straight segments still run
+ * over open water: a plain Douglas–Peucker cut the corners of narrow straits and
+ * made ships graze coasts, so a segment is only kept when it is water all the way.
+ */
 function smooth(points: GeoPoint[]): GeoPoint[] {
 	if (points.length <= 2) return points;
-	const tolerance = 0.25;
 	const keep = new Uint8Array(points.length);
 	keep[0] = keep[points.length - 1] = 1;
-	const stack: [number, number][] = [[0, points.length - 1]];
-	while (stack.length) {
-		const [a, b] = stack.pop() as [number, number];
+	const split = (a: number, b: number, depth: number): void => {
+		if (b - a < 2) return;
+		if (depth < 24 && segmentOnWater(points[a], points[b])) return;
 		let best = -1;
-		let bestD = tolerance * tolerance;
+		let bestD = -1;
+		const dx = points[b].lon - points[a].lon;
+		const dy = points[b].lat - points[a].lat;
+		const len = dx * dx + dy * dy;
 		for (let i = a + 1; i < b; i++) {
-			const dx = points[b].lon - points[a].lon;
-			const dy = points[b].lat - points[a].lat;
-			const len = dx * dx + dy * dy;
 			let t = 0;
 			if (len > 0) t = Math.max(0, Math.min(1, ((points[i].lon - points[a].lon) * dx + (points[i].lat - points[a].lat) * dy) / len));
 			const ex = points[a].lon + t * dx - points[i].lon;
@@ -291,23 +294,52 @@ function smooth(points: GeoPoint[]): GeoPoint[] {
 				best = i;
 			}
 		}
-		if (best > 0) {
-			keep[best] = 1;
-			stack.push([a, best], [best, b]);
-		}
-	}
+		const middle = best > a + 1 && best < b - 1 ? best : (a + Math.floor((b - a) / 2));
+		if (middle <= a || middle >= b) return;
+		keep[middle] = 1;
+		split(a, middle, depth + 1);
+		split(middle, b, depth + 1);
+	};
+	split(0, points.length - 1, 0);
 	return points.filter((_, i) => keep[i] === 1);
 }
 
-/** How much of the lane runs over water, for the tests. */
+/** Walks a straight piece of lane and reports whether every sample is open water. */
+function walkLane(a: GeoPoint, b: GeoPoint, onSample: (x: number, y: number) => void): void {
+	let dLon = b.lon - a.lon;
+	if (dLon > 180) dLon -= 360;
+	if (dLon < -180) dLon += 360;
+	const dLat = b.lat - a.lat;
+	const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dLon), Math.abs(dLat)) / 0.08));
+	// Harbours sit on the coast, so their own cells are allowed to be land.
+	const [ax, ay] = cellOf(a.lat, a.lon);
+	const [bx, by] = cellOf(b.lat, b.lon);
+	for (let s = 1; s < steps; s++) {
+		const t = s / steps;
+		const [x, y] = cellOf(a.lat + dLat * t, a.lon + dLon * t);
+		if ((x === ax && y === ay) || (x === bx && y === by)) continue;
+		onSample(x, y);
+	}
+}
+
+function segmentOnWater(a: GeoPoint, b: GeoPoint): boolean {
+	let wet = true;
+	walkLane(a, b, (x, y) => {
+		if (!isWater(x, y)) wet = false;
+	});
+	return wet;
+}
+
+/** How much of the lane runs over water, segment by segment, for the tests. */
 export function laneWaterShare(points: GeoPoint[]): number {
 	if (points.length < 2) return 0;
 	let inside = 0;
 	let total = 0;
-	for (let i = 1; i < points.length - 1; i++) {
-		total++;
-		const [x, y] = cellOf(points[i].lat, points[i].lon);
-		if (isWater(x, y)) inside++;
+	for (let i = 1; i < points.length; i++) {
+		walkLane(points[i - 1], points[i], (x, y) => {
+			total++;
+			if (isWater(x, y)) inside++;
+		});
 	}
 	return total === 0 ? 1 : inside / total;
 }
