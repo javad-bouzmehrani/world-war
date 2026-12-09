@@ -1259,7 +1259,6 @@ export const APP_JS_GLOBE = String.raw`
 	};
 	var ICON_GLYPH = {
 		capital: '★',
-		port: '⚓',
 		refinery: '⛽',
 		'power-plant': '⚡',
 		airport: '✈',
@@ -1303,6 +1302,35 @@ export const APP_JS_GLOBE = String.raw`
 			}
 		}
 		return [lon, lat];
+	}
+
+	/**
+	 * The port marker is a tiny pier drawn in vector instead of a glyph: a deck
+	 * resting on two pilings with a wave underneath, so it reads as "dock" and
+	 * not as a generic ship.
+	 */
+	function globeDrawPier(ctx, x, y, badge) {
+		var deck = badge * 1.2;
+		var p = badge * 0.5;
+		ctx.lineCap = 'round';
+		ctx.lineWidth = Math.max(1.4, badge / 4.5);
+		ctx.strokeStyle = '#08111d';
+		ctx.beginPath();
+		ctx.moveTo(x - deck / 2, y - p * 0.4);
+		ctx.lineTo(x + deck / 2, y - p * 0.4);
+		ctx.stroke();
+		ctx.beginPath();
+		ctx.moveTo(x - deck / 2 + ctx.lineWidth, y - p * 0.4);
+		ctx.lineTo(x - deck / 2 + ctx.lineWidth, y + p * 0.6);
+		ctx.moveTo(x + deck / 2 - ctx.lineWidth, y - p * 0.4);
+		ctx.lineTo(x + deck / 2 - ctx.lineWidth, y + p * 0.6);
+		ctx.stroke();
+		ctx.lineWidth = Math.max(1, badge / 6);
+		ctx.beginPath();
+		ctx.moveTo(x - deck / 2, y + p * 0.85);
+		ctx.quadraticCurveTo(x - deck / 4, y + p * 0.45, x, y + p * 0.85);
+		ctx.quadraticCurveTo(x + deck / 4, y + p * 1.25, x + deck / 2, y + p * 0.85);
+		ctx.stroke();
 	}
 
 	function globeDrawSites(ctx, cx, cy, radius) {
@@ -1366,7 +1394,11 @@ export const APP_JS_GLOBE = String.raw`
 			ctx.textAlign = 'center';
 			ctx.textBaseline = 'middle';
 			ctx.fillStyle = '#08111d';
-			ctx.fillText(icon, point[0], point[1] + glyphSize * 0.04);
+			if (placed[p].kind === 'port') {
+				globeDrawPier(ctx, point[0], point[1], badge);
+			} else {
+				ctx.fillText(icon, point[0], point[1] + glyphSize * 0.04);
+			}
 			ctx.restore();
 		}
 		globe.sitesPlaced = placed;
