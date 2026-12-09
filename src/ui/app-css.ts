@@ -207,6 +207,10 @@ export const APP_CSS = String.raw`
 	box-shadow: var(--sh-1), inset 0 0 70px rgba(20, 70, 120, 0.35);
 }
 .globe__canvas { display: block; width: 100%; height: 380px; touch-action: none; cursor: grab; }
+.globe__zoom { position: absolute; top: var(--s3); inset-inline-end: var(--s3); display: grid; gap: 6px; z-index: 3; }
+.globe__zoombtn { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--border); background: rgba(9, 12, 20, 0.72); color: var(--text); font-size: 17px; line-height: 1; backdrop-filter: blur(6px); cursor: pointer; }
+.globe__zoombtn:active { transform: scale(0.96); }
+.globe__zoombtn--reset { font-size: 14px; }
 .globe__hud { position: absolute; top: var(--s3); inset-inline-start: var(--s3); display: flex; gap: 6px; z-index: 2; }
 .globe__stat {
 	display: inline-flex;
@@ -547,6 +551,13 @@ export const APP_CSS = String.raw`
 .exchange__form { display: grid; gap: var(--s2); margin-top: var(--s3); }
 .exchange__form .field { display: grid; gap: 4px; font-size: 11px; color: var(--faint); }
 .exchange__form .form-row { margin-top: 0; }
+.mode-picks { display: grid; gap: 6px; margin-top: var(--s2); }
+.mode-picks__label { font-size: 11px; color: var(--faint); }
+.mode-pick { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); cursor: pointer; }
+.mode-pick input { width: 16px; height: 16px; margin-top: 2px; accent-color: var(--accent); }
+.mode-pick__body { display: grid; gap: 2px; font-size: 12px; }
+.mode-pick__body small { color: var(--faint); font-size: 10.5px; }
+.mode-pick--on { border-color: var(--accent); }
 @media (max-width: 420px) {
 	.exchange .book { grid-template-columns: 1fr; }
 	.exchange__wallet { grid-template-columns: 1fr; }

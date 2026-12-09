@@ -823,13 +823,15 @@ The response holds each commodity's quote (`worldPrice`, `changePct`, `supply`, 
 ### `POST /api/trade/orders`
 
 ```json
-{ "commodityId": "oil", "side": "sell", "quantity": 200, "price": 82, "mode": "sea" }
+{ "commodityId": "oil", "side": "sell", "quantity": 200, "price": 82, "modes": ["sea", "air"] }
 ```
 
-Files a request. A sell request takes the goods out of the warehouse at once; a buy request takes
-`price × quantity` out of the treasury into escrow. The request then waits in `requests` until another
-player accepts it. Limits: 12 open requests per player, 10,000 units per request, and a price between
-20% and 500% of the world quote.
+Files a request. `modes` lists every route the requester will accept (`sea`, `land`, `air`, any mix)
+and the other side picks one when accepting; a single `mode` is still taken for older clients. A sell
+request takes the goods out of the warehouse at once; a buy request takes `price × quantity` out of
+the treasury into escrow. The request then waits in `requests` until another player accepts it. Limits:
+12 open requests per player, 10,000 units per request, and a price between 20% and 500% of the world
+quote.
 
 ### `POST /api/trade/orders/:id/accept`
 
@@ -839,13 +841,14 @@ player accepts it. Limits: 12 open requests per player, 10,000 units per request
 
 Accepts all or part of somebody else's request at its price. The accepter is the buyer of a sell
 request and the seller of a buy request: money leaves the buyer's treasury, goods leave the seller's
-warehouse, and a shipment is dispatched from the seller's country to the buyer's — `sea` needs a
-shore at both ends, `land` a road, `air` always flies (the mode comes from a sell request, or from
-the accepter when matching a buy request). A load larger than one hold sails in several convoys
-(600/150/30). Money stays in escrow until the cargo lands, when the buyer's warehouse fills and the
-seller is paid `value − 2% fee − freight`. Freight is a share of the cargo value that grows with the
-route distance, so it never swallows the load. Part of a request may be accepted and the rest left
-open; a request past 500% or below 20% of the world quote is refused.
+warehouse, and a shipment is dispatched from the seller's country to the buyer's. `mode` must be one
+of the `modes` the requester named — `sea` needs a shore at both ends, `land` needs the two countries
+to touch, `air` always flies; leaving it out takes the requester's first pick, and any other choice is
+refused with a message. A load larger than one hold sails in several convoys (600/150/30). Money stays
+in escrow until the cargo lands, when the buyer's warehouse fills and the seller is paid
+`value − 2% fee − freight`. Freight is a share of the cargo value that grows with the route distance,
+so it never swallows the load. Part of a request may be accepted and the rest left open; a request
+past 500% or below 20% of the world quote is refused.
 
 ### `POST /api/trade/orders/:id/cancel`
 

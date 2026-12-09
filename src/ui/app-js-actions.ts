@@ -467,15 +467,17 @@ export const APP_JS_ACTIONS = String.raw`
 			if (!quote) return;
 			var qtyField = document.getElementById('order-qty');
 			var priceField = document.getElementById('order-price');
-			var modeField = document.getElementById('order-mode');
 			var side = node.getAttribute('data-side') === 'sell' ? 'sell' : 'buy';
 			var orderQty = Number(qtyField ? qtyField.value : 0);
 			var orderPrice = Number(priceField ? priceField.value : 0);
+			var picked = [];
+			var boxes = document.querySelectorAll('[data-order-mode]');
+			for (var b = 0; b < boxes.length; b++) if (boxes[b].checked) picked.push(boxes[b].value);
 			if (!orderQty || orderQty < 1) { toast('تعداد را درست بزن.', 'error'); return; }
 			if (!orderPrice || orderPrice < 1) { toast('قیمت را درست بزن.', 'error'); return; }
-			if (modeField) state.tradeMode = modeField.value;
-			var order = { commodityId: quote.id, side: side, quantity: Math.floor(orderQty), price: Math.floor(orderPrice) };
-			if (side === 'sell') order.mode = modeField ? modeField.value : state.tradeMode || 'sea';
+			if (!picked.length) { toast('دست‌کم یک روش حمل را انتخاب کن.', 'error'); return; }
+			state.tradeModes = picked;
+			var order = { commodityId: quote.id, side: side, quantity: Math.floor(orderQty), price: Math.floor(orderPrice), modes: picked };
 			node.disabled = true;
 			mutate('/trade/orders', order, side === 'buy' ? 'درخواست خرید ثبت شد' : 'درخواست فروش ثبت شد')
 				.then(fetchIndustry)

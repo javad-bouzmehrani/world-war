@@ -30,6 +30,7 @@ export function registerExchangeRoutes(router: Router): void {
 			quantity: intField(body, 'quantity', { min: 1, max: 10_000 }),
 			price: intField(body, 'price', { min: 1, max: 1_000_000 }),
 			mode: optionalStringField(body, 'mode', { max: 8 }),
+			modes: body.modes,
 		};
 		const now = Math.floor(Date.now() / 1000);
 

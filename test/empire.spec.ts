@@ -158,6 +158,7 @@ describe('cyber operations', () => {
 
 	it('runs an operation once the programme is complete and charges for it', async () => {
 		const player = await join('Ghost', 'iran');
+		await freezeIncome(player.id);
 		await env.DB.prepare(
 			`INSERT INTO research (player_id, tech_id, progress_bp, started_at, completed_at) VALUES (?, 'cyber-warfare', 10000, 0, 0)`,
 		)

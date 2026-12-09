@@ -251,7 +251,12 @@ export const APP_JS_VIEWS = String.raw`
 		return (
 			'<div class="globe" id="globe-card">' +
 			'<div class="globe__hud"><span class="globe__stat">فعال <b id="globe-active">۰</b></span><span class="globe__stat">آزاد <b id="globe-free">۰</b></span></div>' +
-			'<canvas class="globe__canvas" id="globe-canvas" role="img" aria-label="کرهٔ سه‌بعدی کشورهای بازی؛ بکش تا بچرخد و روی کشور بزن تا هدف را انتخاب کنی"></canvas>' +
+			'<div class="globe__zoom" role="group" aria-label="بزرگ‌نمایی کره">' +
+			'<button type="button" class="globe__zoombtn" data-globe-zoom="in" aria-label="بزرگ‌تر">+</button>' +
+			'<button type="button" class="globe__zoombtn" data-globe-zoom="out" aria-label="کوچک‌تر">−</button>' +
+			'<button type="button" class="globe__zoombtn globe__zoombtn--reset" data-globe-zoom="reset" aria-label="نمای کامل">⌂</button>' +
+			'</div>' +
+			'<canvas class="globe__canvas" id="globe-canvas" role="img" aria-label="کرهٔ سه‌بعدی کشورهای بازی؛ با دو انگشت بزرگ و کوچک می‌شود، بکش تا بچرخد و روی کشور بزن تا هدف را انتخاب کنی"></canvas>' +
 			'<div class="globe__legend" id="globe-legend"></div>' +
 			'<div class="globe__traffic" id="globe-traffic">' +
 			'<div class="globe__filters" role="group" aria-label="لایه‌های نقشه">' +
@@ -260,12 +265,11 @@ export const APP_JS_VIEWS = String.raw`
 			'<button type="button" class="globe__chip is-on" data-globe-layer="sea" aria-pressed="true">کشتی</button>' +
 			'<button type="button" class="globe__chip is-on" data-globe-layer="land" aria-pressed="true">زمینی</button>' +
 			'<button type="button" class="globe__chip is-on" data-globe-layer="air" aria-pressed="true">هوایی</button>' +
-			'<button type="button" class="globe__chip is-on" data-globe-layer="fighters" aria-pressed="true">جنگنده</button>' +
 			'</div>' +
 			'<div class="globe__sat" id="globe-sat"></div>' +
 			'</div>' +
 			'<div class="globe__ship" id="globe-ship"></div>' +
-			'<p class="globe__hint" id="globe-hint" hidden>بکش تا بچرخد · روی کشور بزن</p>' +
+			'<p class="globe__hint" id="globe-hint" hidden>با دو انگشت بزرگ کن · بکش تا بچرخد · روی کشور بزن</p>' +
 			'</div>'
 		);
 	}
@@ -697,8 +701,9 @@ export const APP_JS_VIEWS = String.raw`
 
 	function requestRow(request) {
 		var selling = request.side === 'sell';
-		var modes = (marketData().modes || []).map(function (mode) {
-			return '<option value="' + esc(mode.id) + '"' + (mode.id === request.mode ? ' selected' : '') + '>' + esc(mode.nameFa) + '</option>';
+		var allowed = request.modes && request.modes.length ? request.modes : [request.mode];
+		var modes = allowed.map(function (id) {
+			return '<option value="' + esc(id) + '"' + (id === request.mode ? ' selected' : '') + '>' + esc(modeLabel(id)) + '</option>';
 		}).join('');
 		return (
 			'<div class="request">' +
@@ -712,7 +717,7 @@ export const APP_JS_VIEWS = String.raw`
 			'<div class="request__act">' +
 			'<input class="input input--qty" type="number" min="1" max="' + request.remaining + '" value="' + request.remaining +
 			'" aria-label="تعداد قبولی از درخواست ' + esc(request.commodityFa) + '" data-accept-qty="' + esc(request.id) + '" />' +
-			(!selling ? '<select class="input input--mode" aria-label="وسیلهٔ حمل" data-accept-mode="' + esc(request.id) + '">' + modes + '</select>' : '') +
+			'<select class="input input--mode" aria-label="روش حمل" data-accept-mode="' + esc(request.id) + '">' + modes + '</select>' +
 			'<button class="btn btn--sm btn--primary" type="button" data-action="order-accept" data-request="' + esc(request.id) + '">قبول</button>' +
 			'</div></div>'
 		);
@@ -721,17 +726,18 @@ export const APP_JS_VIEWS = String.raw`
 	function exchangeForm(quote) {
 		var side = state.tradeSide === 'sell' ? 'sell' : 'buy';
 		var data = marketData();
-		var mode = state.tradeMode || 'sea';
+		var picked = state.tradeModes && state.tradeModes.length ? state.tradeModes : null;
 		var defaultPrice = quote.lastPrice || quote.worldPrice;
 		var modes = (data.modes || []).map(function (item) {
+			var on = !picked || picked.indexOf(item.id) >= 0;
 			return (
-				'<option value="' + esc(item.id) + '"' + (item.id === mode ? ' selected' : '') + '>' +
-				esc(item.nameFa) + ' · ' + fmt.format(item.capacity) + ' واحد در سفر</option>'
+				'<label class="mode-pick' + (on ? ' mode-pick--on' : '') + '">' +
+				'<input type="checkbox" value="' + esc(item.id) + '" data-order-mode="' + esc(item.id) + '"' + (on ? ' checked' : '') + ' />' +
+				'<span class="mode-pick__body"><b>' + esc(item.nameFa) + '</b>' +
+				'<small>' + fmt.format(item.capacity) + ' واحد در سفر · ' + fmt.format(item.hours) + ' ساعت مسیر</small>' +
+				'<small>کرایه ' + fmt.format(item.freightPct) + '٪ + ' + fmt.format(item.freightFarPct) + '٪ هر ۱۰٬۰۰۰ کیلومتر</small></span></label>'
 			);
 		}).join('');
-		var modeField = side === 'sell'
-			? '<label class="field"><span>وسیلهٔ حمل</span><select class="input" id="order-mode">' + modes + '</select></label>'
-			: '';
 		var hint = side === 'sell'
 			? 'کالا همین حالا از انبارت جدا می‌شود و تا وقتی کسی قبول کند همان‌جا می‌ماند. کرایهٔ حمل از پول فروش کم می‌شود.'
 			: 'پول همین حالا از خزانه‌ات امانت می‌شود و تا رسیدن محموله به فروشنده پرداخت نمی‌شود.';
@@ -744,8 +750,9 @@ export const APP_JS_VIEWS = String.raw`
 			'<div class="form-row">' +
 			'<label class="field"><span>تعداد</span><input class="input" id="order-qty" type="number" min="1" max="' + fmt.format(data.quantities ? data.quantities.max : 10000) + '" value="100" /></label>' +
 			'<label class="field"><span>قیمت هر واحد</span><input class="input" id="order-price" type="number" min="1" value="' + defaultPrice + '" /></label>' +
-			modeField +
 			'</div>' +
+			'<div class="mode-picks" role="group" aria-label="روش‌های حمل مجاز"><span class="mode-picks__label">طرف مقابل از کدام راه بفرستد؟ (چند گزینه هم می‌شود)</span>' +
+			modes + '</div>' +
 			'<button class="btn btn--primary" type="button" data-action="order-submit" data-side="' + side + '">' +
 			(side === 'buy' ? 'ثبت سفارش خرید' : 'ثبت سفارش فروش') + '</button>' +
 			'<p class="muted">' + hint + '</p>' +
@@ -781,7 +788,8 @@ export const APP_JS_VIEWS = String.raw`
 				'<div class="row__main"><div class="row__title">' + (order.side === 'buy' ? 'خرید ' : 'فروش ') +
 				esc(order.commodityFa) + ' · ' + fmt.format(left) + ' از ' + fmt.format(order.quantity) + '</div>' +
 				'<div class="row__meta">' + money(order.price) + ' هر واحد' +
-				(order.side === 'buy' ? ' · امانت ' + money(order.escrow) : ' · حمل ' + esc(modeLabel(order.mode))) +
+				(order.side === 'buy' ? ' · امانت ' + money(order.escrow) : '') +
+				' · حمل ' + esc((order.modes && order.modes.length ? order.modes : [order.mode]).map(modeLabel).join(' یا ')) +
 				'</div></div>' +
 				'<button class="btn btn--sm btn--ghost" type="button" data-action="order-cancel" data-order="' + esc(order.id) + '">لغو</button>' +
 				'</div>'

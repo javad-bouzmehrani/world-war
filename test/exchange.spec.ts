@@ -252,6 +252,51 @@ describe('the commodity exchange', () => {
 		expect((traffic.body.shipments as unknown[]).length).toBe(3);
 	});
 
+	it('lets the requester offer several routes and the accepter pick one', async () => {
+		const seller = await join('MultiSeller', 'iran');
+		await stock(seller.id, 'oil', 60);
+		await freezeIncome(seller.id);
+		const filed = await api('/api/trade/orders', {
+			method: 'POST',
+			token: seller.token,
+			body: { commodityId: 'oil', side: 'sell', quantity: 60, price: 80, modes: ['sea', 'air'] },
+		});
+		expect(filed.status).toBe(201);
+		expect(filed.body.order.modes).toEqual(['sea', 'air']);
+
+		const buyer = await join('MultiBuyer', 'japan');
+		await freezeIncome(buyer.id);
+		const board = await api('/api/trade', { token: buyer.token });
+		const request = (board.body.requests as { id: string; modes: string[] }[]).find((row) => row.id === filed.body.order.id)!;
+		expect(request.modes).toEqual(['sea', 'air']);
+
+		const refused = await api(`/api/trade/orders/${filed.body.order.id}/accept`, {
+			method: 'POST',
+			token: buyer.token,
+			body: { quantity: 60, mode: 'land' },
+		});
+		expect(refused.status).toBe(400);
+
+		const took = await api(`/api/trade/orders/${filed.body.order.id}/accept`, {
+			method: 'POST',
+			token: buyer.token,
+			body: { quantity: 60, mode: 'air' },
+		});
+		expect(took.status).toBe(200);
+		expect(took.body.fills[0].mode).toBe('air');
+	});
+
+	it('refuses a request that names no route at all', async () => {
+		const player = await join('NoRoute', 'iran');
+		await stock(player.id, 'oil', 10);
+		const filed = await api('/api/trade/orders', {
+			method: 'POST',
+			token: player.token,
+			body: { commodityId: 'oil', side: 'sell', quantity: 10, price: 80, modes: [] },
+		});
+		expect(filed.status).toBe(400);
+	});
+
 	it('moves prices with the news', async () => {
 		const player = await join('Reader', 'iran');
 		const before = (await api('/api/trade', { token: player.token })).body.commodities as { id: string; worldPrice: number }[];

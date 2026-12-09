@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { UPKEEP_PER_DAY } from '../src/config';
-import { api, buy, join, useFreshDatabase } from './helpers';
+import { api, buy, freezeIncome, join, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
 
@@ -123,16 +123,19 @@ describe('the World Bank', () => {
 
 	it('repays a loan and lowers the debt', async () => {
 		const player = await join('Ali', 'iran');
+		await freezeIncome(player.id);
+		const startedAt = Date.now();
 		await api('/api/bank/borrow', { method: 'POST', token: player.token, body: { amount: 100_000_000 } });
 
 		const repayment = await api('/api/bank/repay', { method: 'POST', token: player.token, body: { amount: 40_000_000 } });
 
 		expect(repayment.status).toBe(200);
 		expect(repayment.body.repaid).toBe(40_000_000);
-		// The balance carries whatever interest the second between the two calls added.
-		const oneSecondOfInterest = Math.ceil((60_000_000 * repayment.body.rateBpPerDay) / 10_000 / 86_400) + 1;
+		// Interest accrues per wall-clock second between the two calls, so the window is measured.
+		const perSecond = Math.ceil((60_000_000 * repayment.body.rateBpPerDay) / 10_000 / 86_400) + 1;
+		const seconds = Math.ceil((Date.now() - startedAt) / 1000) + 1;
 		expect(repayment.body.debt).toBeGreaterThanOrEqual(60_000_000);
-		expect(repayment.body.debt).toBeLessThanOrEqual(60_000_000 + oneSecondOfInterest);
+		expect(repayment.body.debt).toBeLessThanOrEqual(60_000_000 + perSecond * seconds);
 		expect(repayment.body.money).toBe(560_000_000);
 	});
 });

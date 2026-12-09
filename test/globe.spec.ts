@@ -7,6 +7,7 @@ useFreshDatabase();
 
 interface GlobePayload {
 	countries: Record<string, number[][]>;
+	provinces: Record<string, { name: string; rings: number[][] }[]>;
 }
 
 async function globe(): Promise<GlobePayload> {
@@ -24,6 +25,14 @@ interface GlobeHarness {
 	hit: (x: number, y: number) => string | null;
 	near: (x: number, y: number) => string | null;
 	centroid: (id: string) => [number, number];
+	zoomAt: (next: number, x: number, y: number) => void;
+	zoomOf: () => number;
+	pointOf: (lon: number, lat: number) => [number, number, number];
+	provinceShapes: (source: Record<string, { name: string; rings: number[][] }[]>) => { rings: Float64Array[] }[];
+	provinceAt: (lon: number, lat: number, shapes: { rings: Float64Array[] }[]) => boolean;
+	drawProvinces: (ctx: Record<string, unknown>) => void;
+	setZoom: (zoom: number) => void;
+	setFilters: (next: Record<string, boolean>) => void;
 }
 
 function harness(data: Record<string, number[][]>): GlobeHarness {
@@ -47,7 +56,26 @@ function harness(data: Record<string, number[][]>): GlobeHarness {
 			},
 			hit: function (x, y) { return globeHitTest(x, y); },
 			near: function (x, y) { return globeNearbyHit(x, y); },
-			centroid: function (id) { return globeCentroids()[id]; }
+			centroid: function (id) { return globeCentroids()[id]; },
+			zoomAt: function (next, x, y) { globeZoomAt(next, x, y); },
+			zoomOf: function () { return globe.zoom; },
+			pointOf: function (lon, lat) {
+				var v = globeView();
+				return globeProject(lon, lat, v.radius, v.cx, v.cy);
+			},
+			provinceShapes: function (source) { layer.provinceSource = source; layer.shapes = null; return globeProvinceShapes(); },
+			provinceAt: function (lon, lat, shapes) {
+				var rings = shapes.map(function (s) { return [s.rings[0]]; });
+				return rings.some(function (set) { return globeInsideRings(set, lon, lat); });
+			},
+			drawProvinces: function (ctx) {
+				var v = globeView();
+				globeDrawProvinces(ctx, v.cx, v.cy, v.radius);
+			},
+			setZoom: function (z) { globe.zoom = z; },
+			setFilters: function (next) {
+				Object.keys(next).forEach(function (key) { layer.filters[key] = next[key]; });
+			}
 		};`,
 	);
 
@@ -92,6 +120,39 @@ describe('globe data', () => {
 		}
 	});
 
+	it('ships real province boundaries for every country in the game', async () => {
+		const data = await globe();
+		const provinces = data.provinces;
+
+		expect(Object.keys(provinces).sort()).toEqual(Object.keys(data.countries).sort());
+		expect(provinces.iran.length).toBe(31);
+		expect(provinces.russia.length).toBeGreaterThan(50);
+
+		for (const [id, shapes] of Object.entries(provinces)) {
+			expect(shapes.length, `${id} has no province`).toBeGreaterThan(0);
+			for (const shape of shapes) {
+				expect(shape.name.length).toBeGreaterThan(0);
+				expect(shape.rings.length).toBeGreaterThan(0);
+				for (const flat of shape.rings) {
+					expect(flat.length % 2, `${id}/${shape.name} has an odd coordinate count`).toBe(0);
+					expect(flat.length / 2, `${id}/${shape.name} ring is too small`).toBeGreaterThanOrEqual(3);
+					for (let i = 0; i < flat.length; i += 2) {
+						expect(flat[i]).toBeGreaterThanOrEqual(-180);
+						expect(flat[i]).toBeLessThanOrEqual(180);
+						expect(flat[i + 1]).toBeGreaterThanOrEqual(-90);
+						expect(flat[i + 1]).toBeLessThanOrEqual(90);
+					}
+				}
+			}
+		}
+	});
+
+	it('keeps the province layer light enough for a phone', async () => {
+		const response = await SELF.fetch('https://world-war.test/api/globe');
+		const body = await response.text();
+		expect(body.length).toBeLessThan(700_000);
+	});
+
 	it('puts the globe in the map tab of the game page', async () => {
 		const response = await SELF.fetch('https://world-war.test/');
 		const html = await response.text();
@@ -134,6 +195,80 @@ describe('globe geometry', () => {
 		const farSide = globeView.project(rad(138), rad(36));
 		expect(farSide[2]).toBeLessThan(0);
 		expect(globeView.hit(farSide[0], farSide[1])).not.toBe('japan');
+	});
+
+	it('keeps the ground point under the fingers while zooming in', async () => {
+		const { countries } = await globe();
+		const globeView = harness(countries);
+		globeView.setView(400, 400, -rad(53.5), 0);
+
+		const before = globeView.pointOf(rad(53.5), rad(32.4));
+		expect(before[2]).toBeGreaterThan(0);
+		globeView.zoomAt(2.5, before[0], before[1]);
+
+		expect(globeView.zoomOf()).toBeCloseTo(2.5, 6);
+		const after = globeView.pointOf(rad(53.5), rad(32.4));
+		expect(Math.abs(after[0] - before[0])).toBeLessThan(0.6);
+		expect(Math.abs(after[1] - before[1])).toBeLessThan(0.6);
+
+		globeView.zoomAt(50, 200, 200);
+		expect(globeView.zoomOf()).toBe(4.5);
+	});
+
+	it('builds the province rings at the size of the payload', async () => {
+		const { countries, provinces } = await globe();
+		const globeView = harness(countries);
+		const shapes = globeView.provinceShapes(provinces);
+		expect(shapes.length).toBe(1405);
+		for (const shape of shapes) {
+			expect(shape.rings.length).toBeGreaterThan(0);
+			for (const ring of shape.rings) {
+				expect(ring.length % 2).toBe(0);
+				expect(ring.length / 2).toBeGreaterThanOrEqual(3);
+				for (let i = 0; i < ring.length; i += 2) {
+					expect(Math.abs(ring[i])).toBeLessThanOrEqual(Math.PI + 0.01);
+					expect(Math.abs(ring[i + 1])).toBeLessThanOrEqual(Math.PI / 2 + 0.01);
+				}
+			}
+		}
+	});
+
+	it('draws province outlines on the canvas once the globe is zoomed in', async () => {
+		const { countries, provinces } = await globe();
+		const viewer = harness(countries);
+		viewer.setView(900, 600, -rad(53.5), 0);
+		viewer.provinceShapes(provinces);
+		viewer.setZoom(2);
+
+		const calls = { paths: 0, strokes: 0, fills: 0, points: 0 };
+		const ctx = {
+			save() {},
+			restore() {},
+			beginPath: () => void (calls.paths += 1),
+			moveTo: () => void (calls.points += 1),
+			lineTo: () => void (calls.points += 1),
+			closePath() {},
+			arc: () => void (calls.points += 1),
+			stroke: () => void (calls.strokes += 1),
+			fill: () => void (calls.fills += 1),
+			set lineJoin(_value: string) {},
+			set lineWidth(_value: number) {},
+			set fillStyle(_value: string) {},
+			set strokeStyle(_value: string) {},
+		};
+		viewer.drawProvinces(ctx as unknown as Record<string, unknown>);
+		expect(calls.strokes).toBeGreaterThan(50);
+		expect(calls.points).toBeGreaterThan(500);
+
+		const quiet = { ...calls };
+		viewer.setZoom(1);
+		viewer.drawProvinces(ctx as unknown as Record<string, unknown>);
+		expect(calls.strokes).toBe(quiet.strokes);
+
+		viewer.setZoom(2);
+		viewer.setFilters({ provinces: false });
+		viewer.drawProvinces(ctx as unknown as Record<string, unknown>);
+		expect(calls.strokes).toBe(quiet.strokes);
 	});
 
 	it('picks the country facing the player for every one of the 40 countries', async () => {

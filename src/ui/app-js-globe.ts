@@ -28,8 +28,43 @@ export const APP_JS_GLOBE = String.raw`
 		drag: null,
 		hover: null,
 		palette: null,
-		box: null
+		box: null,
+		zoom: 1,
+		zoomMax: 4.5,
+		panX: 0,
+		panY: 0,
+		pointers: {},
+		pinch: null,
+		lastTapAt: 0
 	};
+
+	function globeView() {
+		var radius = Math.min(globe.width, globe.height) * 0.45 * globe.zoom;
+		return { radius: radius, cx: globe.width / 2 + globe.panX, cy: globe.height / 2 + globe.panY };
+	}
+
+	function globeClampView() {
+		globe.zoom = Math.max(1, Math.min(globe.zoomMax, globe.zoom));
+		var view = globeView();
+		var slack = view.radius * 0.85;
+		globe.panX = Math.max(-slack, Math.min(slack, globe.panX));
+		globe.panY = Math.max(-slack, Math.min(slack, globe.panY));
+	}
+
+	function globeZoomAt(nextZoom, px, py) {
+		var before = globeView();
+		var nx = (px - before.cx) / before.radius;
+		var ny = (py - before.cy) / before.radius;
+		globe.zoom = Math.max(1, Math.min(globe.zoomMax, nextZoom));
+		var after = globeView();
+		globe.panX += px - (after.cx + nx * after.radius);
+		globe.panY += py - (after.cy + ny * after.radius);
+		if (globe.zoom <= 1.001) {
+			globe.panX = 0;
+			globe.panY = 0;
+		}
+		globeClampView();
+	}
 
 	var GLOBE_DATA = null;
 
@@ -72,6 +107,7 @@ export const APP_JS_GLOBE = String.raw`
 		return api('/globe')
 			.then(function (data) {
 				GLOBE_DATA = (data && data.countries) || {};
+				layer.provinceSource = (data && data.provinces) || {};
 				globe.loading = false;
 			})
 			.catch(function () {
@@ -244,8 +280,8 @@ export const APP_JS_GLOBE = String.raw`
 		var rings = globeRings();
 		var centers = globeCentroids();
 		if (!rings || !centers) return null;
-		var radius = Math.min(globe.width, globe.height) * 0.45;
-		var target = globeUnproject(px, py, radius, globe.width / 2, globe.height / 2);
+		var view = globeView();
+		var target = globeUnproject(px, py, view.radius, view.cx, view.cy);
 		if (!target) return null;
 		var lon = target[0];
 		var lat = target[1];
@@ -405,11 +441,10 @@ export const APP_JS_GLOBE = String.raw`
 		ctx.fillText(text, cx, top + 12);
 	}
 
-	/* ---------- traffic layer: provinces, convoys, routes, fighters ---------- */
+	/* ---------- traffic layer: provinces, convoys, routes ---------- */
 
 	var GLOBE_MODE_COLOR = { sea: '#38bdf8', land: '#fbbf24', air: '#c084fc' };
 	var GLOBE_MODE_NAME = { sea: 'کشتی', land: 'زمینی', air: 'هوایی' };
-	var GLOBE_FIGHTER = '#ff6b6b';
 	var GLOBE_PROVINCE = '#a9bccd';
 	var GLOBE_PROVINCE_MINE = '#ffd0aa';
 	var GLOBE_OCCUPIED = '#ef4444';
@@ -420,7 +455,10 @@ export const APP_JS_GLOBE = String.raw`
 		loadedAt: 0,
 		loading: false,
 		spots: null,
-		filters: { provinces: true, routes: true, sea: true, land: true, air: true, fighters: true }
+		provinceSource: null,
+		shapes: null,
+		shapesTick: 0,
+		filters: { provinces: true, routes: true, sea: true, land: true, air: true }
 	};
 
 	function globeLayerLoad(force) {
@@ -453,9 +491,7 @@ export const APP_JS_GLOBE = String.raw`
 				sat.innerHTML =
 					'<span class="globe__satnote is-live">ماهواره در مدار · ' +
 					fmt.format((data.shipments || []).length) +
-					' محموله · ' +
-					fmt.format((data.fighters || []).length) +
-					' جنگنده</span>';
+					' محمولهٔ در راه</span>';
 			} else {
 				sat.innerHTML =
 					'<span class="globe__satnote">بدون ماهواره فقط محموله‌های خودت را می‌بینی.</span>' +
@@ -530,9 +566,10 @@ export const APP_JS_GLOBE = String.raw`
 	}
 
 	/**
-	 * Provinces are not in the outline data, so each one is dropped inside its
-	 * own country's polygon by a seeded spiral that always lands on the same
-	 * spot: the map stays stable between reloads.
+	 * Where each province of the game sits on the map: a seeded spiral inside its
+	 * own country's outline, stable between reloads. These points then decide
+	 * which real administrative region on the globe belongs to which province,
+	 * and which of them is occupied.
 	 */
 	function globeProvinceSpots() {
 		if (layer.spots) return layer.spots;
@@ -569,34 +606,138 @@ export const APP_JS_GLOBE = String.raw`
 		return spots;
 	}
 
-	function globeDrawProvinces(ctx, cx, cy, radius) {
-		if (!layer.filters.provinces) return;
-		var spots = globeProvinceSpots();
-		if (!spots) return;
-		Object.keys(spots).forEach(function (id) {
-			var country = globeCountryById(id);
-			var mine = state.me && country && country.ownerId === state.me.id;
-			var list = spots[id];
-			for (var i = 0; i < list.length; i++) {
-				var point = globeProject(list[i].at[0], list[i].at[1], radius, cx, cy);
-				if (point[2] <= 0.05) continue;
-				var occupied = list[i].province.occupiedBy;
-				var size = list[i].province.capital ? 3.2 : 2.1;
-				ctx.beginPath();
-				ctx.arc(point[0], point[1], size, 0, Math.PI * 2);
-				ctx.fillStyle = occupied ? GLOBE_OCCUPIED : mine ? GLOBE_PROVINCE_MINE : GLOBE_PROVINCE;
-				ctx.globalAlpha = occupied ? 1 : mine ? 0.85 : 0.62;
-				ctx.fill();
-				ctx.globalAlpha = 1;
-				if (occupied) {
-					ctx.beginPath();
-					ctx.arc(point[0], point[1], size + 2.4, 0, Math.PI * 2);
-					ctx.strokeStyle = 'rgba(239, 68, 68, 0.55)';
-					ctx.lineWidth = 1;
-					ctx.stroke();
+	/**
+	 * Real first-level divisions (Natural Earth) turned into radians once, with a
+	 * centre for cheap culling. Drawn only when the globe is zoomed in far enough
+	 * for borders to mean something, which also keeps phones smooth.
+	 */
+	function globeProvinceShapes() {
+		if (layer.shapes) return layer.shapes;
+		var source = layer.provinceSource;
+		if (!source) return null;
+		var shapes = [];
+		Object.keys(source).forEach(function (id) {
+			var list = source[id] || [];
+			for (var p = 0; p < list.length; p++) {
+				var rings = [];
+				for (var r = 0; r < list[p].rings.length; r++) {
+					var flat = list[p].rings[r];
+					var ring = new Float64Array(flat.length);
+					for (var i = 0; i < flat.length; i += 2) {
+						ring[i] = (flat[i] * Math.PI) / 180;
+						ring[i + 1] = (flat[i + 1] * Math.PI) / 180;
+					}
+					rings.push(ring);
 				}
+				if (!rings.length) continue;
+				var main = rings[0];
+				var n = main.length / 2;
+				var sx = 0;
+				var sy = 0;
+				var sz = 0;
+				for (var k = 0; k < n; k++) {
+					var cl = Math.cos(main[k * 2 + 1]);
+					sx += cl * Math.sin(main[k * 2]);
+					sy += Math.sin(main[k * 2 + 1]);
+					sz += cl * Math.cos(main[k * 2]);
+				}
+				shapes.push({
+					country: id,
+					name: list[p].name,
+					rings: rings,
+					lon: Math.atan2(sx, sz),
+					lat: Math.atan2(sy, Math.sqrt(sx * sx + sz * sz)),
+					province: null
+				});
 			}
 		});
+		layer.shapes = shapes;
+		layer.shapesTick = 0;
+		return shapes;
+	}
+
+	function globeAssignProvinces(shapes, spots) {
+		if (layer.shapesTick === layer.loadedAt) return;
+		layer.shapesTick = layer.loadedAt;
+		for (var i = 0; i < shapes.length; i++) shapes[i].province = null;
+		Object.keys(spots).forEach(function (id) {
+			var list = spots[id];
+			for (var s = 0; s < list.length; s++) {
+				var at = list[s].at;
+				var found = null;
+				for (var i = 0; i < shapes.length; i++) {
+					if (shapes[i].country !== id) continue;
+					if (globeInsideRings([shapes[i].rings[0]], at[0], at[1])) {
+						found = shapes[i];
+						break;
+					}
+				}
+				if (found) found.province = list[s].province;
+			}
+		});
+	}
+
+	function globeDrawProvinces(ctx, cx, cy, radius) {
+		if (!layer.filters.provinces) return;
+		if (globe.zoom < 1.35) return;
+		var shapes = globeProvinceShapes();
+		if (!shapes) return;
+		var spots = globeProvinceSpots();
+		if (spots) globeAssignProvinces(shapes, spots);
+		ctx.save();
+		ctx.lineJoin = 'round';
+		var border = globe.zoom > 2.4 ? 'rgba(198, 222, 244, 0.5)' : 'rgba(198, 222, 244, 0.28)';
+		var width = globe.zoom > 2.4 ? 1.1 : 0.8;
+		for (var i = 0; i < shapes.length; i++) {
+			var shape = shapes[i];
+			var center = globeProject(shape.lon, shape.lat, radius, cx, cy);
+			if (center[2] < -0.08) continue;
+			var province = shape.province;
+			var occupied = province && province.occupiedBy;
+			var country = globeCountryById(shape.country);
+			var mine = state.me && country && country.ownerId === state.me.id;
+			if (occupied || mine) {
+				ctx.beginPath();
+				for (var r = 0; r < shape.rings.length; r++) globeRingPath(ctx, shape.rings[r], radius, cx, cy, r === 0);
+				ctx.fillStyle = occupied ? 'rgba(239, 68, 68, 0.45)' : 'rgba(255, 138, 61, 0.16)';
+				ctx.fill();
+			}
+			ctx.strokeStyle = occupied ? 'rgba(255, 140, 140, 0.85)' : border;
+			ctx.lineWidth = occupied ? width + 0.5 : width;
+			for (var q = 0; q < shape.rings.length; q++) {
+				ctx.beginPath();
+				if (!globeRingPath(ctx, shape.rings[q], radius, cx, cy, true)) continue;
+				ctx.stroke();
+			}
+			if (province && province.capital && center[2] > 0.05) {
+				ctx.beginPath();
+				ctx.arc(center[0], center[1], globe.zoom > 2.4 ? 2.6 : 2, 0, Math.PI * 2);
+				ctx.fillStyle = mine ? GLOBE_PROVINCE_MINE : GLOBE_PROVINCE;
+				ctx.fill();
+			}
+		}
+		ctx.restore();
+	}
+
+	/** Traces one ring, breaking where it passes behind the horizon. */
+	function globeRingPath(ctx, ring, radius, cx, cy, start) {
+		var n = ring.length / 2;
+		var drawing = false;
+		var any = false;
+		for (var i = 0; i < n; i++) {
+			var point = globeProject(ring[i * 2], ring[i * 2 + 1], radius, cx, cy);
+			if (point[2] <= 0) {
+				drawing = false;
+				continue;
+			}
+			if (!drawing) {
+				ctx.moveTo(point[0], point[1]);
+				drawing = true;
+				any = true;
+			} else ctx.lineTo(point[0], point[1]);
+		}
+		if (start) ctx.closePath();
+		return any;
 	}
 
 	/** Small three-quarter-view sprites so a convoy reads as an object, not a dot. */
@@ -676,29 +817,6 @@ export const APP_JS_GLOBE = String.raw`
 			ctx.strokeStyle = 'rgba(192, 132, 252, 0.5)';
 			ctx.lineWidth = 0.8;
 			ctx.stroke();
-		} else {
-			ctx.beginPath();
-			ctx.moveTo(5.6, 0);
-			ctx.lineTo(-2.2, 1.6);
-			ctx.lineTo(-1.2, 4.2);
-			ctx.lineTo(-2.6, 4.2);
-			ctx.lineTo(-4, 1.4);
-			ctx.lineTo(-4, -1.4);
-			ctx.lineTo(-2.6, -4.2);
-			ctx.lineTo(-1.2, -4.2);
-			ctx.lineTo(-2.2, -1.6);
-			ctx.closePath();
-			ctx.fillStyle = '#3b0b0b';
-			ctx.fill();
-			ctx.strokeStyle = GLOBE_FIGHTER;
-			ctx.lineWidth = 0.7;
-			ctx.stroke();
-			ctx.beginPath();
-			ctx.moveTo(-4.2, 0);
-			ctx.lineTo(-7.6, 0);
-			ctx.strokeStyle = 'rgba(255, 138, 61, 0.7)';
-			ctx.lineWidth = 1.1;
-			ctx.stroke();
 		}
 		ctx.restore();
 	}
@@ -728,36 +846,9 @@ export const APP_JS_GLOBE = String.raw`
 		}
 	}
 
-	function globeFighters(ctx, cx, cy, radius, nowSec) {
-		if (!layer.filters.fighters) return;
-		var list = (layer.data && layer.data.fighters) || [];
-		for (var i = 0; i < list.length; i++) {
-			var flight = list[i];
-			var from = globeAnchorOf(flight.from);
-			var to = globeAnchorOf(flight.to);
-			if (!from || !to) continue;
-			var arc = globeArcPoints(from, to, 36);
-			var cycle = Math.max(20, flight.durationSeconds || 60);
-			var phase = ((nowSec - flight.launchedAt) / cycle) % 2;
-			if (phase < 0) phase += 2;
-			// There and back again, so the pair keeps flying over the front.
-			var t = phase <= 1 ? phase : 2 - phase;
-			var point = globeArcXY(arc, t, radius, cx, cy);
-			if (!point) continue;
-			var next = globeArcXY(arc, Math.min(1, t + 0.06), radius, cx, cy);
-			var back = globeArcXY(arc, Math.max(0, t - 0.06), radius, cx, cy);
-			var heading = 0;
-			var forward = phase <= 1 ? next : back;
-			if (forward) heading = Math.atan2(forward[1] - point[1], forward[0] - point[0]);
-			else if (phase > 1) heading = Math.PI;
-			globeSprite(ctx, 'fighter', point[0], point[1], heading, (radius / 170) * 1.05);
-		}
-	}
-
 	function globeDrawTraffic(ctx, cx, cy, radius, nowSec) {
 		if (!layer.data) return;
 		globeConvoys(ctx, cx, cy, radius, nowSec);
-		globeFighters(ctx, cx, cy, radius, nowSec);
 	}
 
 	function globeFrame(now) {
@@ -770,13 +861,14 @@ export const APP_JS_GLOBE = String.raw`
 		}
 		var delta = globe.last ? Math.min(64, now - globe.last) : 16;
 		globe.last = now;
-		if (!globe.drag) globe.yaw += globe.spin * delta;
+		if (!globe.drag && !globe.pinch && globe.zoom < 1.05) globe.yaw += globe.spin * delta;
 		if (!layer.loading && (!layer.loadedAt || Date.now() - layer.loadedAt > GLOBE_LAYER_REFRESH_MS)) globeLayerLoad(false);
 
 		ctx.clearRect(0, 0, globe.width, globe.height);
-		var radius = Math.min(globe.width, globe.height) * 0.45;
-		var cx = globe.width / 2;
-		var cy = globe.height / 2;
+		var view = globeView();
+		var radius = view.radius;
+		var cx = view.cx;
+		var cy = view.cy;
 
 		globeDrawSphere(ctx, cx, cy, radius);
 		ctx.save();
@@ -799,9 +891,10 @@ export const APP_JS_GLOBE = String.raw`
 		if (hit) return hit;
 		var centers = globeCentroids();
 		if (!centers) return null;
-		var radius = Math.min(globe.width, globe.height) * 0.45;
-		var cx = globe.width / 2;
-		var cy = globe.height / 2;
+		var view = globeView();
+		var radius = view.radius;
+		var cx = view.cx;
+		var cy = view.cy;
 		var best = null;
 		var bestGap = 24 * 24;
 		Object.keys(centers).forEach(function (id) {
@@ -821,9 +914,10 @@ export const APP_JS_GLOBE = String.raw`
 	function globeTap(px, py) {
 		var id = globeNearbyHit(px, py);
 		if (!id) {
-			var radius = Math.min(globe.width, globe.height) * 0.45;
-			var nx = px - globe.width / 2;
-			var ny = py - globe.height / 2;
+			var view = globeView();
+			var radius = view.radius;
+			var nx = px - view.cx;
+			var ny = py - view.cy;
 			if (nx * nx + ny * ny < radius * radius) toast('اینجا اقیانوس است؛ روی خشکی‌ها بزن.', 'error');
 			return;
 		}
@@ -838,6 +932,16 @@ export const APP_JS_GLOBE = String.raw`
 
 	function globePointerDown(event) {
 		if (event.button && event.button !== 0) return;
+		if (!globe.canvas) return;
+		globe.box = globe.canvas.getBoundingClientRect();
+		var point = [event.clientX - globe.box.left, event.clientY - globe.box.top];
+		globe.pointers[event.pointerId] = point;
+		var ids = Object.keys(globe.pointers);
+		if (ids.length >= 2) {
+			globe.drag = null;
+			globe.pinch = globePinchStart(ids);
+			return;
+		}
 		var touch = event.pointerType === 'touch' || event.pointerType === 'pen';
 		globe.drag = {
 			x: event.clientX,
@@ -854,11 +958,37 @@ export const APP_JS_GLOBE = String.raw`
 		}
 	}
 
+	function globePinchStart(ids) {
+		var a = globe.pointers[ids[0]];
+		var b = globe.pointers[ids[1]];
+		return {
+			ids: [ids[0], ids[1]],
+			d0: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])),
+			z0: globe.zoom,
+			panX: globe.panX,
+			panY: globe.panY,
+			mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+		};
+	}
+
 	function globePointerMove(event) {
 		if (!globe.canvas) return;
 		globe.box = globe.canvas.getBoundingClientRect();
 		var px = event.clientX - globe.box.left;
 		var py = event.clientY - globe.box.top;
+		if (globe.pointers[event.pointerId]) globe.pointers[event.pointerId] = [px, py];
+		if (globe.pinch) {
+			var a = globe.pointers[globe.pinch.ids[0]];
+			var b = globe.pointers[globe.pinch.ids[1]];
+			if (!a || !b) return;
+			var distance = Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]));
+			var mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+			globe.zoom = Math.max(1, Math.min(globe.zoomMax, (globe.pinch.z0 * distance) / globe.pinch.d0));
+			globe.panX = globe.pinch.panX + (mid[0] - globe.pinch.mid[0]);
+			globe.panY = globe.pinch.panY + (mid[1] - globe.pinch.mid[1]);
+			globeClampView();
+			return;
+		}
 		if (globe.drag) {
 			var dx = event.clientX - globe.drag.x;
 			var dy = event.clientY - globe.drag.y;
@@ -878,16 +1008,30 @@ export const APP_JS_GLOBE = String.raw`
 	function globePointerUp(event) {
 		var drag = globe.drag;
 		var wasDrag = drag && drag.moved > drag.slop;
+		var wasPinch = !!globe.pinch;
 		globe.drag = null;
+		globe.pinch = null;
+		delete globe.pointers[event.pointerId];
 		if (!globe.canvas) return;
 		globe.canvas.style.cursor = 'grab';
-		if (wasDrag) return;
+		if (wasDrag || wasPinch) return;
 		globe.box = globe.canvas.getBoundingClientRect();
-		globeTap(event.clientX - globe.box.left, event.clientY - globe.box.top);
+		var px = event.clientX - globe.box.left;
+		var py = event.clientY - globe.box.top;
+		var now = Date.now();
+		if (now - globe.lastTapAt < 320 && globe.zoom < 2.4) {
+			globe.lastTapAt = 0;
+			globeZoomAt(Math.min(globe.zoomMax, globe.zoom * 2), px, py);
+			return;
+		}
+		globe.lastTapAt = now;
+		globeTap(px, py);
 	}
 
-	function globePointerCancel() {
+	function globePointerCancel(event) {
 		globe.drag = null;
+		globe.pinch = null;
+		if (event && event.pointerId !== undefined) delete globe.pointers[event.pointerId];
 		if (globe.canvas) globe.canvas.style.cursor = 'grab';
 	}
 
@@ -974,6 +1118,17 @@ export const APP_JS_GLOBE = String.raw`
 					chip.setAttribute('aria-pressed', layer.filters[key] ? 'true' : 'false');
 					return;
 				}
+				var zoomBtn = target && target.closest ? target.closest('[data-globe-zoom]') : null;
+				if (zoomBtn) {
+					var how = zoomBtn.getAttribute('data-globe-zoom');
+					var view = globeView();
+					if (how === 'reset') {
+						globe.zoom = 1;
+						globe.panX = 0;
+						globe.panY = 0;
+					} else globeZoomAt(how === 'in' ? globe.zoom * 1.5 : globe.zoom / 1.5, view.cx, view.cy);
+					return;
+				}
 				var buy = target && target.closest ? target.closest('[data-globe-buy]') : null;
 				if (buy) {
 					buy.disabled = true;
@@ -1009,6 +1164,17 @@ export const APP_JS_GLOBE = String.raw`
 			canvas.addEventListener('pointerleave', function () {
 				globe.hover = null;
 			});
+			canvas.addEventListener(
+				'wheel',
+				function (event) {
+					if (!globe.canvas) return;
+					event.preventDefault();
+					globe.box = globe.canvas.getBoundingClientRect();
+					var factor = event.deltaY < 0 ? 1.14 : 1 / 1.14;
+					globeZoomAt(globe.zoom * factor, event.clientX - globe.box.left, event.clientY - globe.box.top);
+				},
+				{ passive: false },
+			);
 
 			var hint = document.getElementById('globe-hint');
 			if (hint) hint.hidden = false;

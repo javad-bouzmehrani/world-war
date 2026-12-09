@@ -32,6 +32,8 @@ export interface OrderRow {
 	remaining: number;
 	escrow: number;
 	mode: CargoMode;
+	/** Every route the requester will accept; the other side picks one. */
+	modes: string | null;
 	status: 'open' | 'partial' | 'filled' | 'cancelled';
 	created_at: number;
 	updated_at: number;
@@ -48,6 +50,7 @@ export interface OrderView {
 	filled: number;
 	escrow: number;
 	mode: CargoMode;
+	modes: CargoMode[];
 	status: string;
 	createdAt: number;
 	countryId: string;
@@ -132,6 +135,29 @@ interface NamedOrderRow extends OrderRow {
 	country_fa: string | null;
 }
 
+function parseModes(row: { mode: CargoMode; modes?: string | null }): CargoMode[] {
+	const raw = (row.modes ?? '')
+		.split(',')
+		.map((item) => item.trim())
+		.filter((item): item is CargoMode => CARGO_MODE_BY_ID.has(item as CargoMode));
+	return raw.length ? raw : [row.mode];
+}
+
+/** The routes a request accepts: an explicit list, or the single `mode` older clients send. */
+function requestedModes(input: { modes?: unknown; mode?: unknown }): CargoMode[] {
+	if (input.modes == null && input.mode == null) return ['sea'];
+	const raw = Array.isArray(input.modes) ? input.modes : [input.modes == null ? input.mode : input.modes];
+	const modes: CargoMode[] = [];
+	for (const item of raw) {
+		if (item === undefined || item === null || item === '') continue;
+		const id = String(item) as CargoMode;
+		if (!CARGO_MODE_BY_ID.has(id)) throw badRequest(`Unknown transport: ${String(item)}`);
+		if (!modes.includes(id)) modes.push(id);
+	}
+	if (!modes.length) throw badRequest('دست‌کم یک روش حمل را انتخاب کن: دریا، زمین یا هوا.');
+	return modes;
+}
+
 function toOrderView(row: NamedOrderRow | OrderRow, playerId: string): OrderView {
 	const named = row as NamedOrderRow;
 	const commodity = COMMODITY_BY_ID.get(row.commodity_id);
@@ -146,6 +172,7 @@ function toOrderView(row: NamedOrderRow | OrderRow, playerId: string): OrderView
 		filled: row.quantity - row.remaining,
 		escrow: row.escrow,
 		mode: row.mode,
+		modes: parseModes(row),
 		status: row.status,
 		createdAt: row.created_at,
 		countryId: row.country_id,
@@ -170,6 +197,7 @@ export interface PlaceOrderInput {
 	quantity: unknown;
 	price: unknown;
 	mode?: unknown;
+	modes?: unknown;
 }
 
 export interface PlaceOrderResult {
@@ -206,9 +234,8 @@ export async function placeOrder(
 		);
 	}
 
-	const modeId = String(input.mode ?? 'sea') as CargoMode;
-	if (side === 'sell' && !CARGO_MODE_BY_ID.has(modeId)) throw badRequest(`Unknown transport: ${modeId}`);
-	const mode: CargoMode = side === 'sell' ? modeId : 'sea';
+	const modes = requestedModes(input);
+	const mode: CargoMode = modes[0];
 
 	const open = await db
 		.prepare("SELECT COUNT(*) AS n FROM commodity_orders WHERE player_id = ? AND status IN ('open', 'partial')")
@@ -243,10 +270,10 @@ export async function placeOrder(
 	await db
 		.prepare(
 			`INSERT INTO commodity_orders (id, player_id, country_id, commodity_id, side, price, quantity, remaining,
-				escrow, mode, status, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+				escrow, mode, modes, status, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
 		)
-		.bind(id, player.id, countryId, commodityId, side, price, quantity, quantity, escrow, mode, now, now)
+		.bind(id, player.id, countryId, commodityId, side, price, quantity, quantity, escrow, mode, modes.join(','), now, now)
 		.run();
 
 	const row = await namedOrder(db, id);
@@ -322,14 +349,12 @@ export async function acceptOrder(
 	const from = selling ? order.country_id : countryId;
 	const to = selling ? countryId : order.country_id;
 
-	const requestedMode = input.mode === undefined ? order.mode : (String(input.mode) as CargoMode);
-	const mode: CargoMode = selling
-		? CARGO_MODE_BY_ID.has(order.mode)
-			? order.mode
-			: 'sea'
-		: CARGO_MODE_BY_ID.has(requestedMode)
-			? requestedMode
-			: 'sea';
+	const allowed = parseModes(order);
+	const choice = input.mode == null ? allowed[0] : (String(input.mode) as CargoMode);
+	if (!allowed.includes(choice)) {
+		throw badRequest('درخواست‌دهنده این روش حمل را نگفته؛ یکی از گزینه‌های اعلام‌شده را انتخاب کن.');
+	}
+	const mode: CargoMode = choice;
 	const spec = CARGO_MODE_BY_ID.get(mode)!;
 
 	const quote = await quoteCargo(db, from, to, mode, value);
