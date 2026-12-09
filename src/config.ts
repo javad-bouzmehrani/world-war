@@ -8,6 +8,11 @@ export const INCOME_OFFLINE_CAP_SECONDS = 24 * 60 * 60;
 export const COUNTRY_MAX_INTEGRITY = 5_000;
 export const COUNTRY_REGEN_PER_DAY = 1_500;
 export const ATTACK_COOLDOWN_SECONDS = 30;
+/** A strike flies: distance / missile speed, clamped so nothing lands instantly. */
+export const MISSILE_MIN_FLIGHT_SECONDS = 12;
+export const MISSILE_MAX_FLIGHT_SECONDS = 900;
+/** Used when a missile type carries no speed of its own. */
+export const DEFAULT_MISSILE_SPEED_KMPS = 120;
 export const MAX_MISSILES_PER_ATTACK = 50;
 export const MAX_ITEMS_PER_PURCHASE = 50;
 export const LEADERBOARD_SIZE = 50;
@@ -135,6 +140,8 @@ export interface GameItem {
 	dailyIncome?: number;
 	/** Missiles: damage dealt to a country when the missile gets through. */
 	damage?: number;
+	/** Missiles: map kilometres per second. A strike's flight time is distance / this. */
+	speedKmPerSec?: number;
 	/** Defenses: how many incoming missiles one unit can stop per battle. */
 	capacity?: number;
 	/** Tanks: damage one unit absorbs before it is destroyed. */
@@ -166,32 +173,77 @@ export const CATALOG: GameItem[] = [
 		price: 600_000_000,
 		dailyIncome: 75_000_000,
 	},
+	// Missiles are real airframes: each carries its own warhead, its own price
+	// and its own speed, so a hypersonic salvo lands long before a cruise one.
 	{
 		id: 'missile_1',
 		kind: 'missile',
-		name: 'Missile M1',
-		nameFa: 'موشک M1',
+		name: 'Fateh-110',
+		nameFa: 'فاتح-۱۱۰',
 		price: 3_000_000,
 		tier: 1,
 		damage: 120,
+		speedKmPerSec: 95,
 	},
 	{
 		id: 'missile_2',
 		kind: 'missile',
-		name: 'Missile M2',
-		nameFa: 'موشک M2',
+		name: 'Iskander-M',
+		nameFa: 'اسکندر-ام',
 		price: 9_000_000,
 		tier: 2,
 		damage: 400,
+		speedKmPerSec: 135,
 	},
 	{
 		id: 'missile_3',
 		kind: 'missile',
-		name: 'Missile M3',
-		nameFa: 'موشک M3',
+		name: 'Fattah-2',
+		nameFa: 'فتاح-۲',
 		price: 20_000_000,
 		tier: 3,
 		damage: 1_000,
+		speedKmPerSec: 250,
+	},
+	{
+		id: 'missile_4',
+		kind: 'missile',
+		name: 'Tomahawk',
+		nameFa: 'تاماهاوک',
+		price: 7_500_000,
+		tier: 2,
+		damage: 360,
+		speedKmPerSec: 55,
+	},
+	{
+		id: 'missile_5',
+		kind: 'missile',
+		name: 'DF-41',
+		nameFa: 'دی‌اف-۴۱',
+		price: 26_000_000,
+		tier: 3,
+		damage: 1_300,
+		speedKmPerSec: 175,
+	},
+	{
+		id: 'missile_6',
+		kind: 'missile',
+		name: 'Minuteman III',
+		nameFa: 'مینوتمن ۳',
+		price: 24_000_000,
+		tier: 3,
+		damage: 1_250,
+		speedKmPerSec: 170,
+	},
+	{
+		id: 'missile_7',
+		kind: 'missile',
+		name: 'BrahMos',
+		nameFa: 'براهموز',
+		price: 8_000_000,
+		tier: 2,
+		damage: 380,
+		speedKmPerSec: 130,
 	},
 	{
 		id: 'defense_1',
@@ -587,6 +639,13 @@ export const LAND_BORDERS: Record<string, string[]> = {
  */
 export const SATELLITE_PRICE = 30_000_000;
 export const SATELLITE_NAME_FA = 'ماهواره جاسوسی';
+/**
+ * The second satellite is a reconnaissance bird: it does not watch cargo, it
+ * watches missiles, so only its owner sees strikes in the air.
+ */
+export const RECON_SATELLITE_PRICE = 40_000_000;
+export const RECON_SATELLITE_NAME = 'KH-11 KENNEN';
+export const RECON_SATELLITE_NAME_FA = 'ماهواره شناسایی KH-11';
 
 /** How long a strike keeps its fighters in the air over the front. */
 export const FIGHTER_WINDOW_SECONDS = 900;

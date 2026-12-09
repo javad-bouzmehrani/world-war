@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { api, buy, join, useFreshDatabase } from './helpers';
+import { api, buy, join, landStrikes, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
 
@@ -10,28 +10,51 @@ async function twoPlayers() {
 	return { attacker, defender };
 }
 
+/** Launches a salvo and returns the launch, which is still in the air. */
+async function fire(token: string, countryId: string, itemId: string, quantity: number) {
+	const response = await api('/api/attacks', {
+		method: 'POST',
+		token,
+		body: { countryId, missiles: [{ itemId, quantity }] },
+	});
+	expect(response.status).toBe(201);
+	return response;
+}
+
+/** Shortens the flight to nothing and returns the impact report. */
+async function impact(token: string) {
+	const landed = await landStrikes(token);
+	expect(landed.status).toBe(200);
+	expect(landed.body.landed).toHaveLength(1);
+	return landed.body.landed[0];
+}
+
 describe('attacking a country', () => {
 	it('damages an undefended country and spends the missiles', async () => {
 		const { attacker } = await twoPlayers();
 		await buy(attacker.token, 'missile_1', 10);
 
-		const response = await api('/api/attacks', {
-			method: 'POST',
-			token: attacker.token,
-			body: { countryId: 'japan', missiles: [{ itemId: 'missile_1', quantity: 10 }] },
-		});
+		const launch = await fire(attacker.token, 'japan', 'missile_1', 10);
+		// The salvo is in the air: it has a flight time and nothing has landed yet.
+		expect(launch.body.arriveAt).toBeGreaterThan(launch.body.launchedAt);
+		expect(launch.body.flightSeconds).toBeGreaterThan(0);
+		expect(launch.body.distanceKm).toBeGreaterThan(5_000);
 
-		expect(response.status).toBe(201);
-		expect(response.body.incoming).toBe(10);
-		expect(response.body.intercepted).toBe(0);
-		// Iran's missile doctrine adds 12% to every warhead: 120 -> 134.
-		expect(response.body.damage).toBe(1_340);
-		expect(response.body.integrityBefore).toBe(5_000);
-		expect(response.body.integrityAfter).toBe(3_660);
-		expect(response.body.captured).toBe(false);
+		const untouched = await api('/api/countries/japan');
+		expect(untouched.body.integrity).toBe(5_000);
 
+		// Missiles are spent at launch, not at impact.
 		const me = await api('/api/me', { token: attacker.token });
 		expect(me.body.inventory).toEqual([]);
+
+		const report = await impact(attacker.token);
+		expect(report.incoming).toBe(10);
+		expect(report.intercepted).toBe(0);
+		// Iran's missile doctrine adds 12% to every warhead: 120 -> 134.
+		expect(report.damage).toBe(1_340);
+		expect(report.integrityBefore).toBe(5_000);
+		expect(report.integrityAfter).toBe(3_660);
+		expect(report.captured).toBe(false);
 
 		const country = await api('/api/countries/japan');
 		expect(country.body.integrity).toBe(3_660);
@@ -42,17 +65,13 @@ describe('attacking a country', () => {
 		await buy(attacker.token, 'missile_1', 20);
 		await buy(defender.token, 'defense_1', 1);
 
-		const response = await api('/api/attacks', {
-			method: 'POST',
-			token: attacker.token,
-			body: { countryId: 'japan', missiles: [{ itemId: 'missile_1', quantity: 20 }] },
-		});
+		await fire(attacker.token, 'japan', 'missile_1', 20);
+		const report = await impact(attacker.token);
 
-		expect(response.status).toBe(201);
 		// Japan's island defense lifts a D1 battery from 15 to 17 interceptions.
-		expect(response.body.intercepted).toBe(17);
-		expect(response.body.damage).toBe(402);
-		expect(response.body.integrityAfter).toBe(4_598);
+		expect(report.intercepted).toBe(17);
+		expect(report.damage).toBe(402);
+		expect(report.integrityAfter).toBe(4_598);
 
 		const defenderState = await api('/api/me', { token: defender.token });
 		expect(defenderState.body.inventory).toEqual([{ itemId: 'defense_1', quantity: 1 }]);
@@ -63,15 +82,12 @@ describe('attacking a country', () => {
 		await buy(attacker.token, 'missile_3', 2);
 		await buy(defender.token, 'defense_1', 1);
 
-		const response = await api('/api/attacks', {
-			method: 'POST',
-			token: attacker.token,
-			body: { countryId: 'japan', missiles: [{ itemId: 'missile_3', quantity: 2 }] },
-		});
+		await fire(attacker.token, 'japan', 'missile_3', 2);
+		const report = await impact(attacker.token);
 
-		expect(response.body.intercepted).toBe(0);
-		expect(response.body.damage).toBe(2_240);
-		expect(response.body.integrityAfter).toBe(2_760);
+		expect(report.intercepted).toBe(0);
+		expect(report.damage).toBe(2_240);
+		expect(report.integrityAfter).toBe(2_760);
 	});
 
 	it('destroys tanks that absorb the damage', async () => {
@@ -79,17 +95,14 @@ describe('attacking a country', () => {
 		await buy(attacker.token, 'missile_2', 1);
 		await buy(defender.token, 'tank_1', 2);
 
-		const response = await api('/api/attacks', {
-			method: 'POST',
-			token: attacker.token,
-			body: { countryId: 'japan', missiles: [{ itemId: 'missile_2', quantity: 1 }] },
-		});
+		await fire(attacker.token, 'japan', 'missile_2', 1);
+		const report = await impact(attacker.token);
 
 		// 448 damage (Iran's warheads) against 400 armour leaves 48 through.
-		expect(response.body.armorAbsorbed).toBe(400);
-		expect(response.body.damage).toBe(48);
-		expect(response.body.tanksLost).toBe(2);
-		expect(response.body.integrityAfter).toBe(4_952);
+		expect(report.armorAbsorbed).toBe(400);
+		expect(report.damage).toBe(48);
+		expect(report.tanksLost).toBe(2);
+		expect(report.integrityAfter).toBe(4_952);
 
 		const defenderState = await api('/api/me', { token: defender.token });
 		expect(defenderState.body.inventory).toEqual([]);
@@ -100,17 +113,13 @@ describe('attacking a country', () => {
 		await buy(attacker.token, 'missile_1', 1);
 		await env.DB.prepare('UPDATE countries SET integrity = 100 WHERE id = ?').bind('japan').run();
 
-		const response = await api('/api/attacks', {
-			method: 'POST',
-			token: attacker.token,
-			body: { countryId: 'japan', missiles: [{ itemId: 'missile_1', quantity: 1 }] },
-		});
+		await fire(attacker.token, 'japan', 'missile_1', 1);
+		const report = await impact(attacker.token);
 
-		expect(response.status).toBe(201);
-		expect(response.body.captured).toBe(true);
-		expect(response.body.ownerIdAfter).toBe(attacker.id);
-		expect(response.body.integrityAfter).toBe(5_000);
-		expect(response.body.defenderEliminated).toBe(true);
+		expect(report.captured).toBe(true);
+		expect(report.ownerIdAfter).toBe(attacker.id);
+		expect(report.integrityAfter).toBe(5_000);
+		expect(report.defenderEliminated).toBe(true);
 
 		const country = await api('/api/countries/japan');
 		expect(country.body.ownerId).toBe(attacker.id);
@@ -141,11 +150,7 @@ describe('attacking a country', () => {
 		const { attacker } = await twoPlayers();
 		await buy(attacker.token, 'missile_1', 5);
 
-		const first = await api('/api/attacks', {
-			method: 'POST',
-			token: attacker.token,
-			body: { countryId: 'japan', missiles: [{ itemId: 'missile_1', quantity: 4 }] },
-		});
+		const first = await fire(attacker.token, 'japan', 'missile_1', 4);
 		expect(first.status).toBe(201);
 
 		const cooldown = await api('/api/attacks', {
@@ -181,6 +186,7 @@ describe('attacking a country', () => {
 		expect(second.status).toBe(201);
 		expect(second.body.id).toBe(first.body.id);
 
+		await landStrikes(attacker.token);
 		const country = await api('/api/countries/japan');
 		expect(country.body.integrity).toBe(4_732);
 	});
@@ -188,11 +194,8 @@ describe('attacking a country', () => {
 	it('lists the battles a player took part in', async () => {
 		const { attacker, defender } = await twoPlayers();
 		await buy(attacker.token, 'missile_1', 2);
-		await api('/api/attacks', {
-			method: 'POST',
-			token: attacker.token,
-			body: { countryId: 'japan', missiles: [{ itemId: 'missile_1', quantity: 2 }] },
-		});
+		await fire(attacker.token, 'japan', 'missile_1', 2);
+		await landStrikes(attacker.token);
 
 		const attackerBattles = await api('/api/attacks', { token: attacker.token });
 		expect(attackerBattles.body.battles).toHaveLength(1);
@@ -201,5 +204,68 @@ describe('attacking a country', () => {
 
 		const defenderBattles = await api('/api/attacks', { token: defender.token });
 		expect(defenderBattles.body.battles).toHaveLength(1);
+	});
+});
+
+describe('missiles in the air', () => {
+	it('shows a salvo only to the attacker and the target until a satellite is bought', async () => {
+		const { attacker, defender } = await twoPlayers();
+		const bystander = await join('Bystander', 'brazil');
+		await buy(attacker.token, 'missile_1', 2);
+
+		await fire(attacker.token, 'japan', 'missile_1', 2);
+
+		const mine = await api('/api/attacks', { token: attacker.token });
+		expect(mine.body.missiles).toHaveLength(1);
+		expect(mine.body.missiles[0].own).toBe(true);
+		expect(mine.body.missiles[0].missiles[0].nameFa).toBe('فاتح-۱۱۰');
+
+		const target = await api('/api/attacks', { token: defender.token });
+		expect(target.body.missiles[0].incoming).toBe(true);
+
+		// A country with no stake and no satellite sees nothing.
+		const outsider = await api('/api/attacks', { token: bystander.token });
+		expect(outsider.body.missiles).toEqual([]);
+
+		const satellite = await api('/api/logistics/satellite', { method: 'POST', token: bystander.token, body: { kind: 'recon' } });
+		expect(satellite.status).toBe(201);
+		expect(satellite.body.name).toBe('KH-11 KENNEN');
+		expect(satellite.body.owned).toBe(true);
+
+		const watcher = await api('/api/attacks', { token: bystander.token });
+		expect(watcher.body.missiles).toHaveLength(1);
+		expect(watcher.body.missiles[0].to.nameFa).toBe('ژاپن');
+	});
+
+	it('gives every missile type its own speed and flight time', async () => {
+		const { attacker } = await twoPlayers();
+		const slow = await join('Slow', 'brazil');
+		await buy(attacker.token, 'missile_4', 1); // Tomahawk: the slowest bird on the shelf
+		await buy(slow.token, 'missile_3', 1); // Fattah-2: hypersonic
+
+		const cruise = await fire(attacker.token, 'japan', 'missile_4', 1);
+		const hypersonic = await fire(slow.token, 'japan', 'missile_3', 1);
+
+		// Brazil is further from Japan than Iran is, and still arrives sooner.
+		expect(cruise.body.distanceKm).toBeLessThan(hypersonic.body.distanceKm);
+		expect(cruise.body.speedKmPerSec).toBe(55);
+		expect(hypersonic.body.speedKmPerSec).toBe(250);
+		expect(hypersonic.body.flightSeconds).toBeLessThan(cruise.body.flightSeconds);
+	});
+
+	it('does not let an old salvo bomb the country it now owns', async () => {
+		const { attacker } = await twoPlayers();
+		await buy(attacker.token, 'missile_1', 1);
+		await env.DB.prepare('UPDATE countries SET integrity = 100 WHERE id = ?').bind('japan').run();
+
+		await fire(attacker.token, 'japan', 'missile_1', 1);
+		// The country changes hands before the salvo arrives.
+		await env.DB.prepare('UPDATE countries SET owner_id = ? WHERE id = ?').bind(attacker.id, 'japan').run();
+
+		const landed = await landStrikes(attacker.token);
+		expect(landed.body.landed).toEqual([]);
+
+		const country = await api('/api/countries/japan');
+		expect(country.body.integrity).toBe(100);
 	});
 });

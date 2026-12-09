@@ -1,4 +1,13 @@
-import { ATTACK_COOLDOWN_SECONDS, BATTERY_LOSS_DAMAGE_SHARE, MASS_CASUALTY_SHARE, MAX_MISSILES_PER_ATTACK, getItem } from '../config';
+import {
+	ATTACK_COOLDOWN_SECONDS,
+	BATTERY_LOSS_DAMAGE_SHARE,
+	DEFAULT_MISSILE_SPEED_KMPS,
+	MASS_CASUALTY_SHARE,
+	MAX_MISSILES_PER_ATTACK,
+	MISSILE_MAX_FLIGHT_SECONDS,
+	MISSILE_MIN_FLIGHT_SECONDS,
+	getItem,
+} from '../config';
 import { findCountry, listInventory, type CountryRow, type MissileLaunch, type PlayerRow } from '../db';
 import { badRequest, forbidden, notFound, tooManyRequests } from '../http/errors';
 import {
@@ -10,8 +19,17 @@ import {
 import { NEUTRAL_EFFECTS, applyPct, captureThreshold } from './country-effects';
 import { changeWorldStanding, relationOf, setAtWar, setTrust } from './diplomacy';
 import { accrueIncome, projectedIntegrity } from './economy';
+import { countryPoint, greatCircleKm } from './logistics';
 import { activeNews, newsEffectsFor, spawnNews } from './news';
-import { addCivilianDeaths, recordAtrocity, strikeTargets, warEffectsFor, type StrikeHit, type StrikeTargetInput } from './war';
+import {
+	addCivilianDeaths,
+	recordAtrocity,
+	strikeTargets,
+	validateStrikeTargets,
+	warEffectsFor,
+	type StrikeHit,
+	type StrikeTargetInput,
+} from './war';
 import { recordWarLosses } from './people';
 import { settleCountryLoss } from './players';
 import { profileOfCountry } from './profiles';
@@ -148,12 +166,61 @@ export interface BattleOutcome {
 	targets: StrikeHit[];
 }
 
+/** One airframe in a salvo, with the damage it was rolled for at launch. */
+interface SalvoEntry {
+	itemId: string;
+	tier: number;
+	damage: number;
+}
+
+interface StrikePayload {
+	launches: MissileLaunch[];
+	salvo: SalvoEntry[];
+}
+
+interface StrikeRow {
+	id: string;
+	attacker_id: string;
+	defender_id: string | null;
+	attacker_country: string;
+	target_country: string;
+	missiles_json: string;
+	targets_json: string | null;
+	surprise: number;
+	launched_at: number;
+	arrive_at: number;
+	distance_km: number;
+	speed_kmps: number;
+	resolved_at: number | null;
+	battle_id: string | null;
+	damage: number | null;
+}
+
+/** What the launch endpoint returns: a salvo that is still in the air. */
+export interface StrikeLaunch {
+	id: string;
+	launchedAt: number;
+	arriveAt: number;
+	flightSeconds: number;
+	distanceKm: number;
+	speedKmPerSec: number;
+	country: { id: string; name: string; nameFa: string };
+	missiles: { itemId: string; name: string; nameFa: string; quantity: number; speedKmPerSec: number }[];
+	surprise: boolean;
+}
+
+/**
+ * A strike leaves the silo the moment it is ordered, and lands later: the
+ * flight time is the real great-circle distance to the target divided by the
+ * speed of the slowest airframe in the salvo. Missiles are spent at launch,
+ * and the damage waits for the impact.
+ */
 export async function launchAttack(
 	db: D1Database,
 	attackerInput: PlayerRow,
 	request: AttackRequest,
 	now: number,
-): Promise<BattleOutcome> {
+): Promise<StrikeLaunch> {
 	const { player: attacker, effects: attackerEffects, news: attackerNews } = await accrueIncome(db, attackerInput, now);
 	const cooldownSeconds = Math.round(applyPct(ATTACK_COOLDOWN_SECONDS, attackerEffects.cooldownPct));
 
@@ -173,9 +240,10 @@ export async function launchAttack(
 	// at war with you is war; a strike on a neutral with no declaration is a
 	// surprise attack, and the world remembers it.
 	const attackerCountry = attacker.capital_country_id;
-	const surprise = request.declared === true ? false : attackerCountry ? await isSurpriseAttack(db, attackerCountry, country.id) : true;
+	if (!attackerCountry) throw badRequest('Choose a country before launching missiles');
+	const surprise = request.declared === true ? false : await isSurpriseAttack(db, attackerCountry, country.id);
 
-	if (attackerCountry && defenderId) {
+	if (defenderId) {
 		if (request.declared === true) {
 			await declareWar(db, attacker, attackerCountry, country.id, now);
 			await changeWorldStanding(db, attacker.id, -DECLARED_WAR_STANDING_COST, now);
@@ -186,10 +254,10 @@ export async function launchAttack(
 			await changeWorldStanding(db, attacker.id, -ATTACK_STANDING_COST, now);
 		}
 	}
-	const wasSurprise = surprise;
 
 	const available = new Map((await listInventory(db, attacker.id)).map((row) => [row.itemId, row.quantity]));
-	const missiles: IncomingMissile[] = [];
+	const salvo: SalvoEntry[] = [];
+	const missiles: StrikeLaunch['missiles'] = [];
 
 	for (const launch of request.missiles) {
 		const item = getItem(launch.itemId);
@@ -200,14 +268,100 @@ export async function launchAttack(
 		}
 		for (let i = 0; i < launch.quantity; i++) {
 			const damage = applyPct(applyPct(item.damage ?? 0, attackerEffects.damagePct), attackerNews.damagePct ?? 0);
-			missiles.push({ tier: item.tier ?? 1, damage });
+			salvo.push({ itemId: launch.itemId, tier: item.tier ?? 1, damage });
 		}
+		missiles.push({
+			itemId: launch.itemId,
+			name: item.name,
+			nameFa: item.nameFa,
+			quantity: launch.quantity,
+			speedKmPerSec: item.speedKmPerSec ?? DEFAULT_MISSILE_SPEED_KMPS,
+		});
 	}
 
-	if (missiles.length === 0) throw badRequest('Send at least one missile');
-	if (missiles.length > MAX_MISSILES_PER_ATTACK) {
+	if (salvo.length === 0) throw badRequest('Send at least one missile');
+	if (salvo.length > MAX_MISSILES_PER_ATTACK) {
 		throw badRequest(`At most ${MAX_MISSILES_PER_ATTACK} missiles can be sent in one attack`);
 	}
+	await validateStrikeTargets(db, country.id, request.targets ?? []);
+
+	// The salvo flies together, so the slowest airframe sets the arrival time.
+	const speedKmPerSec = Math.min(...missiles.map((entry) => entry.speedKmPerSec));
+	const from = await countryPoint(db, attackerCountry);
+	const to = await countryPoint(db, country.id);
+	const distanceKm = from && to ? Math.max(1, greatCircleKm(from, to)) : 6_000;
+	const flightSeconds = Math.min(
+		MISSILE_MAX_FLIGHT_SECONDS,
+		Math.max(MISSILE_MIN_FLIGHT_SECONDS, Math.round(distanceKm / speedKmPerSec)),
+	);
+	const arriveAt = now + flightSeconds;
+	const id = crypto.randomUUID();
+	const payload: StrikePayload = {
+		launches: request.missiles.map((launch) => ({ itemId: launch.itemId, quantity: launch.quantity })),
+		salvo,
+	};
+
+	const statements: D1PreparedStatement[] = request.missiles.map((launch) =>
+		db
+			.prepare('UPDATE inventory SET quantity = quantity - ? WHERE player_id = ? AND item_id = ?')
+			.bind(launch.quantity, attacker.id, launch.itemId),
+	);
+	statements.push(
+		db
+			.prepare(
+				`INSERT INTO missile_strikes (id, attacker_id, defender_id, attacker_country, target_country, missiles_json,
+				 targets_json, surprise, launched_at, arrive_at, distance_km, speed_kmps)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			)
+			.bind(
+				id,
+				attacker.id,
+				defenderId,
+				attackerCountry,
+				country.id,
+				JSON.stringify(payload),
+				request.targets && request.targets.length > 0 ? JSON.stringify(request.targets) : null,
+				surprise ? 1 : 0,
+				now,
+				arriveAt,
+				distanceKm,
+				speedKmPerSec,
+			),
+	);
+	// The cooldown starts with the launch, not with the impact.
+	statements.push(db.prepare('UPDATE players SET last_attack_at = ? WHERE id = ?').bind(now, attacker.id));
+	await db.batch(statements);
+
+	return {
+		id,
+		launchedAt: now,
+		arriveAt,
+		flightSeconds,
+		distanceKm,
+		speedKmPerSec,
+		country: { id: country.id, name: country.name, nameFa: country.name_fa },
+		missiles,
+		surprise,
+	};
+}
+
+/**
+ * The impact of a strike that has arrived: the same barrage the game always
+ * resolved, only now it runs when the missiles get there. Returns null when
+ * the target has already changed hands, so an old salvo does not bomb its own
+ * new owner.
+ */
+async function resolveStrikeRow(db: D1Database, row: StrikeRow, now: number): Promise<BattleOutcome | null> {
+	const country = await findCountry(db, row.target_country);
+	if (!country) return null;
+	const attacker = { id: row.attacker_id };
+	if (country.owner_id === attacker.id) return null;
+
+	const payload = JSON.parse(row.missiles_json) as StrikePayload;
+	const missiles: IncomingMissile[] = payload.salvo.map((entry) => ({ tier: entry.tier, damage: entry.damage }));
+	const defenderId = country.owner_id ?? row.defender_id;
+	const wasSurprise = row.surprise === 1;
+	const targets = (row.targets_json ? JSON.parse(row.targets_json) : []) as NonNullable<AttackRequest['targets']>;
 
 	const defenderInventory = defenderId ? await listInventory(db, defenderId) : [];
 	// The country being hit defends with its own sheet: its land, its army, its traits,
@@ -247,12 +401,7 @@ export async function launchAttack(
 	// report shows and the number the battle row keeps.
 	const finalIntegrity = captured ? country.max_integrity : integrityAfter;
 	const battleId = crypto.randomUUID();
-
-	const statements: D1PreparedStatement[] = request.missiles.map((launch) =>
-		db
-			.prepare('UPDATE inventory SET quantity = quantity - ? WHERE player_id = ? AND item_id = ?')
-			.bind(launch.quantity, attacker.id, launch.itemId),
-	);
+	const statements: D1PreparedStatement[] = [];
 
 	let tanksToRemove = resolution.tanksLost;
 	const tankRows = defenderInventory
@@ -326,7 +475,7 @@ export async function launchAttack(
 	// Rubble on the ground keeps hurting the country long after the smoke clears.
 	const strike = await strikeTargets(db, {
 		countryId: country.id,
-		targets: request.targets ?? [],
+		targets,
 		missiles: resolution.surviving,
 		now,
 	});
@@ -347,11 +496,7 @@ export async function launchAttack(
 		);
 	}
 
-	statements.push(
-		db
-			.prepare('UPDATE players SET last_attack_at = ?, attacks_won = attacks_won + ? WHERE id = ?')
-			.bind(now, captured ? 1 : 0, attacker.id),
-	);
+	statements.push(db.prepare('UPDATE players SET attacks_won = attacks_won + ? WHERE id = ?').bind(captured ? 1 : 0, attacker.id));
 
 	if (captured && defenderId) {
 		statements.push(db.prepare('UPDATE players SET attacks_lost = attacks_lost + 1 WHERE id = ?').bind(defenderId));
@@ -370,7 +515,7 @@ export async function launchAttack(
 				defenderId,
 				country.id,
 				now,
-				JSON.stringify(request.missiles),
+				JSON.stringify(payload.launches),
 				resolution.intercepted,
 				resolution.rawDamage,
 				resolution.damage,
@@ -437,6 +582,100 @@ export async function launchAttack(
 		defenderEliminated,
 		targets: strike.hits,
 	};
+}
+
+export interface StrikeView {
+	id: string;
+	own: boolean;
+	incoming: boolean;
+	from: { id: string; name: string; nameFa: string };
+	to: { id: string; name: string; nameFa: string };
+	launchedAt: number;
+	arriveAt: number;
+	secondsLeft: number;
+	distanceKm: number;
+	speedKmPerSec: number;
+	missiles: { itemId: string; nameFa: string; quantity: number }[];
+	resolved: boolean;
+	damage: number | null;
+}
+
+/**
+ * Resolves every salvo whose flight time is over. Called from the game's read
+ * endpoints, so the war keeps moving while players watch the map. Each row is
+ * claimed with a conditional update, so two readers never hit the same strike
+ * and a landing is applied exactly once.
+ */
+export async function resolveDueStrikes(db: D1Database, now: number, limit = 20): Promise<BattleOutcome[]> {
+	const { results } = await db
+		.prepare('SELECT * FROM missile_strikes WHERE resolved_at IS NULL AND arrive_at <= ? ORDER BY arrive_at LIMIT ?')
+		.bind(now, limit)
+		.all<StrikeRow>();
+	const outcomes: BattleOutcome[] = [];
+	for (const row of results) {
+		const claim = await db
+			.prepare('UPDATE missile_strikes SET resolved_at = ? WHERE id = ? AND resolved_at IS NULL')
+			.bind(now, row.id)
+			.run();
+		if (!claim.meta.changes) continue;
+		const outcome = await resolveStrikeRow(db, row, now);
+		if (!outcome) continue;
+		await db
+			.prepare('UPDATE missile_strikes SET battle_id = ?, damage = ? WHERE id = ?')
+			.bind(outcome.id, outcome.damage, row.id)
+			.run();
+		outcomes.push(outcome);
+	}
+	return outcomes;
+}
+
+/**
+ * The missiles the player is allowed to see: their own salvoes, the ones
+ * heading at them, and — with the reconnaissance satellite — every strike in
+ * the air. Landings stay on the map for five minutes.
+ */
+export async function listStrikes(db: D1Database, player: PlayerRow, now: number, seeAll: boolean): Promise<StrikeView[]> {
+	const { results } = await db
+		.prepare(
+			`SELECT s.*, a.name AS attacker_name, a.capital_country_id AS attacker_capital,
+			        ac.name AS from_name, ac.name_fa AS from_name_fa,
+			        tc.name AS to_name, tc.name_fa AS to_name_fa
+			 FROM missile_strikes s
+			 JOIN players a ON a.id = s.attacker_id
+			 LEFT JOIN countries ac ON ac.id = s.attacker_country
+			 JOIN countries tc ON tc.id = s.target_country
+			 WHERE (s.resolved_at IS NULL OR s.resolved_at > ?)
+			   AND (s.attacker_id = ? OR s.target_country = ? OR ? = 1)
+			 ORDER BY s.arrive_at ASC
+			 LIMIT 40`,
+		)
+		.bind(now - 300, player.id, player.capital_country_id ?? '', seeAll ? 1 : 0)
+		.all<StrikeRow & { attacker_name: string; attacker_capital: string; from_name: string; from_name_fa: string; to_name: string; to_name_fa: string }>();
+
+	return results.map((row) => {
+		const payload = JSON.parse(row.missiles_json) as StrikePayload;
+		const names = new Map<string, number>();
+		for (const launch of payload.launches) names.set(launch.itemId, (names.get(launch.itemId) ?? 0) + launch.quantity);
+		return {
+			id: row.id,
+			own: row.attacker_id === player.id,
+			incoming: row.target_country === player.capital_country_id,
+			from: { id: row.attacker_country, name: row.from_name ?? row.attacker_country, nameFa: row.from_name_fa ?? row.attacker_country },
+			to: { id: row.target_country, name: row.to_name, nameFa: row.to_name_fa },
+			launchedAt: row.launched_at,
+			arriveAt: row.arrive_at,
+			secondsLeft: Math.max(0, row.arrive_at - now),
+			distanceKm: row.distance_km,
+			speedKmPerSec: row.speed_kmps,
+			missiles: [...names.entries()].map(([itemId, quantity]) => ({
+				itemId,
+				nameFa: getItem(itemId)?.nameFa ?? itemId,
+				quantity,
+			})),
+			resolved: row.resolved_at !== null,
+			damage: row.damage,
+		};
+	});
 }
 
 export interface BattleReport {

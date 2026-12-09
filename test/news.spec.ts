@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { spawnNews } from '../src/services/news';
-import { api, buy, join, useFreshDatabase } from './helpers';
+import { api, buy, join, landStrikes, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
 
@@ -116,13 +116,14 @@ describe('the news desk', () => {
 		await buy(attacker.token, 'missile_1', 1);
 		await env.DB.prepare('UPDATE countries SET integrity = 100 WHERE id = ?').bind('japan').run();
 
-		const response = await api('/api/attacks', {
+		await api('/api/attacks', {
 			method: 'POST',
 			token: attacker.token,
 			body: { countryId: 'japan', missiles: [{ itemId: 'missile_1', quantity: 1 }] },
 		});
+		const landed = await landStrikes(attacker.token);
 
-		expect(response.body.captured).toBe(true);
+		expect(landed.body.landed[0].captured).toBe(true);
 		const story = await env.DB.prepare(
 			"SELECT country_id, severity FROM news_events WHERE template = 'war-economy'",
 		).first<{ country_id: string; severity: number }>();

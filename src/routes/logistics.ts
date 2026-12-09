@@ -8,6 +8,7 @@ import { requirePlayer } from '../auth';
 import { idempotent } from '../http/idempotency';
 import { json } from '../http/responses';
 import type { Router } from '../http/router';
+import { requireObject } from '../http/validate';
 import { buySatellite, logisticsView, tickShipments } from '../services/logistics';
 
 export function registerLogisticsRoutes(router: Router): void {
@@ -21,10 +22,12 @@ export function registerLogisticsRoutes(router: Router): void {
 	router.post('/api/logistics/satellite', async (c) => {
 		const player = await requirePlayer(c);
 		const now = Math.floor(Date.now() / 1000);
+		const body = requireObject(c.body ?? {});
+		const kind = body.kind === 'recon' ? 'recon' : 'logistics';
 
-		return idempotent(c, player.id, { satellite: true }, now, async () => ({
+		return idempotent(c, player.id, { satellite: kind }, now, async () => ({
 			status: 201,
-			body: await buySatellite(c.env.DB, player, now),
+			body: await buySatellite(c.env.DB, player, now, kind),
 		}));
 	});
 }

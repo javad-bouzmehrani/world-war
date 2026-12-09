@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { TRAIT_POWER, TRAIT_POWER_TOLERANCE } from '../src/config';
 import { COUNTRY_TRAITS, TRAITS, findTrait, traitPower } from '../src/country-traits';
-import { api, buy, join, useFreshDatabase } from './helpers';
+import { api, buy, join, landStrikes, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
 
@@ -167,12 +167,14 @@ describe('traits in war', () => {
 			token: attacker.token,
 			body: { countryId: 'poland', missiles: [{ itemId: 'missile_1', quantity: 1 }] },
 		});
-
 		expect(battle.status).toBe(201);
-		expect(battle.body.damage).toBe(134);
+
+		const landed = await landStrikes(attacker.token);
+		const report = landed.body.landed[0];
+		expect(report.damage).toBe(134);
 		// 566 is below Poland's 600 resistance, so the country changes hands.
-		expect(battle.body.captured).toBe(true);
-		expect(battle.body.integrityAfter).toBe(5_000);
+		expect(report.captured).toBe(true);
+		expect(report.integrityAfter).toBe(5_000);
 	});
 
 	it('does not capture a country without resistance at the same integrity', async () => {
@@ -186,10 +188,12 @@ describe('traits in war', () => {
 			token: attacker.token,
 			body: { countryId: 'canada', missiles: [{ itemId: 'missile_1', quantity: 1 }] },
 		});
-
 		expect(battle.status).toBe(201);
-		expect(battle.body.integrityAfter).toBe(566);
-		expect(battle.body.captured).toBe(false);
+
+		const landed = await landStrikes(attacker.token);
+		const report = landed.body.landed[0];
+		expect(report.integrityAfter).toBe(566);
+		expect(report.captured).toBe(false);
 	});
 
 	it('removes a player who loses their last country, inventory included', async () => {
@@ -199,13 +203,15 @@ describe('traits in war', () => {
 		await env.DB.prepare('UPDATE countries SET integrity = 10 WHERE id = ?').bind('canada').run();
 
 		await buy(attacker.token, 'missile_1', 1);
-		const battle = await api('/api/attacks', {
+		await api('/api/attacks', {
 			method: 'POST',
 			token: attacker.token,
 			body: { countryId: 'canada', missiles: [{ itemId: 'missile_1', quantity: 1 }] },
 		});
-		expect(battle.body.captured).toBe(true);
-		expect(battle.body.defenderEliminated).toBe(true);
+		const landed = await landStrikes(attacker.token);
+		const report = landed.body.landed[0];
+		expect(report.captured).toBe(true);
+		expect(report.defenderEliminated).toBe(true);
 
 		expect((await api('/api/me', { token: defender.token })).status).toBe(401);
 		const players = await env.DB.prepare('SELECT COUNT(*) AS n FROM players WHERE id = ?')
@@ -226,13 +232,14 @@ describe('traits in war', () => {
 		await env.DB.prepare('UPDATE countries SET integrity = 10 WHERE id = ?').bind('japan').run();
 
 		await buy(attacker.token, 'missile_1', 1);
-		const battle = await api('/api/attacks', {
+		await api('/api/attacks', {
 			method: 'POST',
 			token: attacker.token,
 			body: { countryId: 'japan', missiles: [{ itemId: 'missile_1', quantity: 1 }] },
 		});
+		const landed = await landStrikes(attacker.token);
 
-		expect(battle.body.defenderEliminated).toBe(false);
+		expect(landed.body.landed[0].defenderEliminated).toBe(false);
 		const me = await api('/api/me', { token: defender.token });
 		expect(me.status).toBe(200);
 		expect(me.body.capitalCountryId).toBe('canada');

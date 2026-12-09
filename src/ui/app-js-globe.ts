@@ -462,7 +462,7 @@ export const APP_JS_GLOBE = String.raw`
 		provinceSource: null,
 		shapes: null,
 		shapesTick: 0,
-		filters: { provinces: true, routes: true, sea: true, land: true, air: true }
+		filters: { provinces: true, routes: true, sea: true, land: true, air: true, missiles: true }
 	};
 
 	function globeLayerLoad(force) {
@@ -474,6 +474,13 @@ export const APP_JS_GLOBE = String.raw`
 				layer.data = data || null;
 				layer.loadedAt = Date.now();
 				layer.spots = null;
+				// Missiles travel on their own clock: they come from the war desk,
+				// not from the freight list, and only arrive if the player may see them.
+				return api('/attacks?limit=20')
+					.then(function (war) {
+						if (layer.data) layer.data.missiles = war.missiles || [];
+					})
+					.catch(function () {});
 			})
 			.catch(function () {
 				// Keep the last snapshot on the globe and try again next cycle.
@@ -488,22 +495,43 @@ export const APP_JS_GLOBE = String.raw`
 	function globeLayerChrome() {
 		var sat = document.getElementById('globe-sat');
 		var data = layer.data;
-		if (sat) {
-			if (!data) {
-				sat.innerHTML = '<span class="globe__satnote">لایهٔ ترافیک در حال بارگذاری…</span>';
-			} else if (data.satellite && data.satellite.owned) {
-				sat.innerHTML =
-					'<span class="globe__satnote is-live">ماهواره در مدار · ' +
-					fmt.format((data.shipments || []).length) +
-					' محمولهٔ در راه</span>';
-			} else {
-				sat.innerHTML =
-					'<span class="globe__satnote">بدون ماهواره فقط محموله‌های خودت را می‌بینی.</span>' +
-					'<button type="button" class="globe__buy" data-globe-buy="satellite">خرید ماهواره · ' +
-					money(data.satellite.price) +
-					'</button>';
-			}
+		if (!sat) return;
+		if (!data) {
+			sat.innerHTML = '<span class="globe__satnote">لایهٔ ترافیک در حال بارگذاری…</span>';
+			return;
 		}
+		var sats = data.satellites || (data.satellite ? [data.satellite] : []);
+		var logistics = sats[0] || null;
+		var recon = sats[1] || null;
+		var parts = [];
+		if (logistics && logistics.owned) {
+			parts.push(
+				'<span class="globe__satnote is-live">ماهواره جاسوسی در مدار · ' +
+					fmt.format((data.shipments || []).length) +
+					' محمولهٔ در راه</span>',
+			);
+		} else if (logistics) {
+			parts.push(
+				'<span class="globe__satnote">بدون ماهواره فقط محموله‌های خودت را می‌بینی.</span>' +
+					'<button type="button" class="globe__buy" data-globe-buy="logistics">ماهواره جاسوسی · ' +
+					money(logistics.price) +
+					'</button>',
+			);
+		}
+		var missiles = (data.missiles || []).length;
+		if (recon && recon.owned) {
+			parts.push(
+				'<span class="globe__satnote is-live">KH-11 KENNEN · ' + fmt.format(missiles) + ' موشک در پرواز</span>',
+			);
+		} else if (recon) {
+			parts.push(
+				'<span class="globe__satnote">موشک‌های دیگران را نمی‌بینی.</span>' +
+					'<button type="button" class="globe__buy" data-globe-buy="recon">ماهواره شناسایی KH-11 · ' +
+					money(recon.price) +
+					'</button>',
+			);
+		}
+		sat.innerHTML = parts.join('');
 	}
 
 	function globeAnchorOf(id) {
@@ -938,9 +966,50 @@ export const APP_JS_GLOBE = String.raw`
 		}
 	}
 
+	/**
+	 * Missiles on the map: a dashed great-circle from the silo to the target,
+	 * with the warhead where it is right now and a short smoke tail behind it.
+	 */
+	function globeMissiles(ctx, cx, cy, radius, nowSec) {
+		if (!layer.filters.missiles) return;
+		var list = (layer.data && layer.data.missiles) || [];
+		for (var i = 0; i < list.length; i++) {
+			var strike = list[i];
+			var from = globeAnchorOf(strike.from.id);
+			var to = globeAnchorOf(strike.to.id);
+			if (!from || !to) continue;
+			var lane = globeLaneOf({}, from, to);
+			var span = strike.arriveAt - strike.launchedAt;
+			var t = span > 0 ? (nowSec - strike.launchedAt) / span : 1;
+			t = Math.max(0, Math.min(1, t));
+			var color = strike.incoming && !strike.own ? '#f87171' : '#fbbf24';
+			globePathLane(ctx, lane, t, radius, cx, cy, 1.4, color, [2, 3], 0.8);
+			var point = globeLaneXY(lane, t, radius, cx, cy);
+			if (!point) continue;
+			var tail = globeLaneXY(lane, Math.max(0, t - 0.05), radius, cx, cy);
+			ctx.save();
+			if (tail) {
+				ctx.strokeStyle = color;
+				ctx.globalAlpha = 0.4;
+				ctx.lineWidth = Math.max(1, radius / 160);
+				ctx.beginPath();
+				ctx.moveTo(tail[0], tail[1]);
+				ctx.lineTo(point[0], point[1]);
+				ctx.stroke();
+			}
+			ctx.globalAlpha = 0.95;
+			ctx.fillStyle = color;
+			ctx.beginPath();
+			ctx.arc(point[0], point[1], Math.max(2, radius / 95), 0, Math.PI * 2);
+			ctx.fill();
+			ctx.restore();
+		}
+	}
+
 	function globeDrawTraffic(ctx, cx, cy, radius, nowSec) {
 		if (!layer.data) return;
 		globeConvoys(ctx, cx, cy, radius, nowSec);
+		globeMissiles(ctx, cx, cy, radius, nowSec);
 	}
 
 	function globeFrame(now) {
@@ -1227,10 +1296,11 @@ export const APP_JS_GLOBE = String.raw`
 				}
 				var buy = target && target.closest ? target.closest('[data-globe-buy]') : null;
 				if (buy) {
+					var kind = buy.getAttribute('data-globe-buy') || 'logistics';
 					buy.disabled = true;
-					api('/logistics/satellite', { method: 'POST', body: {} })
+					api('/logistics/satellite', { method: 'POST', body: { kind: kind } })
 						.then(function () {
-							toast('ماهواره در مدار است؛ حالا ترافیک کل جهان را می‌بینی.');
+							toast(kind === 'recon' ? 'KH-11 KENNEN در مدار است؛ حالا موشک‌های کل جهان را می‌بینی.' : 'ماهواره در مدار است؛ حالا ترافیک کل جهان را می‌بینی.');
 							globeLayerLoad(true);
 						})
 						.catch(function (error) {

@@ -18,6 +18,10 @@ import {
 	FIGHTER_WINDOW_SECONDS,
 	LANDLOCKED_COUNTRIES,
 	LAND_BORDERS,
+	RECON_SATELLITE_NAME,
+	RECON_SATELLITE_NAME_FA,
+	RECON_SATELLITE_PRICE,
+	SATELLITE_NAME_FA,
 	SATELLITE_PRICE,
 	CARGO_TIME_SCALE,
 } from '../config';
@@ -134,32 +138,50 @@ export function modeViews(): ModeView[] {
 	}));
 }
 
+export type SatelliteKind = 'logistics' | 'recon';
+
 export interface SatelliteView {
+	kind: SatelliteKind;
+	name: string;
+	nameFa: string;
 	owned: boolean;
 	price: number;
 	boughtAt: number | null;
 }
 
-export async function satelliteOf(db: D1Database, playerId: string): Promise<SatelliteView> {
+/** Two birds are for sale: one watches cargo, one watches missiles. */
+const SATELLITE_SPECS: Record<SatelliteKind, { name: string; nameFa: string; price: number }> = {
+	logistics: { name: 'Logistics watch', nameFa: SATELLITE_NAME_FA, price: SATELLITE_PRICE },
+	recon: { name: RECON_SATELLITE_NAME, nameFa: RECON_SATELLITE_NAME_FA, price: RECON_SATELLITE_PRICE },
+};
+
+export async function satelliteOf(db: D1Database, playerId: string, kind: SatelliteKind = 'logistics'): Promise<SatelliteView> {
 	const row = await db
-		.prepare('SELECT bought_at FROM satellites WHERE player_id = ?')
-		.bind(playerId)
+		.prepare('SELECT bought_at FROM satellites WHERE player_id = ? AND kind = ?')
+		.bind(playerId, kind)
 		.first<{ bought_at: number }>();
-	return { owned: row !== null && row !== undefined, price: SATELLITE_PRICE, boughtAt: row?.bought_at ?? null };
+	const spec = SATELLITE_SPECS[kind];
+	return { kind, ...spec, owned: row !== null && row !== undefined, boughtAt: row?.bought_at ?? null };
 }
 
-/** One satellite per player, wired to their own country. */
-export async function buySatellite(db: D1Database, player: PlayerRow, now: number): Promise<SatelliteView> {
+/** One satellite of each kind per player, wired to their own country. */
+export async function buySatellite(
+	db: D1Database,
+	player: PlayerRow,
+	now: number,
+	kind: SatelliteKind = 'logistics',
+): Promise<SatelliteView> {
 	if (!player.capital_country_id) throw conflict('برای خرید ماهواره اول باید کشور داشته باشی.');
-	const existing = await satelliteOf(db, player.id);
-	if (existing.owned) throw conflict('ماهواره داری.');
-	if (player.money < SATELLITE_PRICE) throw insufficientFunds('پول کافی برای خرید ماهواره نداری.');
-	await db.prepare('UPDATE players SET money = money - ? WHERE id = ?').bind(SATELLITE_PRICE, player.id).run();
+	const spec = SATELLITE_SPECS[kind];
+	const existing = await satelliteOf(db, player.id, kind);
+	if (existing.owned) throw conflict(kind === 'recon' ? 'ماهواره شناسایی داری.' : 'ماهواره داری.');
+	if (player.money < spec.price) throw insufficientFunds('پول کافی برای خرید ماهواره نداری.');
+	await db.prepare('UPDATE players SET money = money - ? WHERE id = ?').bind(spec.price, player.id).run();
 	await db
-		.prepare('INSERT INTO satellites (player_id, country_id, bought_at) VALUES (?, ?, ?)')
-		.bind(player.id, player.capital_country_id, now)
+		.prepare('INSERT INTO satellites (player_id, kind, country_id, bought_at) VALUES (?, ?, ?, ?)')
+		.bind(player.id, kind, player.capital_country_id, now)
 		.run();
-	return { owned: true, price: SATELLITE_PRICE, boughtAt: now };
+	return { kind, ...spec, owned: true, boughtAt: now };
 }
 
 export interface ShipmentRow {
@@ -388,6 +410,7 @@ export interface ProvinceView {
 export interface LogisticsView {
 	now: number;
 	satellite: SatelliteView;
+	satellites: SatelliteView[];
 	modes: ModeView[];
 	shipments: ShipmentView[];
 	fighters: FighterView[];
@@ -402,7 +425,8 @@ export interface LogisticsView {
  * a player only ever sees their own cargo.
  */
 export async function logisticsView(db: D1Database, player: PlayerRow, now: number): Promise<LogisticsView> {
-	const satellite = await satelliteOf(db, player.id);
+	const satellite = await satelliteOf(db, player.id, 'logistics');
+	const satellites = [satellite, await satelliteOf(db, player.id, 'recon')];
 
 	const { results: shipments } = await db
 		.prepare(
@@ -443,6 +467,7 @@ export async function logisticsView(db: D1Database, player: PlayerRow, now: numb
 	return {
 		now,
 		satellite,
+		satellites,
 		modes: modeViews(),
 		shipments: shipments.map((row) => toShipmentView(row, player.id, now)),
 		fighters: satellite.owned ? await fightersInAir(db, now) : [],

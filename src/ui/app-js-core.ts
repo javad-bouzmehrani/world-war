@@ -37,6 +37,8 @@ export const APP_JS_CORE = String.raw`
 		shop: null,
 		countries: null,
 		battles: null,
+		missiles: null,
+		warTimer: null,
 		board: null,
 		tab: 'command',
 		err: {},

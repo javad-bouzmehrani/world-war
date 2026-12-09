@@ -2,14 +2,18 @@ import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { MASS_CASUALTY_SHARE, SOLDIERS_PER_TANK } from '../src/config';
 import { spawnNews } from '../src/services/news';
-import { api, buy, join, useFreshDatabase } from './helpers';
+import { api, buy, join, landStrikes, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
 
 const now = () => Math.floor(Date.now() / 1000);
 
+/** Fires a salvo, lands it, and hands back the impact report. */
 async function strike(token: string, countryId: string, missiles: { itemId: string; quantity: number }[]) {
-	return api('/api/attacks', { method: 'POST', token, body: { countryId, missiles } });
+	const launch = await api('/api/attacks', { method: 'POST', token, body: { countryId, missiles } });
+	if (launch.status !== 201) return launch;
+	const landed = await landStrikes(token);
+	return { status: launch.status, body: landed.body.landed[0] };
 }
 
 describe('the people of a country', () => {

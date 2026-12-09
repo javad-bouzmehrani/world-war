@@ -65,7 +65,7 @@ export const APP_JS_ACTIONS = String.raw`
 				' data-action="pick-missile" data-item="' + esc(entry.item.id) + '">' +
 				'<div class="pick__main"><div class="pick__name">' + esc(entry.item.nameFa) + '</div>' +
 				'<div class="pick__meta">آسیب ' + fmt.format(entry.item.damage) + ' · رده ' + fmt.format(entry.item.tier) +
-				' · موجودی ' + fmt.format(entry.owned) + '</div></div>' +
+				' · سرعت ' + fmt.format(entry.item.speedKmPerSec || 0) + ' · موجودی ' + fmt.format(entry.owned) + '</div></div>' +
 				(isOn ? '<span class="chip chip--accent">انتخاب شده</span>' : '') +
 				'</button>';
 		}
@@ -88,24 +88,31 @@ export const APP_JS_ACTIONS = String.raw`
 		);
 	}
 
+	function flightLabel(seconds) {
+		if (seconds < 60) return fmt.format(seconds) + ' ثانیه';
+		var minutes = Math.floor(seconds / 60);
+		var rest = seconds % 60;
+		return fmt.format(minutes) + ' دقیقه' + (rest ? ' و ' + fmt.format(rest) + ' ثانیه' : '');
+	}
+
 	function attackResultBody(result) {
-		var captured = result.captured;
-		var title = captured ? 'کشور تصرف شد' : result.damage > 0 ? 'ضربه نشست' : 'همه موشک‌ها رهگیری شد';
-		var note = captured
-			? 'پرچم ' + esc(result.country.nameFa || result.country.name) + ' حالا بالای سرزمین توست و یکپارچگی‌اش از نو پر شد.'
-			: result.damage > 0
-				? 'یکپارچگی ' + esc(result.country.nameFa || result.country.name) + ' از ' + fmt.format(result.integrityBefore) + ' به ' + fmt.format(result.integrityAfter) + ' رسید.'
-				: 'پدافند دشمن کار کرد؛ موشک‌ها مصرف شدند ولی آسیبی نرسید. با موشک رده بالاتر یا تعداد بیشتر حمله کن.';
+		// The salvo is in the air: nothing has landed yet, and the sheet counts
+		// down the flight instead of showing a damage report.
+		var name = esc(result.country.nameFa || result.country.name);
+		var total = 0;
+		for (var i = 0; i < (result.missiles || []).length; i++) total += result.missiles[i].quantity;
 		return (
 			'<div class="sheet__body">' +
-			'<div class="result' + (captured ? ' result--captured' : '') + '">' +
-			'<div class="result__title">' + title + '</div>' +
-			'<p class="small muted">' + note + '</p>' +
+			'<div class="result result--captured">' +
+			'<div class="result__title">موشک‌ها در راه‌اند</div>' +
+			'<p class="small muted">' + fmt.format(total) + ' موشک به سمت ' + name + ' شلیک شد. ' +
+			'فاصله ' + fmt.format(result.distanceKm) + ' کیلومتر است و با سرعت ' + fmt.format(result.speedKmPerSec) +
+			' کیلومتر بر ثانیه، ' + flightLabel(result.flightSeconds) + ' بعد می‌رسد. تا آن موقع پدافند دشمن آماده می‌شود.</p>' +
 			'<div class="result__grid">' +
-			'<div class="result__cell"><div class="result__label">شلیک</div><div class="result__value">' + fmt.format(result.incoming) + '</div></div>' +
-			'<div class="result__cell"><div class="result__label">رهگیری</div><div class="result__value">' + fmt.format(result.intercepted) + '</div></div>' +
-			'<div class="result__cell"><div class="result__label">آسیب</div><div class="result__value">' + fmt.format(result.damage) + '</div></div>' +
-			'<div class="result__cell"><div class="result__label">تانک نابودشده</div><div class="result__value">' + fmt.format(result.tanksLost) + '</div></div>' +
+			'<div class="result__cell"><div class="result__label">رسیدن</div><div class="result__value" data-arrive="' + result.arriveAt + '">' + flightLabel(result.flightSeconds) + '</div></div>' +
+			'<div class="result__cell"><div class="result__label">فاصله</div><div class="result__value">' + fmt.format(result.distanceKm) + ' km</div></div>' +
+			'<div class="result__cell"><div class="result__label">سرعت</div><div class="result__value">' + fmt.format(result.speedKmPerSec) + ' km/s</div></div>' +
+			'<div class="result__cell"><div class="result__label">ماهواره</div><div class="result__value">' + (result.surprise ? 'غافلگیرانه' : 'اعلام‌شده') + '</div></div>' +
 			'</div></div>' +
 			'<div class="hero__actions">' +
 			'<button class="btn btn--primary" type="button" data-action="attack-reset" data-autofocus>حمله دوباره</button>' +
@@ -116,6 +123,11 @@ export const APP_JS_ACTIONS = String.raw`
 
 	function paintCooldown() {
 		var a = state.attack;
+		var cell = overlay.querySelector('[data-arrive]');
+		if (cell) {
+			var left = Math.max(0, Number(cell.getAttribute('data-arrive')) - Math.floor(Date.now() / 1000));
+			cell.textContent = left > 0 ? flightLabel(left) : 'رسید';
+		}
 		var button = overlay.querySelector('[data-action="fire"]');
 		if (!button) return;
 		var left = cooldownLeft();
@@ -143,12 +155,21 @@ export const APP_JS_ACTIONS = String.raw`
 		}, 1000);
 	}
 
+	function startArriveTicker() {
+		stopCooldownTicker();
+		cooldownTimer = window.setInterval(function () {
+			paintCooldown();
+			var cell = overlay.querySelector('[data-arrive]');
+			if (!cell || Number(cell.getAttribute('data-arrive')) <= Math.floor(Date.now() / 1000)) stopCooldownTicker();
+		}, 1000);
+	}
+
 	function renderSheet(focus) {
 		var a = state.attack;
 		if (!a.country) return;
 		sheetShell(a.result ? attackResultBody(a.result) : attackForm());
 		if (a.result) {
-			stopCooldownTicker();
+			startArriveTicker();
 		} else {
 			paintCooldown();
 			startCooldownTicker();
@@ -170,6 +191,17 @@ export const APP_JS_ACTIONS = String.raw`
 		var missiles = ownedMissiles();
 		state.attack = { country: country, itemId: missiles.length ? missiles[0].item.id : null, qty: 1, result: null, busy: false };
 		renderSheet(true);
+		// The warehouse can change a moment before this sheet opens (a purchase,
+		// a battle): re-read it, so a fresh salvo is never shown as an empty one.
+		fetchMe()
+			.then(function () {
+				if (!state.attack.country || state.attack.result) return;
+				var fresh = ownedMissiles();
+				if (!fresh.length) return;
+				state.attack.itemId = fresh[0].item.id;
+				renderSheet(false);
+			})
+			.catch(function () {});
 	}
 
 	function closeSheet() {
@@ -211,10 +243,7 @@ export const APP_JS_ACTIONS = String.raw`
 				state.battles = null;
 				state.board = null;
 				renderSheet(true);
-				toast(
-					result.captured ? 'کشور تصرف شد: ' + result.country.nameFa : result.damage > 0 ? 'آسیب ' + fmt.format(result.damage) : 'همه موشک‌ها رهگیری شد',
-					result.captured || result.damage > 0 ? 'ok' : 'error'
-				);
+				toast(fmt.format(a.result.missiles.reduce(function (sum, entry) { return sum + entry.quantity; }, 0)) + ' موشک در راه ' + a.result.country.nameFa, 'ok');
 				return Promise.all([fetchMe().catch(function () {}), fetchCountries().catch(function () {})]).then(function () {
 					if (state.tab === 'command') renderCommand();
 					else if (state.tab === 'map') renderTab('map');

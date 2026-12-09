@@ -15,10 +15,20 @@ describe('health and catalog', () => {
 		expect(health.body.status).toBe('ok');
 	});
 
-	it('lists the shop catalog with the seeded map', async () => {
+	it('lists the real missiles and the seeded map', async () => {
 		const shop = await api('/api/shop');
 		expect(shop.status).toBe(200);
-		expect(shop.body.items).toHaveLength(10);
+		expect(shop.body.items).toHaveLength(14);
+		const missiles = shop.body.items.filter((item: { kind: string }) => item.kind === 'missile');
+		expect(missiles.map((item: { name: string }) => item.name)).toEqual([
+			'Fateh-110',
+			'Iskander-M',
+			'Fattah-2',
+			'Tomahawk',
+			'DF-41',
+			'Minuteman III',
+			'BrahMos',
+		]);
 
 		const countries = await api('/api/countries');
 		expect(countries.status).toBe(200);

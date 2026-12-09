@@ -263,6 +263,25 @@ export interface StrikeOutcome {
  * of the named targets, in order, and takes a bite out of it. A destroyed
  * refinery or power plant keeps hurting long after the smoke clears.
  */
+/** The named targets have to exist (and still stand) before the salvo leaves. */
+export async function validateStrikeTargets(
+	db: D1Database,
+	countryId: string,
+	targets: StrikeTargetInput[],
+): Promise<void> {
+	if (targets.length === 0) return;
+	const assets = await assetsOf(db, countryId);
+	for (const target of targets) {
+		const match = assets.find((asset) => {
+			if (target.assetId && asset.id !== target.assetId) return false;
+			if (target.provinceId && asset.province_id !== target.provinceId) return false;
+			if (target.kind && asset.kind !== target.kind) return false;
+			return asset.health > 0;
+		});
+		if (!match) throw badRequest('No standing target matches what you aimed at', { field: 'targets' });
+	}
+}
+
 export async function strikeTargets(
 	db: D1Database,
 	input: { countryId: string; targets: StrikeTargetInput[]; missiles: { damage: number }[]; now: number },

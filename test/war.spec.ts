@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { recordAtrocity } from '../src/services/war';
-import { api, buy, join, useFreshDatabase } from './helpers';
+import { api, buy, join, landStrikes, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
 
@@ -80,13 +80,15 @@ describe('targeted missile strikes', () => {
 		});
 
 		expect(response.status).toBe(201);
-		expect(response.body.targets).toHaveLength(1);
-		expect(response.body.targets[0].assetId).toBe(refinery!.id);
-		expect(response.body.targets[0].healthAfter).toBeLessThan(response.body.targets[0].healthBefore);
+		const landed = await landStrikes(attacker.token);
+		const report = landed.body.landed[0];
+		expect(report.targets).toHaveLength(1);
+		expect(report.targets[0].assetId).toBe(refinery!.id);
+		expect(report.targets[0].healthAfter).toBeLessThan(report.targets[0].healthBefore);
 
 		const after = await refineryOf('iraq');
 		expect(after!.health).toBeLessThan(100);
-		expect(after!.health).toBe(response.body.targets[0].healthAfter);
+		expect(after!.health).toBe(report.targets[0].healthAfter);
 	});
 
 	it('refuses a target that does not exist', async () => {
@@ -114,6 +116,7 @@ describe('targeted missile strikes', () => {
 			token: attacker.token,
 			body: { countryId: 'iraq', missiles: [{ itemId: 'missile_1', quantity: 1 }], targets: [{ assetId: refinery!.id }] },
 		});
+		await landStrikes(attacker.token);
 		const broken = await refineryOf('iraq');
 		expect(broken!.health).toBeLessThan(100);
 

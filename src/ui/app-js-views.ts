@@ -265,6 +265,7 @@ export const APP_JS_VIEWS = String.raw`
 			'<button type="button" class="globe__chip is-on" data-globe-layer="sea" aria-pressed="true">کشتی</button>' +
 			'<button type="button" class="globe__chip is-on" data-globe-layer="land" aria-pressed="true">زمینی</button>' +
 			'<button type="button" class="globe__chip is-on" data-globe-layer="air" aria-pressed="true">هوایی</button>' +
+			'<button type="button" class="globe__chip is-on" data-globe-layer="missiles" aria-pressed="true">موشک</button>' +
 			'</div>' +
 			'<div class="globe__sat" id="globe-sat"></div>' +
 			'</div>' +
@@ -300,7 +301,7 @@ export const APP_JS_VIEWS = String.raw`
 			return 'در روز <b>' + esc(money(item.dailyIncome)) + '</b> · بازگشت سرمایه در <b>' + fmt.format(roi) + '</b> روز';
 		}
 		if (item.kind === 'missile') {
-			return 'آسیب هر موشک <b>' + fmt.format(item.damage) + '</b> · رده <b>' + fmt.format(item.tier) + '</b>';
+			return 'آسیب هر موشک <b>' + fmt.format(item.damage) + '</b> · رده <b>' + fmt.format(item.tier) + '</b> · سرعت <b>' + fmt.format(item.speedKmPerSec || 0) + '</b> km/s';
 		}
 		if (item.kind === 'defense') {
 			return 'رهگیری <b>' + fmt.format(item.capacity) + '</b> موشک در هر نبرد · رده <b>' + fmt.format(item.tier) + '</b>';
@@ -1203,8 +1204,54 @@ export const APP_JS_VIEWS = String.raw`
 			'</div>';
 		panels.war.innerHTML =
 			'<div class="screen-head"><div><h1>جنگ</h1><p>استان‌ها، زیرساخت، حمله زمینی و گزارش‌ها.</p></div></div>' +
-			seg + (state.warTab === 'reports' ? '<div id="war-reports"></div>' : warFrontBody());
+			seg + warMissilesHtml() + (state.warTab === 'reports' ? '<div id="war-reports"></div>' : warFrontBody());
 		if (state.warTab === 'reports') renderBattles(document.getElementById('war-reports'));
+		if (state.warTimer) window.clearInterval(state.warTimer);
+		if ((state.missiles || []).length) state.warTimer = window.setInterval(paintWarArrivals, 1000);
+	}
+
+	function countLabel(seconds) {
+		if (seconds <= 0) return 'رسید';
+		if (seconds < 60) return fmt.format(seconds) + ' ثانیه';
+		var minutes = Math.floor(seconds / 60);
+		var rest = seconds % 60;
+		return fmt.format(minutes) + ' دقیقه' + (rest ? ' و ' + fmt.format(rest) + ' ثانیه' : '');
+	}
+
+	function paintWarArrivals() {
+		var cells = panels.war.querySelectorAll('[data-arrive]');
+		for (var i = 0; i < cells.length; i++) {
+			var left = Number(cells[i].getAttribute('data-arrive')) - Math.floor(Date.now() / 1000);
+			cells[i].textContent = left > 0 ? 'رسیدن ' + countLabel(left) : 'رسید';
+		}
+	}
+
+	/** Missiles in the air: mine, the ones at me, and (with a satellite) the world's. */
+	function warMissilesHtml() {
+		var list = state.missiles || [];
+		if (!list.length) return '';
+		var rows = list
+			.map(function (strike) {
+				var target = strike.own ? strike.to : strike.from;
+				var names = (strike.missiles || [])
+					.map(function (entry) {
+						return fmt.format(entry.quantity) + '× ' + esc(entry.nameFa);
+					})
+					.join(' · ');
+				var label = strike.own ? 'شلیک تو به ' : strike.incoming ? 'موشک به سمت تو از ' : 'موشک ';
+				var left = Math.max(0, strike.arriveAt - Math.floor(Date.now() / 1000));
+				return (
+					'<div class="battle">' +
+					'<div class="battle__top"><div class="battle__who"><span aria-hidden="true">🚀</span>' +
+					'<span class="row__name">' + label + esc(target.nameFa || target.name) + '</span></div>' +
+					'<span class="chip' + (strike.incoming && !strike.own ? ' chip--danger' : '') + '" data-arrive="' + strike.arriveAt + '">' +
+					(left > 0 ? 'رسیدن ' + countLabel(left) : 'رسید') + '</span></div>' +
+					'<div class="battle__meta"><span>' + names + '</span><span>' + fmt.format(strike.distanceKm) + ' km</span>' +
+					'<span>' + fmt.format(strike.speedKmPerSec) + ' km/s</span></div></div>'
+				);
+			})
+			.join('');
+		return '<div class="card"><div class="card__head"><h2>موشک‌های در راه</h2>' + badge(fmt.format(list.length) + ' شلیک', 'warn') + '</div>' + rows + '</div>';
 	}
 
 	// --------------------------------------------------------------- events
@@ -1304,6 +1351,7 @@ export const APP_JS_VIEWS = String.raw`
 	function fetchBattles() {
 		return api('/attacks?limit=20').then(function (data) {
 			state.battles = data.battles || [];
+			state.missiles = data.missiles || [];
 		});
 	}
 
@@ -1348,7 +1396,7 @@ export const APP_JS_VIEWS = String.raw`
 		state.err.war = null;
 		return Promise.all([
 			api('/war').then(function (data) { state.war = data; }),
-			api('/attacks?limit=20').then(function (data) { state.battles = data.battles || []; }).catch(function () { state.battles = []; }),
+			api('/attacks?limit=20').then(function (data) { state.battles = data.battles || []; state.missiles = data.missiles || []; }).catch(function () { state.battles = []; state.missiles = []; }),
 			api('/countries').then(function (data) { state.countries = data.countries || []; }).catch(function () {})
 		]);
 	}

@@ -13,10 +13,12 @@ import empireSql from '../migrations/0010_empire.sql';
 import logisticsSql from '../migrations/0011_logistics.sql';
 import exchangeSql from '../migrations/0012_exchange.sql';
 import orderModesSql from '../migrations/0013_order_modes.sql';
+import missilesSql from '../migrations/0014_missiles.sql';
 
 export const ADMIN_TOKEN = 'test-admin-token';
 
 const TABLES = [
+	'missile_strikes',
 	'satellites',
 	'shipments',
 	'commodity_trades',
@@ -92,6 +94,7 @@ export async function resetDatabase(): Promise<void> {
 	for (const statement of splitStatements(logisticsSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(exchangeSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(orderModesSql)) await env.DB.prepare(statement).run();
+	for (const statement of splitStatements(missilesSql)) await env.DB.prepare(statement).run();
 }
 
 /** Stops the daily income clock, so a test's money figures stay exact. */
@@ -165,6 +168,15 @@ export async function join(name: string, countryId: string): Promise<JoinedPlaye
 
 export async function buy(token: string, itemId: string, quantity = 1): Promise<ApiResponse> {
 	return api('/api/shop/buy', { method: 'POST', body: { itemId, quantity }, token });
+}
+
+/**
+ * Missiles fly, so a test that wants the impact shortens the flight to nothing
+ * and asks the war desk for the report: reading the war resolves due strikes.
+ */
+export async function landStrikes(token: string): Promise<ApiResponse> {
+	await env.DB.prepare('UPDATE missile_strikes SET arrive_at = 0 WHERE resolved_at IS NULL').run();
+	return api('/api/attacks', { token });
 }
 
 export function useFreshDatabase(): void {
