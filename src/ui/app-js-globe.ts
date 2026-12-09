@@ -264,32 +264,65 @@ export const APP_JS_GLOBE = String.raw`
 	/**
 	 * A marker must sit on the country it names: a site seeded outside the border
 	 * slides to the closest point inside the outline, and a port slides to the
-	 * closest point of the coastal ring so it hugs the water like a real harbour.
+	 * shore, just inside the coastal ring, so it hugs the water like a harbour.
+	 * Everything here works in radians, the unit of the outlines and the projection.
 	 */
-	function globeRelocateMarker(polys, lon, lat, coast) {
-		if (globeInsideRings(polys, lon, lat) !== true) return [lon, lat];
+	function globeNearestBorder(polys, lon, lat) {
 		var best = null;
-		var bestScore = Infinity;
+		var bestGap = Infinity;
 		for (var p = 0; p < polys.length; p++) {
 			var ring = polys[p];
 			var n = ring.length / 2;
 			for (var i = 0; i < n; i++) {
-				var li = ring[i * 2];
+				var li = ring[i * 2] + Math.round((lon - ring[i * 2]) / (Math.PI * 2)) * Math.PI * 2;
 				var bi = ring[i * 2 + 1];
-				var lx = li + Math.round((lon - li) / (Math.PI * 2)) * Math.PI * 2;
-				var dLon = lx - lon;
+				var dLon = li - lon;
 				var dLat = bi - lat;
 				var gap = dLon * dLon + dLat * dLat;
-				if (gap >= bestScore) continue;
-				var cx = lon + dLon * 0.02;
-				var cy = lat + dLat * 0.02;
-				var inside = globeInsideRings(polys, cx, cy);
-				if (coast ? inside : !inside) continue;
-				bestScore = gap;
-				best = [cx, cy];
+				if (gap < bestGap) {
+					bestGap = gap;
+					best = [li, bi];
+				}
 			}
 		}
-		return best || [lon, lat];
+		return best;
+	}
+
+	function globeInwardPoint(polys, anchor, border, step) {
+		var dLon = anchor[0] - border[0];
+		dLon -= Math.round(dLon / (Math.PI * 2)) * Math.PI * 2;
+		var dLat = anchor[1] - border[1];
+		for (var k = 0; k < 8; k++) {
+			var lon = border[0] + dLon * step;
+			var lat = Math.max(-1.45, Math.min(1.45, border[1] + dLat * step));
+			var wrapped = lon - Math.round(lon / (Math.PI * 2)) * Math.PI * 2;
+			if (globeInsideRings(polys, wrapped, lat)) return [wrapped, lat];
+			step *= 2;
+		}
+		return null;
+	}
+
+	function globeCountryAt(lon, lat) {
+		var rings = globeRings();
+		if (!rings) return null;
+		var ids = Object.keys(rings);
+		for (var k = 0; k < ids.length; k++) {
+			if (globeInsideRings(rings[ids[k]], lon, lat)) return ids[k];
+		}
+		return null;
+	}
+
+	function globeRelocateMarker(polys, lon, lat, port) {
+		var inside = globeInsideRings(polys, lon, lat);
+		var anchor = globeAnchor(polys) || [lon, lat];
+		var border = globeNearestBorder(polys, lon, lat);
+		if (!border) return [lon, lat];
+		if (!port) return inside ? [lon, lat] : globeInwardPoint(polys, anchor, border, 0.01) || anchor;
+		var outLon = border[0] + (border[0] - anchor[0]) * 0.02;
+		var outLat = Math.max(-1.45, Math.min(1.45, border[1] + (border[1] - anchor[1]) * 0.02));
+		var shore = !globeCountryAt(outLon, outLat);
+		if (shore) return globeInwardPoint(polys, anchor, border, 0.004) || border;
+		return inside ? [lon, lat] : globeInwardPoint(polys, anchor, border, 0.01) || anchor;
 	}
 
 	function globeInsideRings(polys, lon, lat) {
@@ -1248,9 +1281,13 @@ export const APP_JS_GLOBE = String.raw`
 		var placed = [];
 		for (var i = 0; i < sites.length; i++) {
 			var site = sites[i];
-			var spot = outline ? globeRelocateMarker(outline, site.lon, site.lat, site.kind === 'port') : null;
-			var lon = spot ? spot[0] : site.lon;
-			var lat = spot ? spot[1] : site.lat;
+			var lon = (site.lon * Math.PI) / 180;
+			var lat = (site.lat * Math.PI) / 180;
+			if (outline) {
+				var spot = globeRelocateMarker(outline, lon, lat, site.kind === 'port');
+				lon = spot[0];
+				lat = spot[1];
+			}
 			placed.push({ kind: site.kind, lon: lon, lat: lat, health: site.health });
 			var point = globeProject(lon, lat, radius, cx, cy);
 			if (!point || point[2] <= 0.08) continue;
@@ -1274,7 +1311,7 @@ export const APP_JS_GLOBE = String.raw`
 		var siloSize = Math.max(4.5, radius / 38);
 		for (var j = 0; j < silos.length; j++) {
 			var silo = silos[j];
-			var spot = globeProject(silo.lon, silo.lat, radius, cx, cy);
+			var spot = globeProject((silo.lon * Math.PI) / 180, (silo.lat * Math.PI) / 180, radius, cx, cy);
 			if (!spot || spot[2] <= 0.08) continue;
 			ctx.save();
 			ctx.globalAlpha = silo.mine ? 1 : 0.85;

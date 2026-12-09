@@ -33,6 +33,9 @@ interface GlobeHarness {
 	drawProvinces: (ctx: Record<string, unknown>) => void;
 	setZoom: (zoom: number) => void;
 	setFilters: (next: Record<string, boolean>) => void;
+	relocate: (id: string, lon: number, lat: number, port: boolean) => [number, number];
+	inside: (id: string, lon: number, lat: number) => boolean;
+	borderKm: (id: string, lon: number, lat: number) => number;
 }
 
 function harness(data: Record<string, number[][]>): GlobeHarness {
@@ -75,6 +78,20 @@ function harness(data: Record<string, number[][]>): GlobeHarness {
 			setZoom: function (z) { globe.zoom = z; },
 			setFilters: function (next) {
 				Object.keys(next).forEach(function (key) { layer.filters[key] = next[key]; });
+			},
+			relocate: function (id, lonDeg, latDeg, port) {
+				var polys = globeRings()[id];
+				var out = globeRelocateMarker(polys, (lonDeg * Math.PI) / 180, (latDeg * Math.PI) / 180, port);
+				return [(out[0] * 180) / Math.PI, (out[1] * 180) / Math.PI];
+			},
+			inside: function (id, lonDeg, latDeg) {
+				return globeInsideRings(globeRings()[id], (lonDeg * Math.PI) / 180, (latDeg * Math.PI) / 180);
+			},
+			borderKm: function (id, lonDeg, latDeg) {
+				var border = globeNearestBorder(globeRings()[id], (lonDeg * Math.PI) / 180, (latDeg * Math.PI) / 180);
+				var dLat = border[1] - (latDeg * Math.PI) / 180;
+				var dLon = border[0] - (lonDeg * Math.PI) / 180;
+				return Math.sqrt(dLat * dLat + dLon * dLon) * 6371;
 			}
 		};`,
 	);
@@ -165,6 +182,26 @@ describe('globe data', () => {
 
 describe('globe geometry', () => {
 	const rad = (value: number) => (value * Math.PI) / 180;
+
+	it('pulls a site seeded outside the border back inside the country', async () => {
+		const { countries } = await globe();
+		const view = harness(countries);
+
+		// Paris, an obviously foreign point, must land inside Iran's outline.
+		const [lon, lat] = view.relocate('iran', 2.35, 48.85, false);
+		expect(view.inside('iran', lon, lat)).toBe(true);
+		expect(view.borderKm('iran', lon, lat)).toBeLessThan(120);
+	});
+
+	it('sets a port on the coast, still inside the country', async () => {
+		const { countries } = await globe();
+		const view = harness(countries);
+
+		// Tehran is inland: a port there must slide out to the shoreline.
+		const [lon, lat] = view.relocate('iran', 51.4, 35.7, true);
+		expect(view.inside('iran', lon, lat)).toBe(true);
+		expect(view.borderKm('iran', lon, lat)).toBeLessThan(40);
+	});
 
 	it('turns a tap on a country into that country', async () => {
 		const { countries } = await globe();
