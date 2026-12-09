@@ -695,24 +695,34 @@ export const APP_JS_VIEWS = String.raw`
 		return modes[0] || null;
 	}
 
-	function bookSide(levels, cls) {
-		if (!levels || !levels.length) return '<p class="book__empty">سفارشی نیست</p>';
-		return levels.map(function (level) {
-			return (
-				'<div class="book__row ' + cls + '">' +
-				'<span class="book__price">' + money(level.price) + '</span>' +
-				'<span class="book__qty">' + fmt.format(level.quantity) + '</span>' +
-				'<span class="book__n">' + fmt.format(level.orders) + '</span>' +
-				'</div>'
-			);
+	function requestRow(request) {
+		var selling = request.side === 'sell';
+		var modes = (marketData().modes || []).map(function (mode) {
+			return '<option value="' + esc(mode.id) + '"' + (mode.id === request.mode ? ' selected' : '') + '>' + esc(mode.nameFa) + '</option>';
 		}).join('');
+		return (
+			'<div class="request">' +
+			'<div class="request__head">' +
+			'<span class="badge badge--' + (selling ? 'ok' : 'warn') + '">' + (selling ? 'فروش' : 'خرید') + '</span>' +
+			'<span class="request__name">' + esc(request.commodityFa) + '</span>' +
+			'<span class="request__price">' + money(request.price) + '</span>' +
+			'</div>' +
+			'<div class="request__meta">' + fmt.format(request.remaining) + ' واحد · ' +
+			esc(request.playerName) + ' · ' + esc(request.countryFa) + '</div>' +
+			'<div class="request__act">' +
+			'<input class="input input--qty" type="number" min="1" max="' + request.remaining + '" value="' + request.remaining +
+			'" aria-label="تعداد قبولی از درخواست ' + esc(request.commodityFa) + '" data-accept-qty="' + esc(request.id) + '" />' +
+			(!selling ? '<select class="input input--mode" aria-label="وسیلهٔ حمل" data-accept-mode="' + esc(request.id) + '">' + modes + '</select>' : '') +
+			'<button class="btn btn--sm btn--primary" type="button" data-action="order-accept" data-request="' + esc(request.id) + '">قبول</button>' +
+			'</div></div>'
+		);
 	}
 
 	function exchangeForm(quote) {
 		var side = state.tradeSide === 'sell' ? 'sell' : 'buy';
 		var data = marketData();
 		var mode = state.tradeMode || 'sea';
-		var defaultPrice = side === 'buy' ? quote.bestAsk || quote.lastPrice || quote.worldPrice : quote.bestBid || quote.lastPrice || quote.worldPrice;
+		var defaultPrice = quote.lastPrice || quote.worldPrice;
 		var modes = (data.modes || []).map(function (item) {
 			return (
 				'<option value="' + esc(item.id) + '"' + (item.id === mode ? ' selected' : '') + '>' +
@@ -723,8 +733,8 @@ export const APP_JS_VIEWS = String.raw`
 			? '<label class="field"><span>وسیلهٔ حمل</span><select class="input" id="order-mode">' + modes + '</select></label>'
 			: '';
 		var hint = side === 'sell'
-			? 'کالا همین حالا از انبارت جدا می‌شود و تا پیدا شدن خریدار همان‌جا می‌ماند. کرایهٔ حمل از پول فروش کم می‌شود.'
-			: 'پول همین حالا از خزانه‌ات جدا و امانت می‌شود؛ تا رسیدن محموله به فروشنده پرداخت نمی‌شود.';
+			? 'کالا همین حالا از انبارت جدا می‌شود و تا وقتی کسی قبول کند همان‌جا می‌ماند. کرایهٔ حمل از پول فروش کم می‌شود.'
+			: 'پول همین حالا از خزانه‌ات امانت می‌شود و تا رسیدن محموله به فروشنده پرداخت نمی‌شود.';
 		return (
 			'<div class="exchange__form">' +
 			'<div class="segmented" role="group" aria-label="سمت سفارش">' +
@@ -744,24 +754,16 @@ export const APP_JS_VIEWS = String.raw`
 	}
 
 	function exchangePanel(quote) {
-		var data = marketData();
-		var book = (data.books || {})[quote.id] || { bids: [], asks: [] };
-		var modeList = (data.modes || []).map(function (mode) {
+		var modeList = (marketData().modes || []).map(function (mode) {
 			return esc(mode.nameFa) + ' ' + fmt.format(mode.freightPct) + '٪ + ' + fmt.format(mode.freightFarPct) + '٪ هر ۱۰٬۰۰۰ کیلومتر';
 		});
 		return (
 			'<section class="card exchange" id="exchange-panel">' +
-			'<div class="card__head"><h2>دفتر سفارش · ' + esc(quote.nameFa) + '</h2>' +
+			'<div class="card__head"><h2>درخواست تازه · ' + esc(quote.nameFa) + '</h2>' +
 			badge('نرخ جهانی ' + money(quote.worldPrice), null) + '</div>' +
-			'<div class="book">' +
-			'<div class="book__side"><div class="book__head"><span>خریدارها</span><span>تعداد</span><span>سفارش</span></div>' +
-			bookSide(book.bids, 'book__row--bid') + '</div>' +
-			'<div class="book__side"><div class="book__head"><span>فروشنده‌ها</span><span>تعداد</span><span>سفارش</span></div>' +
-			bookSide(book.asks, 'book__row--ask') + '</div>' +
-			'</div>' +
-			'<div class="book__spread">بالاترین خرید ' + (quote.bestBid ? money(quote.bestBid) : '—') +
-			' · پایین‌ترین فروش ' + (quote.bestAsk ? money(quote.bestAsk) : '—') +
-			' · آخرین معامله ' + (quote.lastPrice ? money(quote.lastPrice) : '—') + '</div>' +
+			'<div class="book__spread">آخرین معامله ' + (quote.lastPrice ? money(quote.lastPrice) : '—') +
+			' · تولید روزانهٔ تو ' + fmt.format(Math.round(quote.production || 0)) +
+			' · انبار ' + fmt.format(quote.holding || 0) + '</div>' +
 			exchangeForm(quote) +
 			'</section>' +
 			'<p class="muted">کرایه بر اساس ارزش بار و طول مسیر حساب می‌شود؛ ' + modeList.join(' · ') + '</p>'
@@ -820,10 +822,17 @@ export const APP_JS_VIEWS = String.raw`
 		var list = data.commodities || [];
 		var me = state.me;
 		var sel = tradeSelected();
+		var requests = data.requests || [];
+		var byCommodity = {};
+		requests.forEach(function (request) {
+			var bucket = byCommodity[request.commodityId] || (byCommodity[request.commodityId] = { buy: 0, sell: 0 });
+			bucket[request.side] += 1;
+		});
 		var cards = list.map(function (row) {
 			var change = row.changePct || 0;
 			var trend = change > 0.4 ? 'up' : change < -0.4 ? 'down' : 'flat';
 			var active = sel && sel.id === row.id ? ' commodity--on' : '';
+			var counts = byCommodity[row.id] || { buy: 0, sell: 0 };
 			return (
 				'<article class="commodity' + active + '" data-action="trade-select" data-commodity="' + esc(row.id) + '" role="button" tabindex="0">' +
 				'<div class="commodity__head"><div><div class="commodity__name">' + esc(row.nameFa) + '</div>' +
@@ -831,9 +840,9 @@ export const APP_JS_VIEWS = String.raw`
 				'<div class="commodity__price"><span class="price">' + money(row.worldPrice) + '</span>' +
 				'<span class="trend trend--' + trend + '">' + (change > 0 ? '+' : '') + fmt.format(change) + '٪</span></div></div>' +
 				'<div class="commodity__book">' +
-				'<span>خرید <b>' + (row.bestBid ? money(row.bestBid) : '—') + '</b></span>' +
-				'<span>فروش <b>' + (row.bestAsk ? money(row.bestAsk) : '—') + '</b></span>' +
-				'<span>آخرین <b>' + (row.lastPrice ? money(row.lastPrice) : '—') + '</b></span>' +
+				'<span>آخرین معامله <b>' + (row.lastPrice ? money(row.lastPrice) : '—') + '</b></span>' +
+				'<span>درخواست خرید <b>' + fmt.format(counts.buy) + '</b></span>' +
+				'<span>درخواست فروش <b>' + fmt.format(counts.sell) + '</b></span>' +
 				'</div></article>'
 			);
 		}).join('');
@@ -843,17 +852,19 @@ export const APP_JS_VIEWS = String.raw`
 		var wallet =
 			'<div class="exchange__wallet">' +
 			'<div><span class="muted">خزانه</span><strong>' + money(data.money) + '</strong></div>' +
-			'<div><span class="muted">امانت در سفارش‌ها</span><strong>' + money(data.escrow) + '</strong></div>' +
-			'<div><span class="muted">سفارش باز</span><strong>' + fmt.format((data.orders || []).length) + ' از ' + fmt.format(data.ordersMax) + '</strong></div>' +
+			'<div><span class="muted">امانت در درخواست‌ها</span><strong>' + money(data.escrow) + '</strong></div>' +
+			'<div><span class="muted">درخواست باز من</span><strong>' + fmt.format((data.orders || []).length) + ' از ' + fmt.format(data.ordersMax) + '</strong></div>' +
 			'</div>';
 		return (
 			exportLine +
 			wallet +
 			'<h2 class="section-head">بورس کالا</h2>' +
-			'<p class="muted">هر معامله دو طرف دارد: تا کسی نفروشد نمی‌خری و تا کسی نخرد نمی‌فروشی. کالا با محموله به کشور خریدار می‌رود و پول تا رسیدن بار در امانت می‌ماند.</p>' +
+			'<p class="muted">معامله فقط وقتی انجام می‌شود که دو طرف داشته باشد: درخواست خرید یا فروش می‌گذاری و کسی از بازیکن‌ها آن را قبول می‌کند؛ با قبول شدن، محموله خودش راه می‌افتد و پول تا رسیدن بار امانت می‌ماند.</p>' +
 			(list.length ? '<div class="commodities">' + cards + '</div>' : '<div class="empty"><h3>بازار بسته است</h3><p>یک‌بار دیگر تلاش کن.</p></div>') +
 			(sel ? exchangePanel(sel) : '') +
-			'<h2 class="section-head">سفارش‌های من</h2>' + myOrdersBody() +
+			'<h2 class="section-head">درخواست‌های باز بازار</h2>' +
+			(requests.length ? '<div class="requests">' + requests.map(requestRow).join('') + '</div>' : '<p class="muted">درخواستی از بازیکن‌های دیگر روی میز نیست.</p>') +
+			'<h2 class="section-head">درخواست‌های من</h2>' + myOrdersBody() +
 			'<h2 class="section-head">معامله‌های من</h2>' + tradeRows(data.trades, true) +
 			'<h2 class="section-head">دفتر معاملات جهان</h2>' + tradeRows(data.tape, false)
 		);

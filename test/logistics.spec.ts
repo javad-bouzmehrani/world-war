@@ -76,15 +76,15 @@ describe('satellites and convoys', () => {
 		});
 		expect(listed.status).toBe(201);
 		expect(listed.body.holding).toBe(100);
-		expect(listed.body.fills).toEqual([]);
+		expect(listed.body.order.remaining).toBe(200);
 
 		const wallet = await api('/api/me', { token: buyer.token });
-		const filled = await api('/api/trade/orders', {
+		const filled = await api(`/api/trade/orders/${listed.body.order.id}/accept`, {
 			method: 'POST',
 			token: buyer.token,
-			body: { commodityId: 'oil', side: 'buy', quantity: 200, price: 90 },
+			body: {},
 		});
-		expect(filled.status).toBe(201);
+		expect(filled.status).toBe(200);
 		expect(filled.body.fills).toHaveLength(1);
 		const fill = filled.body.fills[0];
 		expect(fill.unitPrice).toBe(80);
@@ -126,16 +126,15 @@ describe('satellites and convoys', () => {
 		});
 		expect(listed.status).toBe(201);
 
-		const took = await api('/api/trade/orders', {
+		const took = await api(`/api/trade/orders/${listed.body.order.id}/accept`, {
 			method: 'POST',
 			token: buyer.token,
-			body: { commodityId: 'oil', side: 'buy', quantity: 10, price: 90 },
+			body: {},
 		});
-		expect(took.status).toBe(201);
-		expect(took.body.fills).toEqual([]);
+		expect(took.status).toBe(409);
 
-		const book = await api('/api/trade', { token: buyer.token });
-		expect(book.body.books.oil.asks).toHaveLength(1);
+		const board = await api('/api/trade', { token: buyer.token });
+		expect(board.body.requests).toHaveLength(1);
 
 		const cancelled = await api(`/api/trade/orders/${listed.body.order.id}/cancel`, {
 			method: 'POST',
@@ -156,15 +155,15 @@ describe('satellites and convoys', () => {
 		const watcher = await join('Spy', 'indonesia');
 		await stock(seller.id, 'oil', 100);
 
-		await api('/api/trade/orders', {
+		const listed = await api('/api/trade/orders', {
 			method: 'POST',
 			token: seller.token,
 			body: { commodityId: 'oil', side: 'sell', quantity: 20, price: 80, mode: 'sea' },
 		});
-		const taken = await api('/api/trade/orders', {
+		const taken = await api(`/api/trade/orders/${listed.body.order.id}/accept`, {
 			method: 'POST',
 			token: buyer.token,
-			body: { commodityId: 'oil', side: 'buy', quantity: 20, price: 82 },
+			body: {},
 		});
 		expect(taken.body.fills).toHaveLength(1);
 

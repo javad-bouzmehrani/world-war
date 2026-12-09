@@ -8,7 +8,7 @@ import { idempotent } from '../http/idempotency';
 import { json } from '../http/responses';
 import type { Router } from '../http/router';
 import { intField, optionalStringField, requireObject, stringField } from '../http/validate';
-import { cancelOrder, marketView, placeOrder } from '../services/exchange';
+import { acceptOrder, cancelOrder, marketView, placeOrder } from '../services/exchange';
 import { tickCommodities } from '../services/industry';
 import { tickShipments } from '../services/logistics';
 
@@ -37,6 +37,22 @@ export function registerExchangeRoutes(router: Router): void {
 			const result = await placeOrder(c.env.DB, player, input, now);
 			return { status: 201, body: { ...result, market: await marketView(c.env.DB, player, now) } };
 		});
+	});
+
+	router.post('/api/trade/orders/:id/accept', async (c) => {
+		const player = await requirePlayer(c);
+		const body = requireObject(c.body);
+		const quantity = body.quantity === undefined || body.quantity === null ? undefined : intField(body, 'quantity', { min: 1, max: 10_000 });
+		const mode = optionalStringField(body, 'mode', { max: 8 });
+		const now = Math.floor(Date.now() / 1000);
+
+		return idempotent(c, player.id, { accept: c.params.id, quantity, mode }, now, async () => ({
+			status: 200,
+			body: {
+				...await acceptOrder(c.env.DB, player, c.params.id, { quantity, mode }, now),
+				market: await marketView(c.env.DB, player, now),
+			},
+		}));
 	});
 
 	router.post('/api/trade/orders/:id/cancel', async (c) => {

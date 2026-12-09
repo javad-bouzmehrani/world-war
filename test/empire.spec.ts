@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { api, buy, join, useFreshDatabase } from './helpers';
+import { api, buy, freezeIncome, join, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
 
@@ -196,12 +196,13 @@ describe('commodities and industry', () => {
 		const oil = response.body.commodities.find((row: any) => row.id === 'oil');
 		expect(oil.worldPrice).toBeGreaterThan(0);
 		expect(oil.production).toBeGreaterThan(0);
-		expect(oil.bestBid).toBeNull();
-		expect(oil.bestAsk).toBeNull();
+		expect(oil.lastPrice).toBeNull();
+		expect(response.body.requests).toEqual([]);
 	});
 
 	it('holds a buy order in escrow until somebody sells to it', async () => {
 		const player = await join('Broker', 'saudi-arabia');
+		await freezeIncome(player.id);
 		const instant = await api('/api/trade', {
 			method: 'POST',
 			body: { commodityId: 'oil', quantity: 10, kind: 'buy' },
@@ -216,7 +217,7 @@ describe('commodities and industry', () => {
 			token: player.token,
 		});
 		expect(order.status).toBe(201);
-		expect(order.body.fills).toEqual([]);
+		expect(order.body.order.remaining).toBe(10);
 		expect(order.body.holding).toBe(0);
 
 		const after = await api('/api/me', { token: player.token });
@@ -224,7 +225,7 @@ describe('commodities and industry', () => {
 
 		const market = await api('/api/trade', { token: player.token });
 		expect(market.body.escrow).toBe(800);
-		expect(market.body.books.oil.bids[0].price).toBe(80);
+		expect(market.body.orders[0].price).toBe(80);
 	});
 
 	it('builds a production line and reports it', async () => {

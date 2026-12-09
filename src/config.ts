@@ -441,6 +441,11 @@ export const COMMODITY_PRICE_MIN_RATIO = 0.6;
 export const COMMODITY_PRICE_MAX_RATIO = 2.5;
 export const COMMODITY_ELASTICITY = 0.5;
 export const COMMODITY_HOLDING_MAX = 10_000;
+/** How much of the gap to the new equilibrium each hourly survey closes. */
+export const COMMODITY_PRICE_DRIFT = 0.35;
+/** Hard bounds a news shock may push a price to, as a share of the base. */
+export const COMMODITY_PRICE_SHOCK_MIN = 0.3;
+export const COMMODITY_PRICE_SHOCK_MAX = 3.5;
 export const COMMODITY_TRADE_FEE_PCT = 2;
 /** Open orders one player may keep on the exchange at once. */
 export const COMMODITY_ORDERS_MAX = 12;

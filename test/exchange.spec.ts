@@ -17,9 +17,10 @@ async function holdingOf(playerId: string, commodityId: string): Promise<number>
 }
 
 describe('the commodity exchange', () => {
-	it('will not sell to the world: an order needs a counterparty', async () => {
+	it('keeps a request on the board until another player accepts it', async () => {
 		const player = await join('Lonely', 'iran');
 		await stock(player.id, 'oil', 40);
+		await freezeIncome(player.id);
 
 		const sell = await api('/api/trade/orders', {
 			method: 'POST',
@@ -28,11 +29,11 @@ describe('the commodity exchange', () => {
 		});
 		expect(sell.status).toBe(201);
 		expect(sell.body.holding).toBe(0);
-		expect(sell.body.fills).toEqual([]);
+		expect(sell.body.order.remaining).toBe(40);
 
 		const market = await api('/api/trade', { token: player.token });
 		expect(market.body.orders).toHaveLength(1);
-		expect(market.body.books.oil.asks[0]).toEqual({ price: 80, quantity: 40, orders: 1 });
+		expect(market.body.requests).toEqual([]);
 
 		const money = await moneyOf(player.token);
 		const cancelled = await api(`/api/trade/orders/${sell.body.order.id}/cancel`, {
@@ -44,69 +45,100 @@ describe('the commodity exchange', () => {
 		expect(await moneyOf(player.token)).toBe(money);
 	});
 
-	it('fills a resting ask at its own price, so the buyer pays less than its limit', async () => {
+	it('shows other players’ requests and accepts a sell request at its price', async () => {
 		const seller = await join('Seller', 'iran');
 		const buyer = await join('Buyer', 'turkey');
 		await stock(seller.id, 'oil', 100);
 		await freezeIncome(seller.id, buyer.id);
 
-		await api('/api/trade/orders', {
+		const sell = await api('/api/trade/orders', {
 			method: 'POST',
 			token: seller.token,
-			body: { commodityId: 'oil', side: 'sell', quantity: 100, price: 82 },
+			body: { commodityId: 'oil', side: 'sell', quantity: 100, price: 82, mode: 'sea' },
 		});
+		const board = await api('/api/trade', { token: buyer.token });
+		expect(board.body.requests).toHaveLength(1);
+		expect(board.body.requests[0].countryFa).toBeTruthy();
+
 		const before = await moneyOf(buyer.token);
-		const took = await api('/api/trade/orders', {
+		const took = await api(`/api/trade/orders/${sell.body.order.id}/accept`, {
 			method: 'POST',
 			token: buyer.token,
-			body: { commodityId: 'oil', side: 'buy', quantity: 100, price: 95 },
+			body: {},
 		});
-
-		expect(took.status).toBe(201);
+		expect(took.status).toBe(200);
 		expect(took.body.fills).toHaveLength(1);
 		expect(took.body.fills[0].unitPrice).toBe(82);
-		expect(took.body.order.escrow).toBe(0);
+		expect(took.body.order.remaining).toBe(0);
 		expect(before - (await moneyOf(buyer.token))).toBe(100 * 82);
 
 		const tape = await api('/api/trade', { token: buyer.token });
 		expect(tape.body.tape[0].unitPrice).toBe(82);
 		expect(tape.body.tape[0].status).toBe('transit');
+		expect((await api('/api/logistics', { token: seller.token })).body.shipments).toHaveLength(1);
 	});
 
-	it('fills an order in pieces as the other side arrives', async () => {
+	it('accepts part of a request and leaves the rest open', async () => {
 		const seller = await join('Wholesaler', 'saudi-arabia');
 		const first = await join('First', 'germany');
 		const second = await join('Second', 'france');
 		await stock(seller.id, 'gas', 100);
 
-		await api('/api/trade/orders', {
+		const sell = await api('/api/trade/orders', {
 			method: 'POST',
 			token: seller.token,
 			body: { commodityId: 'gas', side: 'sell', quantity: 100, price: 40 },
 		});
-
-		const piece = await api('/api/trade/orders', {
+		const piece = await api(`/api/trade/orders/${sell.body.order.id}/accept`, {
 			method: 'POST',
 			token: first.token,
-			body: { commodityId: 'gas', side: 'buy', quantity: 30, price: 41 },
+			body: { quantity: 30 },
 		});
 		expect(piece.body.fills[0].quantity).toBe(30);
+		expect(piece.body.order.remaining).toBe(70);
 
-		const rest = await api('/api/trade/orders', {
+		const rest = await api(`/api/trade/orders/${sell.body.order.id}/accept`, {
 			method: 'POST',
 			token: second.token,
-			body: { commodityId: 'gas', side: 'buy', quantity: 90, price: 44 },
+			body: { quantity: 70 },
 		});
-		expect(rest.body.fills).toHaveLength(1);
-		expect(rest.body.fills[0].quantity).toBe(70);
-		expect(rest.body.order.remaining).toBe(20);
-
-		const market = await api('/api/trade', { token: second.token });
-		expect(market.body.books.gas.asks).toEqual([]);
-		expect(market.body.books.gas.bids[0]).toEqual({ price: 44, quantity: 20, orders: 1 });
+		expect(rest.body.order.remaining).toBe(0);
+		expect(rest.body.order.status).toBe('filled');
 	});
 
-	it('never lets a player trade with their own order', async () => {
+	it('lets a seller accept a buy request and ships the goods to the buyer', async () => {
+		const buyer = await join('Refinery', 'japan');
+		const seller = await join('Tanker', 'saudi-arabia');
+		await stock(seller.id, 'oil', 50);
+		await freezeIncome(seller.id, buyer.id);
+
+		const bid = await api('/api/trade/orders', {
+			method: 'POST',
+			token: buyer.token,
+			body: { commodityId: 'oil', side: 'buy', quantity: 50, price: 90 },
+		});
+		expect(bid.body.order.escrow).toBe(50 * 90);
+
+		const wallet = await moneyOf(buyer.token);
+		const took = await api(`/api/trade/orders/${bid.body.order.id}/accept`, {
+			method: 'POST',
+			token: seller.token,
+			body: { quantity: 50, mode: 'sea' },
+		});
+		expect(took.status).toBe(200);
+		expect(took.body.fills[0].from).toBe('saudi-arabia');
+		expect(took.body.fills[0].to).toBe('japan');
+		expect(took.body.fills[0].side).toBe('sell');
+		expect(await holdingOf(seller.id, 'oil')).toBe(0);
+		expect(await moneyOf(buyer.token)).toBe(wallet);
+
+		const fill = took.body.fills[0];
+		await env.DB.prepare('UPDATE shipments SET arrive_at = 1 WHERE trade_id = ?').bind(fill.tradeId).run();
+		await api('/api/trade', { token: seller.token });
+		expect(await holdingOf(buyer.id, 'oil')).toBe(50);
+	});
+
+	it('never lets a player accept their own request', async () => {
 		const player = await join('Wash', 'iran');
 		await stock(player.id, 'oil', 20);
 		const sell = await api('/api/trade/orders', {
@@ -114,16 +146,16 @@ describe('the commodity exchange', () => {
 			token: player.token,
 			body: { commodityId: 'oil', side: 'sell', quantity: 20, price: 80 },
 		});
-		const self = await api('/api/trade/orders', {
+		const self = await api(`/api/trade/orders/${sell.body.order.id}/accept`, {
 			method: 'POST',
 			token: player.token,
-			body: { commodityId: 'oil', side: 'buy', quantity: 20, price: 90 },
+			body: {},
 		});
-		expect(self.body.fills).toEqual([]);
-		expect(sell.body.order.remaining).toBe(20);
+		expect(self.status).toBe(409);
+		expect(await holdingOf(player.id, 'oil')).toBe(0);
 	});
 
-	it('refuses an order it cannot back and a price far away from the world quote', async () => {
+	it('refuses a request it cannot back and a price far from the world quote', async () => {
 		const player = await join('Reckless', 'iran');
 
 		const shortsell = await api('/api/trade/orders', {
@@ -148,7 +180,7 @@ describe('the commodity exchange', () => {
 		expect(huge.status).toBe(400);
 	});
 
-	it('caps how many orders a player may keep open', async () => {
+	it('caps how many requests a player may keep open', async () => {
 		const player = await join('Hoarder', 'iran');
 		for (let i = 0; i < COMMODITY_ORDERS_MAX; i++) {
 			const open = await api('/api/trade/orders', {
@@ -181,12 +213,11 @@ describe('the commodity exchange', () => {
 		const listedMoney = await moneyOf(seller.token);
 
 		const buyerBefore = await moneyOf(buyer.token);
-		const took = await api('/api/trade/orders', {
+		const took = await api(`/api/trade/orders/${listed.body.order.id}/accept`, {
 			method: 'POST',
 			token: buyer.token,
-			body: { commodityId: 'gold', side: 'buy', quantity: 10, price: 2400 },
+			body: {},
 		});
-		expect(took.body.fills).toHaveLength(1);
 		const fill = took.body.fills[0];
 		expect(fill.freight).toBeGreaterThan(0);
 		expect(fill.mode).toBe('air');
@@ -203,15 +234,15 @@ describe('the commodity exchange', () => {
 		const buyer = await join('Refinery', 'japan');
 		await stock(seller.id, 'oil', 1500);
 
-		await api('/api/trade/orders', {
+		const listed = await api('/api/trade/orders', {
 			method: 'POST',
 			token: seller.token,
 			body: { commodityId: 'oil', side: 'sell', quantity: 1500, price: 80, mode: 'sea' },
 		});
-		const took = await api('/api/trade/orders', {
+		const took = await api(`/api/trade/orders/${listed.body.order.id}/accept`, {
 			method: 'POST',
 			token: buyer.token,
-			body: { commodityId: 'oil', side: 'buy', quantity: 1500, price: 80 },
+			body: {},
 		});
 
 		expect(took.body.fills).toHaveLength(3);
@@ -219,5 +250,25 @@ describe('the commodity exchange', () => {
 
 		const traffic = await api('/api/logistics', { token: buyer.token });
 		expect((traffic.body.shipments as unknown[]).length).toBe(3);
+	});
+
+	it('moves prices with the news', async () => {
+		const player = await join('Reader', 'iran');
+		const before = (await api('/api/trade', { token: player.token })).body.commodities as { id: string; worldPrice: number }[];
+		const oilBefore = before.find((row) => row.id === 'oil')!.worldPrice;
+
+		const now = Math.floor(Date.now() / 1000);
+		await env.DB.prepare(
+			`INSERT INTO news_events (id, template, kind, scope, country_id, severity, title_fa, body_fa, effects, started_at, ends_at)
+			 VALUES (?, 'oil-shock', 'energy', 'world', NULL, 3, 'شوک نفتی', 'خط لوله‌ها بسته شد', ?, ?, ?)`,
+		)
+			.bind(crypto.randomUUID(), JSON.stringify({ commodityPct: { oil: 60 } }), now, now + 3600)
+			.run();
+		// The survey runs once an hour; pretend the last one was an hour ago.
+		await env.DB.prepare('UPDATE commodity_state SET updated_at = ?').bind(now - 4000).run();
+
+		const after = (await api('/api/trade', { token: player.token })).body.commodities as { id: string; worldPrice: number }[];
+		const oilAfter = after.find((row) => row.id === 'oil')!.worldPrice;
+		expect(oilAfter).toBeGreaterThan(oilBefore);
 	});
 });

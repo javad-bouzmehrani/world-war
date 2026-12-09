@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { SANCTION_COST_PER_LEVEL, SURPRISE_ATTACK_STANDING_COST } from '../src/config';
-import { api, buy, join, useFreshDatabase } from './helpers';
+import { api, buy, freezeIncome, join, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
 
@@ -74,6 +74,7 @@ describe('sanctions', () => {
 		const iran = await join('Ali', 'iran');
 		const japan = await join('Sara', 'japan');
 		await buy(japan.token, 'mine_gold', 1);
+		await freezeIncome(iran.id, japan.id);
 		const before = (await api('/api/me', { token: japan.token })).body;
 
 		const sanction = await api('/api/diplomacy/sanctions', {

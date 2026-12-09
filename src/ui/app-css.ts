@@ -531,6 +531,19 @@ export const APP_CSS = String.raw`
 .book__row--ask .book__price { color: #FF8A5B; }
 .book__empty { margin: 0; font-size: 11px; color: var(--faint); }
 .book__spread { margin-top: var(--s2); font-size: 11px; color: var(--faint); }
+.requests { display: grid; gap: var(--s2); }
+.request { display: grid; gap: 6px; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); }
+.request__head { display: flex; align-items: center; gap: var(--s2); }
+.request__name { font-weight: 700; }
+.request__price { margin-inline-start: auto; font-family: var(--font-data); color: var(--text); }
+.request__meta { font-size: 11px; color: var(--faint); }
+.request__act { display: grid; grid-template-columns: 90px 1fr auto; gap: 6px; align-items: center; }
+.request__act .input { min-width: 0; }
+.request__act .btn { white-space: nowrap; }
+@media (max-width: 420px) {
+	.request__act { grid-template-columns: 1fr 1fr; }
+	.request__act .btn { grid-column: 1 / -1; }
+}
 .exchange__form { display: grid; gap: var(--s2); margin-top: var(--s3); }
 .exchange__form .field { display: grid; gap: 4px; font-size: 11px; color: var(--faint); }
 .exchange__form .form-row { margin-top: 0; }

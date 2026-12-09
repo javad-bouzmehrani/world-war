@@ -22,6 +22,8 @@ export interface NewsEffects {
 	inflationBp?: number;
 	/** Share of the population lost when the story is filed (negative = deaths or flight). */
 	populationPct?: number;
+	/** Price shock per commodity, in percent of its world quote. */
+	commodityPct?: Record<string, number>;
 	/** Mood of the people while the story runs. */
 	happinessPct?: number;
 }
@@ -49,7 +51,7 @@ export const NEWS_TEMPLATES: NewsTemplate[] = [
 		bodyFa: 'تنش در مسیرهای نفتی، قیمت نفت را بالا برد؛ معدن‌ها سود بیشتری می‌دهند و تورم بالا می‌رود.',
 		weight: 8,
 		durationSeconds: 12 * HOUR,
-		effects: { minePct: 25, inflationBp: 150 },
+		effects: { minePct: 25, inflationBp: 150, commodityPct: { oil: 18, gas: 10 } },
 	},
 	{
 		id: 'commodity-boom',
@@ -59,7 +61,7 @@ export const NEWS_TEMPLATES: NewsTemplate[] = [
 		bodyFa: 'کارخانه‌های جهان پر کار شده‌اند؛ مواد خام گران‌تر شده و درآمد معدن‌ها بالا رفته است.',
 		weight: 7,
 		durationSeconds: 10 * HOUR,
-		effects: { minePct: 15, incomePct: 5 },
+		effects: { minePct: 15, incomePct: 5, commodityPct: { gold: 12, 'rare-earth': 10, wheat: 6 } },
 	},
 	{
 		id: 'global-recession',
@@ -69,7 +71,37 @@ export const NEWS_TEMPLATES: NewsTemplate[] = [
 		bodyFa: 'تقاضای جهانی افتاده؛ درآمد همه کشورها کم شده و بازار تسلیحات هم کمی ارزان‌تر شده است.',
 		weight: 7,
 		durationSeconds: 14 * HOUR,
-		effects: { incomePct: -20, missileCostPct: -5 },
+		effects: { incomePct: -20, missileCostPct: -5, commodityPct: { oil: -14, gas: -10, wheat: -8, 'rare-earth': -6, gold: 5 } },
+	},
+	{
+		id: 'harvest-failure',
+		kind: 'nature',
+		scope: 'world',
+		titleFa: 'خشکسالی گسترده',
+		bodyFa: 'برداشت غلات در نیمکرهٔ جنوبی نصف شد؛ گندم گران شد و نان در کشورهای فقیر بالا رفت.',
+		weight: 6,
+		durationSeconds: 16 * HOUR,
+		effects: { commodityPct: { wheat: 24 }, happinessPct: -3 },
+	},
+	{
+		id: 'mine-strike',
+		kind: 'energy',
+		scope: 'world',
+		titleFa: 'اعتصاب معادن',
+		bodyFa: 'کارگران بزرگ‌ترین معادن جهان دست از کار کشیدند؛ طلا و عناصر کمیاب گران شدند و تولید افت کرد.',
+		weight: 6,
+		durationSeconds: 14 * HOUR,
+		effects: { commodityPct: { gold: 16, 'rare-earth': 20 }, minePct: -12 },
+	},
+	{
+		id: 'deep-freeze',
+		kind: 'energy',
+		scope: 'world',
+		titleFa: 'سرمای بی‌سابقه',
+		bodyFa: 'زمستان سخت مخازن گاز را خالی کرد؛ گاز و نفت چند برابر شد و تورم بالا رفت.',
+		weight: 6,
+		durationSeconds: 12 * HOUR,
+		effects: { commodityPct: { gas: 26, oil: 8 }, inflationBp: 80 },
 	},
 	{
 		id: 'chip-shortage',
@@ -390,8 +422,21 @@ export function templatesFor(scope: 'world' | 'country'): NewsTemplate[] {
 /** Scales every number of an effect set, for a severity of 1, 2 or 3. */
 export function scaleEffects(effects: NewsEffects, scale: number): NewsEffects {
 	const scaled: NewsEffects = {};
-	for (const [key, value] of Object.entries(effects) as [keyof NewsEffects, number][]) {
-		scaled[key] = key === 'inflationBp' ? Math.round(value * scale) : Math.round(value * scale * 10) / 10;
+	for (const [key, value] of Object.entries(effects)) {
+		if (key === 'commodityPct') {
+			const shocks: Record<string, number> = {};
+			for (const [commodityId, pct] of Object.entries(value as Record<string, number>)) {
+				shocks[commodityId] = Math.round(pct * scale * 10) / 10;
+			}
+			scaled.commodityPct = shocks;
+			continue;
+		}
+		const numeric = value as number;
+		if (key === 'inflationBp') {
+			scaled.inflationBp = Math.round(numeric * scale);
+			continue;
+		}
+		scaled[key as Exclude<keyof NewsEffects, 'commodityPct'>] = Math.round(numeric * scale * 10) / 10;
 	}
 	return scaled;
 }

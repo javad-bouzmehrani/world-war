@@ -167,16 +167,21 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 		money = 0;
 	}
 
-	const statements = [
-		db.prepare('UPDATE players SET money = ?, debt = ?, last_income_at = ? WHERE id = ?').bind(money, debt, now, player.id),
-	];
-	if (printed > 0) {
-		statements.push(db.prepare('UPDATE economy_state SET printed = printed + ? WHERE id = 1').bind(printed));
+	// Nothing accrued inside this window, so the clock must not move either: a read
+	// that settles nothing would otherwise hand the next second's income to a later read.
+	const settled = elapsed > 0 || printed > 0;
+	if (settled) {
+		const statements = [
+			db.prepare('UPDATE players SET money = ?, debt = ?, last_income_at = ? WHERE id = ?').bind(money, debt, now, player.id),
+		];
+		if (printed > 0) {
+			statements.push(db.prepare('UPDATE economy_state SET printed = printed + ? WHERE id = 1').bind(printed));
+		}
+		await db.batch(statements);
 	}
-	await db.batch(statements);
 
 	return {
-		player: { ...player, money, debt, last_income_at: now },
+		player: { ...player, money, debt, last_income_at: settled ? now : player.last_income_at },
 		incomePerDay: grossPerDay,
 		mineIncomePerDay,
 		taxPerDay,

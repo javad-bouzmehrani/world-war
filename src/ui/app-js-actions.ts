@@ -477,16 +477,29 @@ export const APP_JS_ACTIONS = String.raw`
 			var order = { commodityId: quote.id, side: side, quantity: Math.floor(orderQty), price: Math.floor(orderPrice) };
 			if (side === 'sell') order.mode = modeField ? modeField.value : state.tradeMode || 'sea';
 			node.disabled = true;
-			mutate('/trade/orders', order, side === 'buy' ? 'سفارش خرید ثبت شد' : 'سفارش فروش ثبت شد')
+			mutate('/trade/orders', order, side === 'buy' ? 'درخواست خرید ثبت شد' : 'درخواست فروش ثبت شد')
+				.then(fetchIndustry)
+				.then(renderIndustry)
+				.then(function () { return fetchMe().catch(function () {}); })
+				.catch(function () { node.disabled = false; });
+			return;
+		}
+		if (action === 'order-accept') {
+			var requestId = node.getAttribute('data-request');
+			if (!requestId) return;
+			var acceptQty = document.querySelector('[data-accept-qty="' + requestId + '"]');
+			var acceptMode = document.querySelector('[data-accept-mode="' + requestId + '"]');
+			var howMany = Number(acceptQty ? acceptQty.value : 0);
+			if (!howMany || howMany < 1) { toast('تعداد را درست بزن.', 'error'); return; }
+			var accept = { quantity: Math.floor(howMany) };
+			if (acceptMode) accept.mode = acceptMode.value;
+			node.disabled = true;
+			mutate('/trade/orders/' + encodeURIComponent(requestId) + '/accept', accept, 'درخواست قبول شد')
 				.then(function (result) {
 					var fills = (result && result.fills) || [];
 					var units = 0;
 					var cash = 0;
-					for (var i = 0; i < fills.length; i++) {
-						if (fills[i].side !== side) continue;
-						units += fills[i].quantity;
-						cash += fills[i].total;
-					}
+					for (var i = 0; i < fills.length; i++) { units += fills[i].quantity; cash += fills[i].total; }
 					if (units) toast('معامله شد: ' + fmt.format(units) + ' واحد به ارزش ' + money(cash) + '؛ محموله راه افتاد.', 'ok');
 					return fetchIndustry();
 				})

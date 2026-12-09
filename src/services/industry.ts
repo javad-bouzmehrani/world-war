@@ -9,8 +9,11 @@ import {
 	COMMODITY_ELASTICITY,
 	COMMODITY_EXPORT_PER_DAY,
 	COMMODITY_HOLDING_MAX,
+	COMMODITY_PRICE_DRIFT,
 	COMMODITY_PRICE_MAX_RATIO,
 	COMMODITY_PRICE_MIN_RATIO,
+	COMMODITY_PRICE_SHOCK_MAX,
+	COMMODITY_PRICE_SHOCK_MIN,
 	COMMODITY_TRADE_FEE_PCT,
 	PRODUCTION_LINE_MAX,
 	PRODUCTION_LINE_RATE_PER_DAY,
@@ -22,6 +25,7 @@ import {
 } from '../config';
 import type { PlayerRow } from '../db';
 import { badRequest, conflict, insufficientFunds, notFound } from '../http/errors';
+import { activeNews, commodityShockPct } from './news';
 import { peopleOf } from './people';
 import { profileOfCountry, type CountryProfile } from './profiles';
 
@@ -139,6 +143,7 @@ export async function tickCommodities(db: D1Database, now: number, force = false
 			.first<{ last: number | null }>();
 		if (last?.last && now - last.last < 3_600) return;
 	}
+	const news = await activeNews(db, now);
 	const { results: countries } = await db
 		.prepare('SELECT country_id AS id, population, climate FROM country_profiles')
 		.all<{ id: string; population: number; climate: string }>();
@@ -161,10 +166,16 @@ export async function tickCommodities(db: D1Database, now: number, force = false
 		const supply = Math.max(1, Math.round(total.supply));
 		const demand = Math.max(1, Math.round(total.demand));
 		const ratio = Math.pow(demand / supply, COMMODITY_ELASTICITY);
-		const price = Math.round(
+		const shock = commodityShockPct(news, commodity.id);
+		const target =
 			commodity.basePrice *
-				clamp(ratio, COMMODITY_PRICE_MIN_RATIO, COMMODITY_PRICE_MAX_RATIO),
-		);
+			clamp(ratio, COMMODITY_PRICE_MIN_RATIO, COMMODITY_PRICE_MAX_RATIO) *
+			(1 + shock / 100);
+		const bounded = clamp(target, commodity.basePrice * COMMODITY_PRICE_SHOCK_MIN, commodity.basePrice * COMMODITY_PRICE_SHOCK_MAX);
+		// Prices walk toward the new equilibrium instead of jumping to it, so a
+		// headline moves the market over a few hours the way a real one does.
+		const current = existing.find((row) => row.id === commodity.id)?.price ?? commodity.basePrice;
+		const price = Math.max(1, Math.round(current + (bounded - current) * COMMODITY_PRICE_DRIFT));
 		const known = existing.some((row) => row.id === commodity.id);
 		if (known) {
 			await db

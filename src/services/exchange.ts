@@ -1,9 +1,9 @@
 /**
- * The commodity exchange. Nobody sells to "the world" any more: every unit that
- * changes hands needs a player on the other side. A sell order locks the goods in
- * the warehouse, a buy order locks the money in escrow, and when the two cross,
- * the trade is struck, a cargo ship, convoy or freighter is dispatched by the
- * seller's chosen route, and the money is paid out when it lands.
+ * The commodity exchange, as a board of requests. One player asks to buy or to
+ * sell, at a price they name (usually around the world quote, sometimes above
+ * or below it); the request sits in the open until somebody else accepts it.
+ * Accepting is what strikes the deal: the cargo leaves the seller's country at
+ * once, and the money is paid out when it lands.
  */
 
 import {
@@ -12,7 +12,6 @@ import {
 	COMMODITY_ORDERS_MAX,
 	COMMODITY_ORDER_MAX_QTY,
 	COMMODITY_TRADE_FEE_PCT,
-	EXCHANGE_BOOK_LEVELS,
 	EXCHANGE_LIMIT_MAX_RATIO,
 	EXCHANGE_LIMIT_MIN_RATIO,
 	EXCHANGE_TAPE_LIMIT,
@@ -51,6 +50,10 @@ export interface OrderView {
 	mode: CargoMode;
 	status: string;
 	createdAt: number;
+	countryId: string;
+	countryFa: string;
+	playerName: string;
+	mine: boolean;
 }
 
 export interface FillView {
@@ -64,16 +67,8 @@ export interface FillView {
 	from: string;
 	to: string;
 	arriveAt: number;
-	buyerId: string;
-	sellerId: string;
 	/** Which side the player who asked for this result was on. */
 	side: 'buy' | 'sell' | null;
-}
-
-export interface BookLevel {
-	price: number;
-	quantity: number;
-	orders: number;
 }
 
 export interface QuoteView {
@@ -85,10 +80,6 @@ export interface QuoteView {
 	demand: number;
 	lastPrice: number | null;
 	lastTradeAt: number | null;
-	bestBid: number | null;
-	bestAsk: number | null;
-	bidVolume: number;
-	askVolume: number;
 	holding: number;
 	production: number;
 }
@@ -130,13 +121,19 @@ export interface MarketView {
 	quantities: { max: number };
 	modes: ModeView[];
 	commodities: QuoteView[];
-	books: Record<string, { bids: BookLevel[]; asks: BookLevel[] }>;
+	requests: OrderView[];
 	orders: OrderView[];
 	trades: TradeView[];
 	tape: TradeView[];
 }
 
-function toOrderView(row: OrderRow): OrderView {
+interface NamedOrderRow extends OrderRow {
+	player_name: string | null;
+	country_fa: string | null;
+}
+
+function toOrderView(row: NamedOrderRow | OrderRow, playerId: string): OrderView {
+	const named = row as NamedOrderRow;
 	const commodity = COMMODITY_BY_ID.get(row.commodity_id);
 	return {
 		id: row.id,
@@ -151,6 +148,10 @@ function toOrderView(row: OrderRow): OrderView {
 		mode: row.mode,
 		status: row.status,
 		createdAt: row.created_at,
+		countryId: row.country_id,
+		countryFa: named.country_fa ?? row.country_id,
+		playerName: named.player_name ?? '—',
+		mine: row.player_id === playerId,
 	};
 }
 
@@ -173,12 +174,11 @@ export interface PlaceOrderInput {
 
 export interface PlaceOrderResult {
 	order: OrderView;
-	fills: FillView[];
 	money: number;
 	holding: number;
 }
 
-/** Files an order, holds what it promises, then lets it meet the other side. */
+/** Files a request on the board and holds what it promises until somebody takes it. */
 export async function placeOrder(
 	db: D1Database,
 	player: PlayerRow,
@@ -195,7 +195,7 @@ export async function placeOrder(
 
 	const quantity = Math.floor(Number(input.quantity ?? 0));
 	if (!Number.isFinite(quantity) || quantity < 1) throw badRequest('تعداد باید دست‌کم ۱ باشد.');
-	if (quantity > COMMODITY_ORDER_MAX_QTY) throw badRequest(`در یک سفارش بیشتر از ${COMMODITY_ORDER_MAX_QTY} واحد نمی‌شود.`);
+	if (quantity > COMMODITY_ORDER_MAX_QTY) throw badRequest(`در یک درخواست بیشتر از ${COMMODITY_ORDER_MAX_QTY} واحد نمی‌شود.`);
 
 	const price = Math.floor(Number(input.price ?? 0));
 	if (!Number.isFinite(price) || price < 1) throw badRequest('قیمت باید دست‌کم ۱ دلار باشد.');
@@ -215,7 +215,7 @@ export async function placeOrder(
 		.bind(player.id)
 		.first<{ n: number }>();
 	if ((open?.n ?? 0) >= COMMODITY_ORDERS_MAX) {
-		throw conflict(`هم‌زمان بیشتر از ${COMMODITY_ORDERS_MAX} سفارش باز نمی‌شود؛ یکی را لغو کن.`);
+		throw conflict(`هم‌زمان بیشتر از ${COMMODITY_ORDERS_MAX} درخواست باز نمی‌شود؛ یکی را لغو کن.`);
 	}
 
 	const id = crypto.randomUUID();
@@ -223,12 +223,12 @@ export async function placeOrder(
 
 	if (side === 'buy') {
 		const cost = price * quantity;
-		if (player.money < cost) throw insufficientFunds('پول این سفارش را نداری.');
+		if (player.money < cost) throw insufficientFunds('پول این درخواست را نداری.');
 		const paid = await db
 			.prepare('UPDATE players SET money = money - ? WHERE id = ? AND money >= ?')
 			.bind(cost, player.id, cost)
 			.run();
-		if (!paid.meta.changes) throw insufficientFunds('پول این سفارش را نداری.');
+		if (!paid.meta.changes) throw insufficientFunds('پول این درخواست را نداری.');
 		escrow = cost;
 	} else {
 		const taken = await db
@@ -249,13 +249,7 @@ export async function placeOrder(
 		.bind(id, player.id, countryId, commodityId, side, price, quantity, quantity, escrow, mode, now, now)
 		.run();
 
-	const crossed = await matchCommodity(db, commodityId, now);
-	const fills = crossed.map((fill) => ({
-		...fill,
-		side: (fill.buyerId === player.id ? 'buy' : fill.sellerId === player.id ? 'sell' : null) as FillView['side'],
-	}));
-
-	const row = await db.prepare('SELECT * FROM commodity_orders WHERE id = ?').bind(id).first<OrderRow>();
+	const row = await namedOrder(db, id);
 	const money = await db.prepare('SELECT money FROM players WHERE id = ?').bind(player.id).first<{ money: number }>();
 	const holding = await db
 		.prepare('SELECT quantity FROM commodity_holdings WHERE player_id = ? AND commodity_id = ?')
@@ -263,82 +257,120 @@ export async function placeOrder(
 		.first<{ quantity: number }>();
 
 	return {
-		order: toOrderView(row as OrderRow),
-		fills,
+		order: toOrderView(row as NamedOrderRow, player.id),
 		money: money?.money ?? 0,
 		holding: holding?.quantity ?? 0,
 	};
 }
 
-/**
- * Crosses the book for one commodity: best bid first, cheapest ask first, and
- * only pairs that can actually be shipped. A trade is struck at the price of
- * whichever order was already resting, which is what an exchange does.
- */
-export async function matchCommodity(db: D1Database, commodityId: string, now: number): Promise<FillView[]> {
-	const { results } = await db
+async function namedOrder(db: D1Database, id: string): Promise<NamedOrderRow | null> {
+	return db
 		.prepare(
-			`SELECT * FROM commodity_orders
-			 WHERE commodity_id = ? AND status IN ('open', 'partial') AND remaining > 0`,
+			`SELECT o.*, p.name AS player_name, c.name_fa AS country_fa
+			 FROM commodity_orders o
+			 LEFT JOIN players p ON p.id = o.player_id
+			 LEFT JOIN countries c ON c.id = o.country_id
+			 WHERE o.id = ?`,
 		)
-		.bind(commodityId)
-		.all<OrderRow>();
+		.bind(id)
+		.first<NamedOrderRow>();
+}
 
-	const buys = results
-		.filter((row) => row.side === 'buy')
-		.sort((a, b) => b.price - a.price || a.created_at - b.created_at);
-	const sells = results
-		.filter((row) => row.side === 'sell')
-		.sort((a, b) => a.price - b.price || a.created_at - b.created_at);
+export interface AcceptInput {
+	quantity?: unknown;
+	mode?: unknown;
+}
+
+export interface AcceptResult {
+	order: OrderView;
+	fills: FillView[];
+	money: number;
+	holding: number;
+}
+
+/**
+ * Takes a request off the board: the accepter is the buyer of a sell request
+ * and the seller of a buy request. Cargo is dispatched per hold capacity, so a
+ * big acceptance sails in several ships.
+ */
+export async function acceptOrder(
+	db: D1Database,
+	player: PlayerRow,
+	orderId: string,
+	input: AcceptInput,
+	now: number,
+): Promise<AcceptResult> {
+	const order = await db.prepare('SELECT * FROM commodity_orders WHERE id = ?').bind(orderId).first<OrderRow>();
+	if (!order) throw notFound('این درخواست پیدا نشد.');
+	if (order.player_id === player.id) throw conflict('درخواست خودت را نمی‌توانی قبول کنی.');
+	if (order.status !== 'open' && order.status !== 'partial') throw conflict('این درخواست دیگر باز نیست.');
+	const countryId = player.capital_country_id;
+	if (!countryId) throw conflict('برای تجارت اول باید کشور داشته باشی.');
+
+	const asked = input.quantity === undefined ? order.remaining : Math.floor(Number(input.quantity));
+	if (!Number.isFinite(asked) || asked < 1) throw badRequest('تعداد باید دست‌کم ۱ باشد.');
+	const quantity = Math.min(asked, order.remaining);
+
+	const commodity = COMMODITY_BY_ID.get(order.commodity_id);
+	if (!commodity) throw badRequest(`Unknown commodity: ${order.commodity_id}`);
+
+	const selling = order.side === 'sell';
+	const unitPrice = order.price;
+	const value = unitPrice * quantity;
+	const sellerId = selling ? order.player_id : player.id;
+	const buyerId = selling ? player.id : order.player_id;
+	const from = selling ? order.country_id : countryId;
+	const to = selling ? countryId : order.country_id;
+
+	const requestedMode = input.mode === undefined ? order.mode : (String(input.mode) as CargoMode);
+	const mode: CargoMode = selling
+		? CARGO_MODE_BY_ID.has(order.mode)
+			? order.mode
+			: 'sea'
+		: CARGO_MODE_BY_ID.has(requestedMode)
+			? requestedMode
+			: 'sea';
+	const spec = CARGO_MODE_BY_ID.get(mode)!;
+
+	const quote = await quoteCargo(db, from, to, mode, value);
+	if (!quote || !quote.leg.available) {
+		throw conflict(`با ${spec.nameFa} نمی‌شود این بار را رساند؛ وسیلهٔ دیگری را انتخاب کن.`);
+	}
+
+	if (selling) {
+		const paid = await db
+			.prepare('UPDATE players SET money = money - ? WHERE id = ? AND money >= ?')
+			.bind(value, player.id, value)
+			.run();
+		if (!paid.meta.changes) throw insufficientFunds('پول این معامله را نداری.');
+	} else {
+		const taken = await db
+			.prepare(
+				'UPDATE commodity_holdings SET quantity = quantity - ? WHERE player_id = ? AND commodity_id = ? AND quantity >= ?',
+			)
+			.bind(quantity, player.id, order.commodity_id, quantity)
+			.run();
+		if (!taken.meta.changes) throw conflict('این مقدار کالا در انبار نداری.');
+	}
 
 	const fills: FillView[] = [];
-	const refused = new Set<string>();
+	let left = quantity;
 	let guard = 0;
-
-	while (guard++ < 200) {
-		let buy: OrderRow | null = null;
-		let sell: OrderRow | null = null;
-		search: for (const bid of buys) {
-			if (bid.remaining <= 0) continue;
-			for (const ask of sells) {
-				if (ask.remaining <= 0) continue;
-				if (ask.price > bid.price) break;
-				if (ask.player_id === bid.player_id) continue;
-				if (refused.has(`${bid.id}|${ask.id}`)) continue;
-				buy = bid;
-				sell = ask;
-				break search;
-			}
-		}
-		if (!buy || !sell) break;
-
-		const modeId: CargoMode = CARGO_MODE_BY_ID.has(sell.mode) ? sell.mode : 'sea';
-		const mode = CARGO_MODE_BY_ID.get(modeId)!;
-		const quantity = Math.min(buy.remaining, sell.remaining, mode.capacity);
-		const unitPrice = sell.created_at <= buy.created_at ? sell.price : buy.price;
-		const value = unitPrice * quantity;
-
-		const quote = await quoteCargo(db, sell.country_id, buy.country_id, modeId, value);
-		if (!quote || !quote.leg.available) {
-			// This seller cannot reach this buyer by the route they chose.
-			refused.add(`${buy.id}|${sell.id}`);
-			continue;
-		}
-
-		const freight = quote.leg.freight;
-		const fee = Math.round((value * COMMODITY_TRADE_FEE_PCT) / 100);
-		const refund = (buy.price - unitPrice) * quantity;
+	while (left > 0 && guard++ < 100) {
+		const chunk = Math.min(left, spec.capacity);
+		const chunkValue = unitPrice * chunk;
+		const freight = Math.round((quote.leg.freight * chunk) / quantity);
+		const fee = Math.round((chunkValue * COMMODITY_TRADE_FEE_PCT) / 100);
 		const tradeId = crypto.randomUUID();
-
 		const shipment = await openShipment(db, {
-			sellerId: sell.player_id,
-			buyerId: buy.player_id,
+			sellerId,
+			buyerId,
 			tradeId,
-			from: sell.country_id,
-			to: buy.country_id,
-			commodityId,
-			quantity,
-			mode: modeId,
+			from,
+			to,
+			commodityId: order.commodity_id,
+			quantity: chunk,
+			mode,
 			unitPrice,
 			freight,
 			fee,
@@ -346,83 +378,85 @@ export async function matchCommodity(db: D1Database, commodityId: string, now: n
 			seconds: quote.leg.seconds,
 			now,
 		});
-
-		await db.batch([
-			db.prepare('UPDATE players SET money = money + ? WHERE id = ?').bind(refund, buy.player_id),
-			db
-				.prepare(
-					`UPDATE commodity_orders SET remaining = remaining - ?, escrow = escrow - ?,
-						status = CASE WHEN remaining - ? <= 0 THEN 'filled' ELSE 'partial' END, updated_at = ?
-					 WHERE id = ?`,
-				)
-				.bind(quantity, buy.price * quantity, quantity, now, buy.id),
-			db
-				.prepare(
-					`UPDATE commodity_orders SET remaining = remaining - ?,
-						status = CASE WHEN remaining - ? <= 0 THEN 'filled' ELSE 'partial' END, updated_at = ?
-					 WHERE id = ?`,
-				)
-				.bind(quantity, quantity, now, sell.id),
-			db
-				.prepare(
-					`INSERT INTO commodity_trades (id, commodity_id, buyer_id, seller_id, buy_order_id, sell_order_id,
-						quantity, unit_price, total, fee, freight, shipment_id, arrive_at, created_at)
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				)
-				.bind(
-					tradeId,
-					commodityId,
-					buy.player_id,
-					sell.player_id,
-					buy.id,
-					sell.id,
-					quantity,
-					unitPrice,
-					value,
-					fee,
-					freight,
-					shipment.id,
-					shipment.arriveAt,
-					now,
-				),
-			db
-				.prepare('UPDATE commodity_state SET last_price = ?, last_trade_at = ? WHERE id = ?')
-				.bind(unitPrice, now, commodityId),
-		]);
-
-		buy.remaining -= quantity;
-		buy.escrow -= buy.price * quantity;
-		sell.remaining -= quantity;
+		await db
+			.prepare(
+				`INSERT INTO commodity_trades (id, commodity_id, buyer_id, seller_id, buy_order_id, sell_order_id,
+					quantity, unit_price, total, fee, freight, shipment_id, arrive_at, created_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			)
+			.bind(
+				tradeId,
+				order.commodity_id,
+				buyerId,
+				sellerId,
+				selling ? '' : order.id,
+				selling ? order.id : '',
+				chunk,
+				unitPrice,
+				chunkValue,
+				fee,
+				freight,
+				shipment.id,
+				shipment.arriveAt,
+				now,
+			)
+			.run();
 		fills.push({
 			tradeId,
-			quantity,
+			quantity: chunk,
 			unitPrice,
-			total: value,
+			total: chunkValue,
 			fee,
 			freight,
-			mode: modeId,
-			from: sell.country_id,
-			to: buy.country_id,
+			mode,
+			from,
+			to,
 			arriveAt: shipment.arriveAt,
-			buyerId: buy.player_id,
-			sellerId: sell.player_id,
-			side: null,
+			side: selling ? 'buy' : 'sell',
 		});
+		left -= chunk;
 	}
 
-	return fills;
-}
-
-/** Takes an order off the book and hands back whatever it was holding. */
-export async function cancelOrder(db: D1Database, player: PlayerRow, orderId: string, now: number): Promise<OrderView> {
-	const row = await db.prepare('SELECT * FROM commodity_orders WHERE id = ?').bind(orderId).first<OrderRow>();
-	if (!row || row.player_id !== player.id) throw notFound('این سفارش مال تو نیست.');
-	if (row.status !== 'open' && row.status !== 'partial') throw conflict('این سفارش دیگر باز نیست.');
-
+	const refund = order.price * quantity - value;
 	await db.batch([
 		db
-			.prepare("UPDATE commodity_orders SET status = 'cancelled', updated_at = ? WHERE id = ?")
-			.bind(now, row.id),
+			.prepare(
+				`UPDATE commodity_orders SET remaining = remaining - ?, escrow = escrow - ?,
+					status = CASE WHEN remaining - ? <= 0 THEN 'filled' ELSE 'partial' END, updated_at = ?
+				 WHERE id = ?`,
+			)
+			.bind(quantity, order.side === 'buy' ? order.price * quantity : 0, quantity, now, order.id),
+		...(order.side === 'buy' && refund
+			? [db.prepare('UPDATE players SET money = money + ? WHERE id = ?').bind(refund, order.player_id)]
+			: []),
+		db
+			.prepare('UPDATE commodity_state SET last_price = ?, last_trade_at = ? WHERE id = ?')
+			.bind(unitPrice, now, order.commodity_id),
+	]);
+
+	const after = await namedOrder(db, order.id);
+	const money = await db.prepare('SELECT money FROM players WHERE id = ?').bind(player.id).first<{ money: number }>();
+	const holding = await db
+		.prepare('SELECT quantity FROM commodity_holdings WHERE player_id = ? AND commodity_id = ?')
+		.bind(player.id, order.commodity_id)
+		.first<{ quantity: number }>();
+
+	return {
+		order: toOrderView(after as NamedOrderRow, player.id),
+		fills,
+		money: money?.money ?? 0,
+		holding: holding?.quantity ?? 0,
+	};
+}
+
+/** Takes a request off the board and hands back whatever it was holding. */
+export async function cancelOrder(db: D1Database, player: PlayerRow, orderId: string, now: number): Promise<OrderView> {
+	const row = await db.prepare('SELECT * FROM commodity_orders WHERE id = ?').bind(orderId).first<OrderRow>();
+	if (!row || row.player_id !== player.id) throw notFound('این درخواست مال تو نیست.');
+	if (row.status !== 'open' && row.status !== 'partial') throw conflict('این درخواست دیگر باز نیست.');
+
+	await db.batch([
+		db.prepare("UPDATE commodity_orders SET status = 'cancelled', escrow = 0, updated_at = ? WHERE id = ?").bind(now, row.id),
 		row.side === 'buy'
 			? db.prepare('UPDATE players SET money = money + ? WHERE id = ?').bind(row.escrow, player.id)
 			: db
@@ -432,12 +466,9 @@ export async function cancelOrder(db: D1Database, player: PlayerRow, orderId: st
 					)
 					.bind(player.id, row.commodity_id, row.remaining),
 	]);
-	if (row.side === 'buy') {
-		await db.prepare('UPDATE commodity_orders SET escrow = 0 WHERE id = ?').bind(row.id).run();
-	}
 
-	const after = await db.prepare('SELECT * FROM commodity_orders WHERE id = ?').bind(row.id).first<OrderRow>();
-	return toOrderView(after as OrderRow);
+	const after = await namedOrder(db, row.id);
+	return toOrderView(after as NamedOrderRow, player.id);
 }
 
 export async function marketView(db: D1Database, player: PlayerRow, now: number): Promise<MarketView> {
@@ -445,54 +476,20 @@ export async function marketView(db: D1Database, player: PlayerRow, now: number)
 		.prepare('SELECT id, price, last_price, last_trade_at FROM commodity_state')
 		.all<{ id: string; price: number; last_price: number | null; last_trade_at: number | null }>();
 
-	const { results: holdings } = await db
-		.prepare('SELECT commodity_id, quantity FROM commodity_holdings WHERE player_id = ?')
-		.bind(player.id)
-		.all<{ commodity_id: string; quantity: number }>();
-
-	const { results: levels } = await db
-		.prepare(
-			`SELECT commodity_id, side, price, SUM(remaining) AS quantity, COUNT(*) AS orders
-			 FROM commodity_orders
-			 WHERE status IN ('open', 'partial') AND remaining > 0
-			 GROUP BY commodity_id, side, price`,
-		)
-		.all<{ commodity_id: string; side: 'buy' | 'sell'; price: number; quantity: number; orders: number }>();
-
-	const books: Record<string, { bids: BookLevel[]; asks: BookLevel[] }> = {};
-	const bestBid = new Map<string, number>();
-	const bestAsk = new Map<string, number>();
-	const bidVolume = new Map<string, number>();
-	const askVolume = new Map<string, number>();
-	for (const level of levels) {
-		const book = books[level.commodity_id] ?? (books[level.commodity_id] = { bids: [], asks: [] });
-		const entry = { price: level.price, quantity: level.quantity, orders: level.orders };
-		if (level.side === 'buy') {
-			book.bids.push(entry);
-			bestBid.set(level.commodity_id, Math.max(bestBid.get(level.commodity_id) ?? 0, level.price));
-			bidVolume.set(level.commodity_id, (bidVolume.get(level.commodity_id) ?? 0) + level.quantity);
-		} else {
-			book.asks.push(entry);
-			bestAsk.set(level.commodity_id, Math.min(bestAsk.get(level.commodity_id) ?? Infinity, level.price));
-			askVolume.set(level.commodity_id, (askVolume.get(level.commodity_id) ?? 0) + level.quantity);
-		}
-	}
-	for (const book of Object.values(books)) {
-		book.bids.sort((a, b) => b.price - a.price);
-		book.asks.sort((a, b) => a.price - b.price);
-		book.bids = book.bids.slice(0, EXCHANGE_BOOK_LEVELS);
-		book.asks = book.asks.slice(0, EXCHANGE_BOOK_LEVELS);
-	}
-
 	const { results: orderRows } = await db
 		.prepare(
-			`SELECT * FROM commodity_orders WHERE player_id = ? AND status IN ('open', 'partial')
-			 ORDER BY created_at DESC`,
+			`SELECT o.*, p.name AS player_name, c.name_fa AS country_fa
+			 FROM commodity_orders o
+			 LEFT JOIN players p ON p.id = o.player_id
+			 LEFT JOIN countries c ON c.id = o.country_id
+			 WHERE o.status IN ('open', 'partial') AND o.remaining > 0
+			 ORDER BY o.created_at DESC`,
 		)
-		.bind(player.id)
-		.all<OrderRow>();
+		.all<NamedOrderRow>();
 
-	const escrow = orderRows.filter((row) => row.side === 'buy').reduce((sum, row) => sum + row.escrow, 0);
+	const requests = orderRows.filter((row) => row.player_id !== player.id).map((row) => toOrderView(row, player.id));
+	const orders = orderRows.filter((row) => row.player_id === player.id).map((row) => toOrderView(row, player.id));
+	const escrow = orders.filter((row) => row.side === 'buy').reduce((sum, row) => sum + row.escrow, 0);
 
 	const { results: tradeRows } = await db
 		.prepare(
@@ -563,10 +560,6 @@ export async function marketView(db: D1Database, player: PlayerRow, now: number)
 			demand: row.demand,
 			lastPrice: state?.last_price ?? null,
 			lastTradeAt: state?.last_trade_at ?? null,
-			bestBid: bestBid.get(row.id) ?? null,
-			bestAsk: bestAsk.get(row.id) ?? null,
-			bidVolume: bidVolume.get(row.id) ?? 0,
-			askVolume: askVolume.get(row.id) ?? 0,
 			holding: row.holding,
 			production: row.mineProduction,
 		};
@@ -589,8 +582,8 @@ export async function marketView(db: D1Database, player: PlayerRow, now: number)
 			minFreight: mode.minFreight,
 		})),
 		commodities: quotes,
-		books,
-		orders: orderRows.map(toOrderView),
+		requests,
+		orders,
 		trades: myTrades,
 		tape,
 	};

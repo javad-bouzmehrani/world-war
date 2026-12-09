@@ -264,11 +264,22 @@ export function newsEffectsFor(events: NewsEvent[], countryId: string | null): N
 	const totals: NewsEffects = {};
 	for (const event of events) {
 		if (event.scope === 'country' && (!countryId || event.countryId !== countryId)) continue;
-		for (const [key, value] of Object.entries(event.effects) as [keyof NewsEffects, number][]) {
-			totals[key] = (totals[key] ?? 0) + value;
+		for (const [key, value] of Object.entries(event.effects)) {
+			if (key === 'commodityPct') continue;
+			const numeric = value as number;
+			const field = key as Exclude<keyof NewsEffects, 'commodityPct'>;
+			totals[field] = (totals[field] ?? 0) + numeric;
 		}
 	}
 	return totals;
+}
+
+/** How far the world's headlines push one commodity's price, in percent. */
+export function commodityShockPct(events: NewsEvent[], commodityId: string): number {
+	return events
+		.filter((event) => event.scope === 'world')
+		.reduce((sum, event) => sum + (event.effects.commodityPct?.[commodityId] ?? 0), 0);
+
 }
 
 /** Only world news moves the world price level; a local crisis stays local. */
