@@ -2,6 +2,7 @@ import { Router } from './http/router';
 import { registerAdminRoutes } from './routes/admin';
 import { registerCombatRoutes } from './routes/combat';
 import { registerEconomyRoutes } from './routes/economy';
+import { registerExchangeRoutes } from './routes/exchange';
 import { registerEventRoutes } from './routes/events';
 import { registerFontRoutes } from './routes/fonts';
 import { registerGlobeRoutes } from './routes/globe';
@@ -34,6 +35,7 @@ registerWarRoutes(router);
 registerEventRoutes(router);
 registerStatecraftRoutes(router);
 registerIndustryRoutes(router);
+registerExchangeRoutes(router);
 registerLogisticsRoutes(router);
 registerAdminRoutes(router);
 

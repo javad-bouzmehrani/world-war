@@ -11,12 +11,15 @@ import warSql from '../migrations/0008_war.sql';
 import eventsSql from '../migrations/0009_events.sql';
 import empireSql from '../migrations/0010_empire.sql';
 import logisticsSql from '../migrations/0011_logistics.sql';
+import exchangeSql from '../migrations/0012_exchange.sql';
 
 export const ADMIN_TOKEN = 'test-admin-token';
 
 const TABLES = [
 	'satellites',
 	'shipments',
+	'commodity_trades',
+	'commodity_orders',
 	'idempotency_keys',
 	'event_responses',
 	'event_memory',
@@ -86,6 +89,25 @@ export async function resetDatabase(): Promise<void> {
 	for (const statement of splitStatements(eventsSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(empireSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(logisticsSql)) await env.DB.prepare(statement).run();
+	for (const statement of splitStatements(exchangeSql)) await env.DB.prepare(statement).run();
+}
+
+/** Stops the daily income clock, so a test's money figures stay exact. */
+export async function freezeIncome(...ids: string[]): Promise<void> {
+	const future = Math.floor(Date.now() / 1000) + 86_400;
+	for (const id of ids) {
+		await env.DB.prepare('UPDATE players SET last_income_at = ? WHERE id = ?').bind(future, id).run();
+	}
+}
+
+/** Puts goods straight into a player's warehouse, for tests that need stock. */
+export async function stock(playerId: string, commodityId: string, quantity: number): Promise<void> {
+	await env.DB.prepare(
+		`INSERT INTO commodity_holdings (player_id, commodity_id, quantity, avg_price) VALUES (?, ?, ?, 0)
+		 ON CONFLICT (player_id, commodity_id) DO UPDATE SET quantity = quantity + excluded.quantity`,
+	)
+		.bind(playerId, commodityId, quantity)
+		.run();
 }
 
 export interface ApiOptions {

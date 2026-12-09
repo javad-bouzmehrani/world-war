@@ -807,18 +807,36 @@ Great-circle distance between two capitals, the number a ground invasion is judg
 
 ## Industry: commodities, lines and research
 
-### `GET /api/trade`, `POST /api/trade`
+### `GET /api/trade` — the board
 
-Five commodities trade on a world market whose price follows supply and demand (`price = base ×
-(demand/supply)^0.5`, clamped to 0.6×–2.5× the base). A country's own ground produces oil, gas,
-wheat, gold and rare earths daily into the warehouse; selling is what turns it into money.
+The commodity exchange. There is no selling to "the world": every trade needs another player on the
+other side. The world price (`price = base × (demand/supply)^0.5`, clamped to 0.6×–2.5×) still sets
+the reference and each commodity keeps the price of its last trade.
+
+The response holds each commodity's quote (`worldPrice`, `production`, `holding`, `lastPrice`,
+`bestBid`, `bestAsk`, `bidVolume`, `askVolume`), the top six price levels of both sides in `books`,
+your open `orders`, your `trades`, the public `tape`, and your `money`, `escrow`, `ordersMax` and
+`modes`.
+
+### `POST /api/trade/orders`
 
 ```json
-{ "commodityId": "oil", "quantity": 100, "kind": "buy" }
+{ "commodityId": "oil", "side": "sell", "quantity": 200, "price": 82, "mode": "sea" }
 ```
 
-A 2% fee applies in both directions; storage caps at 10,000 units. Buying tightens supply and lifts
-the price, selling floods it and pushes it down.
+A sell order takes the goods out of the warehouse; a buy order takes `price × quantity` out of the
+treasury into escrow. The order then meets the book: best bid against cheapest ask, struck at the
+price of whichever order was resting. Buy orders only cross asks at or below their limit (the rest is
+refunded); sells may fill in pieces. A trade becomes a shipment from the seller's country to the
+buyer's — `sea` needs a shore at both ends, `land` a road, `air` always flies — split by capacity
+(600/150/30). Money stays in escrow until the cargo lands, when the buyer's warehouse fills and the
+seller is paid `value − 2% fee − freight`. Freight is a share of the cargo value that grows with the
+route distance, so it is never larger than the load. Limits: 12 open orders per player, 10,000 units
+per order, a price between 20% and 500% of the world quote, and no trading with your own order.
+
+### `POST /api/trade/orders/:id/cancel`
+
+Cancels an open or partially filled order and returns its escrow — money for a buy, goods for a sell.
 
 ### `GET /api/industry`, `POST /api/production`
 

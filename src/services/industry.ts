@@ -227,7 +227,11 @@ export interface TradeResult {
 	holding: number;
 }
 
-/** Buying and selling moves both the treasury and the world price. */
+/**
+ * Retired: trades now only happen on the exchange, where another player is on
+ * the other side (see services/exchange.ts). Kept out of the build on purpose.
+ * @deprecated
+ */
 export async function trade(
 	db: D1Database,
 	player: PlayerRow,

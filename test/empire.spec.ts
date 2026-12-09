@@ -194,35 +194,37 @@ describe('commodities and industry', () => {
 		expect(response.status).toBe(200);
 		expect(response.body.commodities).toHaveLength(5);
 		const oil = response.body.commodities.find((row: any) => row.id === 'oil');
-		expect(oil.price).toBeGreaterThan(0);
-		expect(oil.mineProduction).toBeGreaterThan(0);
+		expect(oil.worldPrice).toBeGreaterThan(0);
+		expect(oil.production).toBeGreaterThan(0);
+		expect(oil.bestBid).toBeNull();
+		expect(oil.bestAsk).toBeNull();
 	});
 
-	it('buys, holds and sells a commodity', async () => {
+	it('holds a buy order in escrow until somebody sells to it', async () => {
 		const player = await join('Broker', 'saudi-arabia');
-		const bought = await api('/api/trade', {
+		const instant = await api('/api/trade', {
 			method: 'POST',
 			body: { commodityId: 'oil', quantity: 10, kind: 'buy' },
 			token: player.token,
 		});
-		expect(bought.status).toBe(200);
-		expect(bought.body.holding).toBe(10);
-		expect(bought.body.total).toBeGreaterThan(0);
+		expect(instant.status).toBe(404);
 
-		const sold = await api('/api/trade', {
+		const before = await api('/api/me', { token: player.token });
+		const order = await api('/api/trade/orders', {
 			method: 'POST',
-			body: { commodityId: 'oil', quantity: 4, kind: 'sell' },
+			body: { commodityId: 'oil', side: 'buy', quantity: 10, price: 80 },
 			token: player.token,
 		});
-		expect(sold.status).toBe(200);
-		expect(sold.body.holding).toBe(6);
+		expect(order.status).toBe(201);
+		expect(order.body.fills).toEqual([]);
+		expect(order.body.holding).toBe(0);
 
-		const tooMuch = await api('/api/trade', {
-			method: 'POST',
-			body: { commodityId: 'oil', quantity: 100, kind: 'sell' },
-			token: player.token,
-		});
-		expect(tooMuch.status).toBe(409);
+		const after = await api('/api/me', { token: player.token });
+		expect((before.body.money as number) - (after.body.money as number)).toBe(800);
+
+		const market = await api('/api/trade', { token: player.token });
+		expect(market.body.escrow).toBe(800);
+		expect(market.body.books.oil.bids[0].price).toBe(80);
 	});
 
 	it('builds a production line and reports it', async () => {

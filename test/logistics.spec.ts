@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { SATELLITE_PRICE } from '../src/config';
 import { estimateLegs, greatCircleKm, landRouteExists } from '../src/services/logistics';
-import { api, buy, join, useFreshDatabase } from './helpers';
+import { api, freezeIncome, join, stock, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
 
@@ -63,97 +63,116 @@ describe('satellites and convoys', () => {
 		expect(again.status).toBe(409);
 	});
 
-	it('sails cargo to another country and pays out on landing', async () => {
-		const man = await join('Sailor', 'iran');
-		await api('/api/logistics/satellite', { method: 'POST', token: man.token, body: {} });
-		await buy(man.token, 'mine', 'gold');
+	it('carries sold cargo to the buyer and pays the seller on landing', async () => {
+		const seller = await join('Exporter', 'iran');
+		const buyer = await join('Importer', 'japan');
+		await stock(seller.id, 'oil', 300);
+		await freezeIncome(seller.id, buyer.id);
 
-		const bought = await api('/api/trade', {
+		const listed = await api('/api/trade/orders', {
 			method: 'POST',
-			token: man.token,
-			body: { commodityId: 'oil', quantity: 200, kind: 'buy' },
+			token: seller.token,
+			body: { commodityId: 'oil', side: 'sell', quantity: 200, price: 80, mode: 'sea' },
 		});
-		expect(bought.status).toBe(200);
-		expect(bought.body.holding).toBeGreaterThanOrEqual(200);
+		expect(listed.status).toBe(201);
+		expect(listed.body.holding).toBe(100);
+		expect(listed.body.fills).toEqual([]);
 
-		const wallet = await api('/api/me', { token: man.token });
-		const moneyBefore = wallet.body.money as number;
-
-		const sent = await api('/api/logistics/shipments', {
+		const wallet = await api('/api/me', { token: buyer.token });
+		const filled = await api('/api/trade/orders', {
 			method: 'POST',
-			token: man.token,
-			body: { commodityId: 'oil', quantity: 200, toCountryId: 'japan', mode: 'sea' },
+			token: buyer.token,
+			body: { commodityId: 'oil', side: 'buy', quantity: 200, price: 90 },
 		});
-		expect(sent.status).toBe(201);
-		expect(sent.body.shipment.to).toBe('japan');
-		expect(sent.body.shipment.arriveAt).toBeGreaterThan(sent.body.shipment.departAt);
-		expect(sent.body.holding).toBe((bought.body.holding as number) - 200);
-		expect(sent.body.money).toBe(moneyBefore - (sent.body.shipment.freight as number));
+		expect(filled.status).toBe(201);
+		expect(filled.body.fills).toHaveLength(1);
+		const fill = filled.body.fills[0];
+		expect(fill.unitPrice).toBe(80);
+		expect(fill.from).toBe('iran');
+		expect(fill.to).toBe('japan');
+		expect(fill.mode).toBe('sea');
 
-		const inFlight = await api('/api/logistics', { token: man.token });
-		const mine = (inFlight.body.shipments as { id: string }[]).find((row) => row.id === sent.body.shipment.id);
-		expect(mine).toBeTruthy();
+		const spent = await api('/api/me', { token: buyer.token });
+		expect((wallet.body.money as number) - (spent.body.money as number)).toBe(200 * 80);
 
-		await env.DB.prepare('UPDATE shipments SET arrive_at = 1 WHERE id = ?').bind(sent.body.shipment.id).run();
-		const landed = await api('/api/logistics', { token: man.token });
-		expect((landed.body.shipments as { id: string }[]).some((row) => row.id === sent.body.shipment.id)).toBe(false);
+		const traffic = await api('/api/logistics', { token: seller.token });
+		expect((traffic.body.shipments as unknown[]).length).toBe(1);
 
-		const after = await api('/api/me', { token: man.token });
-		expect(after.body.money).toBeGreaterThan(sent.body.money);
+		const sellerBefore = (await api('/api/me', { token: seller.token })).body.money as number;
+		await env.DB.prepare('UPDATE shipments SET arrive_at = 1 WHERE trade_id = ?').bind(fill.tradeId).run();
+		const landed = await api('/api/logistics', { token: seller.token });
+		expect((landed.body.shipments as unknown[]).length).toBe(0);
+
+		const sellerAfter = (await api('/api/me', { token: seller.token })).body.money as number;
+		expect(sellerAfter).toBe(sellerBefore + 200 * 80 - fill.fee - fill.freight);
+
+		const warehouse = await env.DB.prepare(
+			'SELECT quantity FROM commodity_holdings WHERE player_id = ? AND commodity_id = ?',
+		)
+			.bind(buyer.id, 'oil')
+			.first<{ quantity: number }>();
+		expect(warehouse?.quantity).toBe(200);
 	});
 
-	it('refuses a ship out of a landlocked country and a truck over the ocean', async () => {
-		const man = await join('Hauler', 'afghanistan');
-		const stocked = await api('/api/trade', {
-			method: 'POST',
-			token: man.token,
-			body: { commodityId: 'oil', quantity: 50, kind: 'buy' },
-		});
-		expect(stocked.status).toBe(200);
+	it('leaves a sea order unmatched when the seller has no shore on the way', async () => {
+		const seller = await join('Hauler', 'afghanistan');
+		const buyer = await join('Islander', 'japan');
+		await stock(seller.id, 'oil', 50);
 
-		const sea = await api('/api/logistics/shipments', {
+		const listed = await api('/api/trade/orders', {
 			method: 'POST',
-			token: man.token,
-			body: { commodityId: 'oil', quantity: 10, toCountryId: 'japan', mode: 'sea' },
+			token: seller.token,
+			body: { commodityId: 'oil', side: 'sell', quantity: 10, price: 80, mode: 'sea' },
 		});
-		expect(sea.status).toBe(409);
+		expect(listed.status).toBe(201);
 
-		const truck = await api('/api/logistics/shipments', {
+		const took = await api('/api/trade/orders', {
 			method: 'POST',
-			token: man.token,
-			body: { commodityId: 'oil', quantity: 10, toCountryId: 'japan', mode: 'land' },
+			token: buyer.token,
+			body: { commodityId: 'oil', side: 'buy', quantity: 10, price: 90 },
 		});
-		expect(truck.status).toBe(409);
+		expect(took.status).toBe(201);
+		expect(took.body.fills).toEqual([]);
 
-		const road = await api('/api/logistics/shipments', {
+		const book = await api('/api/trade', { token: buyer.token });
+		expect(book.body.books.oil.asks).toHaveLength(1);
+
+		const cancelled = await api(`/api/trade/orders/${listed.body.order.id}/cancel`, {
 			method: 'POST',
-			token: man.token,
-			body: { commodityId: 'oil', quantity: 10, toCountryId: 'iran', mode: 'land' },
+			token: seller.token,
 		});
-		expect(road.status).toBe(201);
+		expect(cancelled.status).toBe(200);
+		const warehouse = await env.DB.prepare(
+			'SELECT quantity FROM commodity_holdings WHERE player_id = ? AND commodity_id = ?',
+		)
+			.bind(seller.id, 'oil')
+			.first<{ quantity: number }>();
+		expect(warehouse?.quantity).toBe(50);
 	});
 
 	it('keeps another player’s convoy off a globe without a satellite', async () => {
 		const seller = await join('Exporter', 'iran');
+		const buyer = await join('Importer', 'japan');
 		const watcher = await join('Spy', 'indonesia');
-		await api('/api/trade', {
+		await stock(seller.id, 'oil', 100);
+
+		await api('/api/trade/orders', {
 			method: 'POST',
 			token: seller.token,
-			body: { commodityId: 'oil', quantity: 100, kind: 'buy' },
+			body: { commodityId: 'oil', side: 'sell', quantity: 20, price: 80, mode: 'sea' },
 		});
-		const sent = await api('/api/logistics/shipments', {
+		const taken = await api('/api/trade/orders', {
 			method: 'POST',
-			token: seller.token,
-			body: { commodityId: 'oil', quantity: 20, toCountryId: 'japan', mode: 'sea' },
+			token: buyer.token,
+			body: { commodityId: 'oil', side: 'buy', quantity: 20, price: 82 },
 		});
-		expect(sent.status).toBe(201);
+		expect(taken.body.fills).toHaveLength(1);
 
 		const blind = await api('/api/logistics', { token: watcher.token });
 		expect((blind.body.shipments as unknown[]).length).toBe(0);
 
 		await api('/api/logistics/satellite', { method: 'POST', token: watcher.token, body: {} });
 		const seeing = await api('/api/logistics', { token: watcher.token });
-		const ids = (seeing.body.shipments as { id: string }[]).map((row) => row.id);
-		expect(ids).toContain(sent.body.shipment.id);
+		expect((seeing.body.shipments as unknown[]).length).toBe(1);
 	});
 });

@@ -515,6 +515,29 @@ export const APP_CSS = String.raw`
 .price { font-family: var(--font-data); font-size: var(--fs-sm); font-weight: 700; }
 .commodity__foot { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
 .commodity__foot .btn { flex: 1 1 auto; }
+.commodity--on { border-color: rgba(255, 107, 44, 0.5); box-shadow: inset 0 0 0 1px rgba(255, 107, 44, 0.22); }
+.commodity__book { display: flex; gap: var(--s3); flex-wrap: wrap; font-size: 11px; color: var(--faint); }
+.commodity__book b { font-family: var(--font-data); color: var(--text); font-weight: 700; }
+.seg--on { background: var(--accent-soft); border-color: rgba(255, 107, 44, 0.45); color: var(--accent-strong); }
+.exchange__wallet { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); margin-top: var(--s3); }
+.exchange__wallet > div { display: grid; gap: 2px; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); font-size: 11px; min-width: 0; }
+.exchange__wallet strong { font-family: var(--font-data); font-size: var(--fs-sm); }
+.exchange .book { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); margin-top: var(--s3); }
+.book__side { display: grid; gap: 4px; min-width: 0; align-content: start; }
+.book__head, .book__row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; font-size: 11px; }
+.book__head { color: var(--faint); border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+.book__row { font-family: var(--font-data); padding: 3px 0; }
+.book__row--bid .book__price { color: var(--ok); }
+.book__row--ask .book__price { color: #FF8A5B; }
+.book__empty { margin: 0; font-size: 11px; color: var(--faint); }
+.book__spread { margin-top: var(--s2); font-size: 11px; color: var(--faint); }
+.exchange__form { display: grid; gap: var(--s2); margin-top: var(--s3); }
+.exchange__form .field { display: grid; gap: 4px; font-size: 11px; color: var(--faint); }
+.exchange__form .form-row { margin-top: 0; }
+@media (max-width: 420px) {
+	.exchange .book { grid-template-columns: 1fr; }
+	.exchange__wallet { grid-template-columns: 1fr; }
+}
 .trend { font-size: 11px; font-family: var(--font-data); }
 .trend--up { color: var(--ok); }
 .trend--down { color: #FF6B6B; }

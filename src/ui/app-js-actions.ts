@@ -452,15 +452,58 @@ export const APP_JS_ACTIONS = String.raw`
 				.then(function () { return fetchMe().catch(function () {}); });
 			return;
 		}
-		if (action === 'trade') {
-			var commodity = node.getAttribute('data-commodity');
-			var kind = node.getAttribute('data-kind');
-			var qtyInput = document.querySelector('[data-qty="' + commodity + '"]');
-			var quantity = Number(qtyInput ? qtyInput.value : 0);
-			if (!quantity || quantity < 1) { toast('تعداد را درست بزن.', 'error'); return; }
-			mutate('/trade', { commodityId: commodity, quantity: quantity, kind: kind }, kind === 'buy' ? 'خرید ثبت شد' : 'فروش ثبت شد')
+		if (action === 'trade-select') {
+			state.tradeSel = node.getAttribute('data-commodity');
+			renderIndustry();
+			return;
+		}
+		if (action === 'trade-side') {
+			state.tradeSide = node.getAttribute('data-side') === 'sell' ? 'sell' : 'buy';
+			renderIndustry();
+			return;
+		}
+		if (action === 'order-submit') {
+			var quote = tradeSelected();
+			if (!quote) return;
+			var qtyField = document.getElementById('order-qty');
+			var priceField = document.getElementById('order-price');
+			var modeField = document.getElementById('order-mode');
+			var side = node.getAttribute('data-side') === 'sell' ? 'sell' : 'buy';
+			var orderQty = Number(qtyField ? qtyField.value : 0);
+			var orderPrice = Number(priceField ? priceField.value : 0);
+			if (!orderQty || orderQty < 1) { toast('تعداد را درست بزن.', 'error'); return; }
+			if (!orderPrice || orderPrice < 1) { toast('قیمت را درست بزن.', 'error'); return; }
+			if (modeField) state.tradeMode = modeField.value;
+			var order = { commodityId: quote.id, side: side, quantity: Math.floor(orderQty), price: Math.floor(orderPrice) };
+			if (side === 'sell') order.mode = modeField ? modeField.value : state.tradeMode || 'sea';
+			node.disabled = true;
+			mutate('/trade/orders', order, side === 'buy' ? 'سفارش خرید ثبت شد' : 'سفارش فروش ثبت شد')
+				.then(function (result) {
+					var fills = (result && result.fills) || [];
+					var units = 0;
+					var cash = 0;
+					for (var i = 0; i < fills.length; i++) {
+						if (fills[i].side !== side) continue;
+						units += fills[i].quantity;
+						cash += fills[i].total;
+					}
+					if (units) toast('معامله شد: ' + fmt.format(units) + ' واحد به ارزش ' + money(cash) + '؛ محموله راه افتاد.', 'ok');
+					return fetchIndustry();
+				})
+				.then(renderIndustry)
+				.then(function () { return fetchMe().catch(function () {}); })
+				.catch(function () { node.disabled = false; });
+			return;
+		}
+		if (action === 'order-cancel') {
+			var orderId = node.getAttribute('data-order');
+			if (!orderId) return;
+			node.disabled = true;
+			mutate('/trade/orders/' + encodeURIComponent(orderId) + '/cancel', {}, 'سفارش لغو شد')
 				.then(function () { return fetchIndustry(); })
-				.then(renderIndustry);
+				.then(renderIndustry)
+				.then(function () { return fetchMe().catch(function () {}); })
+				.catch(function () { node.disabled = false; });
 			return;
 		}
 		if (action === 'line-build') {

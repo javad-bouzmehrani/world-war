@@ -442,6 +442,16 @@ export const COMMODITY_PRICE_MAX_RATIO = 2.5;
 export const COMMODITY_ELASTICITY = 0.5;
 export const COMMODITY_HOLDING_MAX = 10_000;
 export const COMMODITY_TRADE_FEE_PCT = 2;
+/** Open orders one player may keep on the exchange at once. */
+export const COMMODITY_ORDERS_MAX = 12;
+export const COMMODITY_ORDER_MAX_QTY = 10_000;
+/** How far a limit price may stray from the world reference price. */
+export const EXCHANGE_LIMIT_MIN_RATIO = 0.2;
+export const EXCHANGE_LIMIT_MAX_RATIO = 5;
+/** Price levels shown per side of the book. */
+export const EXCHANGE_BOOK_LEVELS = 6;
+/** Trades shown in the tape. */
+export const EXCHANGE_TAPE_LIMIT = 12;
 /** What a country produces per million people per day, before its soil decides. */
 export const COMMODITY_BASE_PER_MILLION = 4;
 /** Export revenue per unit of commodity a country sells of its own output. */
@@ -495,22 +505,27 @@ export interface CargoModeSpec {
 	handlingSeconds: number;
 	/** Units one shipment may carry. */
 	capacity: number;
-	/** Share of the cargo's value the carrier charges. */
+	/** Share of the cargo's value the carrier charges, before distance. */
 	freightPct: number;
-	/** Cents of freight per kilometre, before the minimum applies. */
-	freightPerKm: number;
+	/** Extra share of the cargo's value per 10,000 km of route. */
+	freightFarPct: number;
+	/** Nothing moves for less than the minimum, whatever the cargo is worth. */
 	minFreight: number;
 }
 
+/**
+ * Freight is a share of what the cargo is worth, so a cheap load is never
+ * ruined by a flat fee, and the route's length still decides the rest.
+ */
 export const CARGO_MODES: CargoModeSpec[] = [
-	{ id: 'sea', nameFa: 'کشتی', speedKmPerSecond: 16, handlingSeconds: 20, capacity: 600, freightPct: 5, freightPerKm: 1, minFreight: 25_000 },
-	{ id: 'land', nameFa: 'زمینی', speedKmPerSecond: 26, handlingSeconds: 12, capacity: 150, freightPct: 13, freightPerKm: 3, minFreight: 60_000 },
-	{ id: 'air', nameFa: 'هوایی', speedKmPerSecond: 190, handlingSeconds: 8, capacity: 30, freightPct: 45, freightPerKm: 40, minFreight: 250_000 },
+	{ id: 'sea', nameFa: 'کشتی', speedKmPerSecond: 16, handlingSeconds: 20, capacity: 600, freightPct: 4, freightFarPct: 2, minFreight: 3_000 },
+	{ id: 'land', nameFa: 'زمینی', speedKmPerSecond: 26, handlingSeconds: 12, capacity: 150, freightPct: 9, freightFarPct: 5, minFreight: 6_000 },
+	{ id: 'air', nameFa: 'هوایی', speedKmPerSecond: 190, handlingSeconds: 8, capacity: 30, freightPct: 28, freightFarPct: 16, minFreight: 20_000 },
 ];
 
 export const CARGO_MODE_BY_ID = new Map(CARGO_MODES.map((mode) => [mode.id, mode]));
-/** How many convoys one player may have at sea, on the road or in the air. */
-export const SHIPMENTS_IN_FLIGHT_MAX = 6;
+/** Half the globe: the longest route a cargo can take, in kilometres. */
+export const CARGO_MAX_ROUTE_KM = 20_000;
 
 /** Countries with no ocean shore: freight leaves them by road, rail or air. */
 export const LANDLOCKED_COUNTRIES = ['afghanistan', 'azerbaijan'];

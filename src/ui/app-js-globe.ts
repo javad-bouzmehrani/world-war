@@ -464,101 +464,6 @@ export const APP_JS_GLOBE = String.raw`
 					'</button>';
 			}
 		}
-		globeShipForm();
-	}
-
-	/** The little dispatch desk under the globe: pick cargo, port and transport. */
-	function globeShipForm() {
-		var host = document.getElementById('globe-ship');
-		if (!host) return;
-		var data = layer.data;
-		if (!data || !data.commodities || !data.commodities.length) return;
-		if (host.getAttribute('data-built') === '1') return;
-		var countries = (data.countries || []).filter(function (country) {
-			return !country.mine;
-		});
-		if (!countries.length) return;
-		var mine = (data.countries || []).filter(function (country) {
-			return country.mine;
-		})[0];
-		var canSail = !mine || mine.seaAccess;
-		var defaultTo = '';
-		for (var i = 0; i < countries.length; i++) {
-			if (countries[i].seaAccess) {
-				defaultTo = countries[i].id;
-				break;
-			}
-		}
-		if (!canSail && countries.length) defaultTo = countries[0].id;
-		var commodityOptions = data.commodities
-			.map(function (item) {
-				return '<option value="' + esc(item.id) + '">' + esc(item.nameFa) + ' · ' + money(item.price) + '</option>';
-			})
-			.join('');
-		var countryOptions = countries
-			.map(function (country) {
-				var chosen = country.id === defaultTo ? ' selected' : '';
-				var shore = country.seaAccess ? '' : ' · بی‌دریا';
-				return (
-					'<option value="' + esc(country.id) + '"' + chosen + '>' +
-					esc(country.flag || '🏳️') + ' ' + esc(country.nameFa) + shore +
-					'</option>'
-				);
-			})
-			.join('');
-		var modeOptions = (data.modes || [])
-			.map(function (mode) {
-				var chosen = !canSail && mode.id === 'sea' ? '' : mode.id === (canSail ? 'sea' : 'land') ? ' selected' : '';
-				return (
-					'<option value="' + esc(mode.id) + '"' + chosen + '>' + esc(mode.nameFa) +
-					' · ' + fmt.format(mode.capacity) + ' واحد</option>'
-				);
-			})
-			.join('');
-		host.innerHTML =
-			'<h4 class="globe__shiptitle">ارسال محموله</h4>' +
-			'<div class="globe__shipgrid">' +
-			'<div class="field"><label for="ship-commodity">کالا</label><select id="ship-commodity">' + commodityOptions + '</select></div>' +
-			'<div class="field"><label for="ship-qty">مقدار</label><input id="ship-qty" type="number" min="1" value="40" inputmode="numeric"></div>' +
-			'<div class="field"><label for="ship-to">کشور مقصد</label><select id="ship-to">' + countryOptions + '</select></div>' +
-			'<div class="field"><label for="ship-mode">وسیله</label><select id="ship-mode">' + modeOptions + '</select></div>' +
-			'</div>' +
-			'<button type="button" class="btn btn--ghost globe__send" data-globe-send="1">فرستادن محموله</button>' +
-			'<p class="globe__shipnote">کشتی ارزان و پرحجم اما کند است، زمینی سریع‌تر و کم‌حجم‌تر و بدون نیاز به دریا، هوایی سریع و گران. پول فقط وقتی می‌رسد که محموله برسد.</p>';
-		host.setAttribute('data-built', '1');
-	}
-
-	function globeSendShipment(button) {
-		var commodity = document.getElementById('ship-commodity');
-		var quantity = document.getElementById('ship-qty');
-		var target = document.getElementById('ship-to');
-		var mode = document.getElementById('ship-mode');
-		if (!commodity || !quantity || !target || !mode) return;
-		button.disabled = true;
-		api('/logistics/shipments', {
-			method: 'POST',
-			body: {
-				commodityId: commodity.value,
-				quantity: Number(quantity.value),
-				toCountryId: target.value,
-				mode: mode.value
-			}
-		})
-			.then(function (result) {
-				var minutes = Math.max(1, Math.round((result.shipment.arriveAt - result.shipment.departAt) / 60));
-				toast('محموله راه افتاد؛ حدود ' + fmt.format(minutes) + ' دقیقه تا رسیدن.');
-				if (state.me) {
-					state.me.money = result.money;
-					paintMoney();
-				}
-				globeLayerLoad(true);
-			})
-			.catch(function (error) {
-				toast(errText(error), 'error');
-			})
-			.then(function () {
-				button.disabled = false;
-			});
 	}
 
 	function globeAnchorOf(id) {
@@ -1083,8 +988,6 @@ export const APP_JS_GLOBE = String.raw`
 						});
 					return;
 				}
-				var send = target && target.closest ? target.closest('[data-globe-send]') : null;
-				if (send) globeSendShipment(send);
 			});
 		}
 		var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;

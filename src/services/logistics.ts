@@ -9,6 +9,7 @@
  */
 
 import {
+	CARGO_MAX_ROUTE_KM,
 	CARGO_MODE_BY_ID,
 	CARGO_MODES,
 	type CargoModeSpec,
@@ -18,10 +19,9 @@ import {
 	LANDLOCKED_COUNTRIES,
 	LAND_BORDERS,
 	SATELLITE_PRICE,
-	SHIPMENTS_IN_FLIGHT_MAX,
 } from '../config';
 import type { PlayerRow } from '../db';
-import { badRequest, conflict, insufficientFunds, notFound } from '../http/errors';
+import { conflict, insufficientFunds, notFound } from '../http/errors';
 import { COMMODITIES, COMMODITY_BY_ID } from './industry';
 
 export type CargoMode = 'sea' | 'land' | 'air';
@@ -102,10 +102,14 @@ export function travelSeconds(mode: CargoModeSpec, distanceKm: number): number {
 	return Math.max(1, Math.round(mode.handlingSeconds + distanceKm / mode.speedKmPerSecond));
 }
 
+/**
+ * Freight never outgrows the cargo: it is a share of the value that grows with
+ * the route, so a long haul costs more without ever swallowing the whole deal.
+ */
 export function freightFor(mode: CargoModeSpec, cargoValue: number, distanceKm: number): number {
-	const share = Math.round((cargoValue * mode.freightPct) / 100);
-	const perKm = Math.round(distanceKm * mode.freightPerKm);
-	return Math.max(mode.minFreight, share + perKm);
+	const near = (cargoValue * mode.freightPct) / 100;
+	const far = (cargoValue * mode.freightFarPct * Math.min(distanceKm, CARGO_MAX_ROUTE_KM)) / 1_000_000;
+	return Math.max(mode.minFreight, Math.round(near + far));
 }
 
 export interface ModeView {
@@ -167,6 +171,9 @@ export interface ShipmentRow {
 	distance_km: number;
 	value: number;
 	freight: number;
+	fee: number;
+	buyer_id: string | null;
+	trade_id: string | null;
 	depart_at: number;
 	arrive_at: number;
 	status: 'transit' | 'arrived';
@@ -187,6 +194,7 @@ export interface ShipmentView {
 	arriveAt: number;
 	progress: number;
 	mine: boolean;
+	inbound: boolean;
 	sellerName: string | null;
 }
 
@@ -208,136 +216,115 @@ function toShipmentView(row: ShipmentRow, playerId: string, now: number): Shipme
 		arriveAt: row.arrive_at,
 		progress,
 		mine: row.seller_id === playerId,
+		inbound: row.buyer_id === playerId,
 		sellerName: row.seller_name ?? null,
 	};
 }
 
-export interface LaunchInput {
-	commodityId: unknown;
-	quantity: unknown;
-	toCountryId: unknown;
-	mode: unknown;
+export interface CargoQuote {
+	leg: LegEstimate;
+	pointFrom: GeoPoint;
+	pointTo: GeoPoint;
 }
 
-export interface LaunchResult {
-	shipment: ShipmentView;
-	money: number;
-	holding: number;
-}
-
-/** Sends cargo abroad: the goods leave the warehouse now and the money lands with them. */
-export async function launchShipment(
+/** Can this mode carry this cargo between the two countries, and what would it cost? */
+export async function quoteCargo(
 	db: D1Database,
-	player: PlayerRow,
-	input: LaunchInput,
-	now: number,
-): Promise<LaunchResult> {
-	const from = player.capital_country_id;
-	if (!from) throw conflict('برای تجارت اول باید کشور داشته باشی.');
-	const commodityId = String(input.commodityId ?? '');
-	const commodity = COMMODITY_BY_ID.get(commodityId);
-	if (!commodity) throw badRequest(`Unknown commodity: ${commodityId}`);
-	const to = String(input.toCountryId ?? '');
-	if (!to) throw badRequest('`toCountryId` is required');
-	if (to === from) throw badRequest('محموله باید به کشور دیگری برود.');
-	const modeId = String(input.mode ?? 'sea') as CargoMode;
-	const mode = CARGO_MODE_BY_ID.get(modeId);
-	if (!mode) throw badRequest(`Unknown transport: ${modeId}`);
+	from: string,
+	to: string,
+	mode: CargoMode,
+	cargoValue: number,
+): Promise<CargoQuote | null> {
+	const pointFrom = await countryPoint(db, from);
+	const pointTo = await countryPoint(db, to);
+	if (!pointFrom || !pointTo) return null;
+	const leg = estimateLegs(from, to, pointFrom, pointTo, cargoValue).find((item) => item.mode === mode);
+	if (!leg) return null;
+	return { leg, pointFrom, pointTo };
+}
 
-	const quantity = Math.floor(Number(input.quantity ?? 0));
-	if (!Number.isFinite(quantity) || quantity < 1) throw badRequest('`quantity` must be at least 1');
-	if (quantity > mode.capacity) throw badRequest(`${mode.nameFa} در هر سفر بیشتر از ${mode.capacity} واحد جا نمی‌دهد.`);
+export interface OpenShipmentInput {
+	sellerId: string;
+	buyerId: string;
+	tradeId: string;
+	from: string;
+	to: string;
+	commodityId: string;
+	quantity: number;
+	mode: CargoMode;
+	unitPrice: number;
+	freight: number;
+	fee: number;
+	distanceKm: number;
+	seconds: number;
+	now: number;
+}
 
-	const holding = await db
-		.prepare('SELECT quantity FROM commodity_holdings WHERE player_id = ? AND commodity_id = ?')
-		.bind(player.id, commodityId)
-		.first<{ quantity: number }>();
-	if ((holding?.quantity ?? 0) < quantity) throw conflict('این مقدار کالا در انبار نداری.');
-
-	const inFlight = await db
-		.prepare("SELECT COUNT(*) AS n FROM shipments WHERE seller_id = ? AND status = 'transit'")
-		.bind(player.id)
-		.first<{ n: number }>();
-	if ((inFlight?.n ?? 0) >= SHIPMENTS_IN_FLIGHT_MAX) {
-		throw conflict(`هم‌زمان بیشتر از ${SHIPMENTS_IN_FLIGHT_MAX} محموله در راه نمی‌شود.`);
-	}
-
-	const target = await db.prepare('SELECT id, name_fa FROM countries WHERE id = ?').bind(to).first<{ id: string; name_fa: string }>();
-	if (!target) throw notFound(`Unknown country: ${to}`);
-
-	const fromPoint = await countryPoint(db, from);
-	const toPoint = await countryPoint(db, to);
-	if (!fromPoint || !toPoint) throw badRequest('موقعیت جغرافیایی این کشورها ثبت نشده است.');
-
-	const priceRow = await db
-		.prepare('SELECT price FROM commodity_state WHERE id = ?')
-		.bind(commodityId)
-		.first<{ price: number }>();
-	const unitPrice = priceRow?.price ?? commodity.basePrice;
-	const value = unitPrice * quantity;
-	const legs = estimateLegs(from, to, fromPoint, toPoint, value);
-	const leg = legs.find((item) => item.mode === modeId);
-	if (!leg) throw badRequest(`Unknown transport: ${modeId}`);
-	if (!leg.available) throw conflict(leg.reasonFa ?? 'این مسیر با این وسیله در دسترس نیست.');
-	if (leg.freight > player.money) throw insufficientFunds('کرایه این محموله را نداری.');
-
+/**
+ * Puts a matched trade on the road. Only the exchange calls this: cargo moves
+ * because somebody sold something, never because a player told it to.
+ */
+export async function openShipment(
+	db: D1Database,
+	input: OpenShipmentInput,
+): Promise<{ id: string; value: number; arriveAt: number }> {
 	const id = crypto.randomUUID();
-	const arriveAt = now + leg.seconds;
-	await db.prepare('UPDATE players SET money = money - ? WHERE id = ?').bind(leg.freight, player.id).run();
-	await db
-		.prepare('UPDATE commodity_holdings SET quantity = quantity - ? WHERE player_id = ? AND commodity_id = ?')
-		.bind(quantity, player.id, commodityId)
-		.run();
+	const value = input.unitPrice * input.quantity;
+	const arriveAt = input.now + input.seconds;
 	await db
 		.prepare(
-			`INSERT INTO shipments (id, seller_id, from_country, to_country, commodity_id, quantity, mode,
-				distance_km, value, freight, depart_at, arrive_at, status, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'transit', ?)`,
+			`INSERT INTO shipments (id, seller_id, buyer_id, trade_id, from_country, to_country, commodity_id, quantity,
+				mode, distance_km, value, freight, fee, depart_at, arrive_at, status, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'transit', ?)`,
 		)
-		.bind(id, player.id, from, to, commodityId, quantity, modeId, leg.distanceKm, value, leg.freight, now, arriveAt, now)
+		.bind(
+			id,
+			input.sellerId,
+			input.buyerId,
+			input.tradeId,
+			input.from,
+			input.to,
+			input.commodityId,
+			input.quantity,
+			input.mode,
+			input.distanceKm,
+			value,
+			input.freight,
+			input.fee,
+			input.now,
+			arriveAt,
+			input.now,
+		)
 		.run();
-
-	const afterMoney = await db.prepare('SELECT money FROM players WHERE id = ?').bind(player.id).first<{ money: number }>();
-	const afterHolding = await db
-		.prepare('SELECT quantity FROM commodity_holdings WHERE player_id = ? AND commodity_id = ?')
-		.bind(player.id, commodityId)
-		.first<{ quantity: number }>();
-
-	return {
-		shipment: toShipmentView(
-			{
-				id,
-				seller_id: player.id,
-				seller_name: player.name,
-				from_country: from,
-				to_country: to,
-				commodity_id: commodityId,
-				quantity,
-				mode: modeId,
-				distance_km: leg.distanceKm,
-				value,
-				freight: leg.freight,
-				depart_at: now,
-				arrive_at: arriveAt,
-				status: 'transit',
-			},
-			player.id,
-			now,
-		),
-		money: afterMoney?.money ?? player.money - leg.freight,
-		holding: afterHolding?.quantity ?? 0,
-	};
+	return { id, value, arriveAt };
 }
 
-/** Landing cargo pays the seller the destination price, less the market fee. */
+/**
+ * Landing cargo settles the deal it came from: the buyer's warehouse fills and
+ * the seller is paid out of the money held since the order was placed, less the
+ * exchange fee and the freight. Cargo from before the exchange existed had no
+ * buyer and simply paid its seller.
+ */
 export async function tickShipments(db: D1Database, now: number): Promise<void> {
 	const { results } = await db
 		.prepare("SELECT * FROM shipments WHERE status = 'transit' AND arrive_at <= ? LIMIT 50")
 		.bind(now)
 		.all<ShipmentRow>();
 	for (const row of results) {
-		const fee = Math.round((row.value * COMMODITY_TRADE_FEE_PCT) / 100);
-		const payout = Math.max(0, row.value - fee);
+		const fee = row.fee || Math.round((row.value * COMMODITY_TRADE_FEE_PCT) / 100);
+		const payout = Math.max(0, row.value - fee - (row.buyer_id ? row.freight : 0));
+		if (row.buyer_id) {
+			const unit = Math.round(row.value / Math.max(1, row.quantity));
+			await db
+				.prepare(
+					`INSERT INTO commodity_holdings (player_id, commodity_id, quantity, avg_price) VALUES (?, ?, ?, ?)
+					 ON CONFLICT (player_id, commodity_id) DO UPDATE SET
+						avg_price = CAST((avg_price * quantity + excluded.avg_price * excluded.quantity) / (quantity + excluded.quantity) AS INTEGER),
+						quantity = quantity + excluded.quantity`,
+				)
+				.bind(row.buyer_id, row.commodity_id, row.quantity, unit)
+				.run();
+		}
 		await db.prepare('UPDATE players SET money = money + ? WHERE id = ?').bind(payout, row.seller_id).run();
 		await db.prepare("UPDATE shipments SET status = 'arrived' WHERE id = ?").bind(row.id).run();
 	}
@@ -415,10 +402,10 @@ export async function logisticsView(db: D1Database, player: PlayerRow, now: numb
 		.prepare(
 			`SELECT s.*, p.name AS seller_name FROM shipments s
 			 LEFT JOIN players p ON p.id = s.seller_id
-			 WHERE s.status = 'transit' AND (? = 1 OR s.seller_id = ?)
+			 WHERE s.status = 'transit' AND (? = 1 OR s.seller_id = ? OR s.buyer_id = ?)
 			 ORDER BY s.depart_at DESC LIMIT 120`,
 		)
-		.bind(satellite.owned ? 1 : 0, player.id)
+		.bind(satellite.owned ? 1 : 0, player.id, player.id)
 		.all<ShipmentRow>();
 
 	const { results: provinces } = await db
