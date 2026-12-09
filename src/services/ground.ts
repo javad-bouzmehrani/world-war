@@ -17,6 +17,7 @@ import {
 import { findCountry, listInventory, type PlayerRow } from '../db';
 import { badRequest, conflict, insufficientFunds, notFound } from '../http/errors';
 import { hasPort } from '../sea-route';
+import { servicesFor } from './infrastructure';
 import { satelliteOf } from './logistics';
 import { peopleOf, mobilization } from './people';
 import { profileOfCountry } from './profiles';
@@ -178,6 +179,11 @@ export async function launchGround(
 	const km = (await distanceKm(db, homeId, input.countryId)) ?? 0;
 	const problem = !pier ? reachProblem(mode, homeId, input.countryId, km) : null;
 	if (problem) throw badRequest(problem);
+	// A carrier group sails from a harbour: bomb the home ports and the army
+	// has no way to load its tanks, however close the target is.
+	if (!pier && mode.id === 'carrier' && !(await servicesFor(db, homeId)).sea) {
+		throw badRequest('بندرهای کشور خودت از کار افتاده‌اند؛ ناوگروه نمی‌تواند بارگیری کند.');
+	}
 
 	const cost = costOf(mode, troops, tanks);
 	if (player.money < cost) throw insufficientFunds('پول کافی برای این اعزام نداری.');

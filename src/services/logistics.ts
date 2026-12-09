@@ -31,6 +31,7 @@ import {
 import type { PlayerRow } from '../db';
 import { conflict, insufficientFunds, notFound } from '../http/errors';
 import { hasPort, seaRoute } from '../sea-route';
+import { servicesFor } from './infrastructure';
 import { COMMODITIES, COMMODITY_BY_ID } from './industry';
 
 export type CargoMode = 'sea' | 'land' | 'air';
@@ -284,7 +285,35 @@ export async function quoteCargo(
 	if (!pointFrom || !pointTo) return null;
 	const leg = estimateLegs(from, to, pointFrom, pointTo, cargoValue).find((item) => item.mode === mode);
 	if (!leg) return null;
+	const closed = await facilityProblem(db, from, to, mode);
+	if (closed) {
+		leg.available = false;
+		leg.reasonFa = closed;
+	}
 	return { leg, pointFrom, pointTo };
+}
+
+/**
+ * Cargo moves only through the facilities that carry it: ships need a standing
+ * port at both ends and aircraft a standing airport. A country whose harbours
+ * have been bombed out is cut off from the sea entirely — for goods and armies
+ * alike — until it rebuilds.
+ */
+export async function facilityProblem(
+	db: D1Database,
+	from: string,
+	to: string,
+	mode: CargoMode,
+): Promise<string | null> {
+	if (mode !== 'sea' && mode !== 'air') return null;
+	const [origin, destination] = await Promise.all([servicesFor(db, from), servicesFor(db, to)]);
+	if (mode === 'sea') {
+		if (!origin.sea) return 'بندرهای کشور مبدأ از کار افتاده‌اند؛ هیچ کشتی بارگیری نمی‌کند.';
+		if (!destination.sea) return 'بندرهای کشور مقصد از کار افتاده‌اند؛ هیچ کشتی پهلو نمی‌گیرد.';
+	}
+	if (!origin.air) return 'فرودگاه‌های کشور مبدأ از کار افتاده‌اند؛ هیچ پروازی بلند نمی‌شود.';
+	if (!destination.air) return 'فرودگاه‌های کشور مقصد از کار افتاده‌اند؛ هیچ پروازی نمی‌نشیند.';
+	return null;
 }
 
 export interface OpenShipmentInput {

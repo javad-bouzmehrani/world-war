@@ -78,6 +78,17 @@ Player auth. Credits any income that accrued since the last call and returns the
   "incomePerDay": 13600000,
   "mineIncomePerDay": 10600000,
   "taxPerDay": 3000000,
+  "siteIncomePerDay": 27410000,
+  "services": {
+    "happiness": 0,
+    "incomePerDay": 27410000,
+    "oil": 1,
+    "goods": 1,
+    "research": 1,
+    "sea": true,
+    "air": true,
+    "standing": [{ "kind": "port", "nameFa": "بندر", "count": 4, "healthPct": 100 }]
+  },
   "taxRateCents": 2,
   "upkeepPerDay": 80000,
   "interestPerDay": 0,
@@ -112,7 +123,11 @@ Player auth. Credits any income that accrued since the last call and returns the
 ```
 
 `moneyEarned` is what this specific call added, after the army was paid and the bank took its
-interest. `incomePerDay` is mines plus tax; `upkeepPerDay` is the daily cost of every unit in
+interest. `incomePerDay` is mines plus tax plus the country's own centres; `siteIncomePerDay` is
+that last part on its own, and `services` says how well those centres work: their standing share,
+the mood points their absence costs (`happiness`, never positive), the share of oil refining,
+production and research still supported, and whether a port and an airport are standing at all.
+`upkeepPerDay` is the daily cost of every unit in
 service; `netPerDay` is what actually reaches the balance. `debt`, `creditLimit` and
 `loanRateBpPerDay` are the state of the World Bank line, and `inflationBp` is the current inflation
 in basis points (100 bp = 1%).
@@ -568,6 +583,22 @@ a broken port or airport takes 30% off the country's interception, damaged barra
 garrison by up to 35%, and rubble in the capital adds up to 60% more civilian deaths per strike. All
 of it lands on the owner of the country through `GET /api/me` (`war`) and `accrueIncome`. The whole
 country-wide barrage without `targets` behaves exactly as before.
+
+Beyond the battle, the centres are the country's services, and `GET /api/countries/:id/sites`
+returns them as `services`:
+
+- every standing centre pays `incomePerDay` (from a capital's 900k to a refinery's 1.4M, weighted by
+  health), which is the `siteIncomePerDay` of `GET /api/me`;
+- no refinery, no oil: extraction stores oil × the refinery share; a half-wrecked refinery stores half;
+- no factory, no production: the lines' daily progress is multiplied by the factory share;
+- no university, no research: the programme pays nothing and makes no progress;
+- water, hospitals, telecom, universities, rail, airports, the capital and the dam each add mood
+  points when they fall (up to `SERVICE_MOOD_FLOOR`, −60, in total);
+- sea cargo needs a standing port at both ends and air cargo a standing airport at both ends — a
+  country whose harbours are rubble trades no goods by sea and lands no carrier group, even when the
+  sea route itself exists; land convoys are untouched;
+- a dam that goes from standing to rubble floods: `population × 0.0015` dead downstream, 8 mood
+  points, and a flood headline.
 
 Civilian deaths around the targets are added to the battle's `civilianLosses`, and a strike or battle
 that kills a large share of a nation (`WAR_CRIME_SHARE`, 0.5%) is recorded as a war crime: world

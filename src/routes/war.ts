@@ -12,6 +12,7 @@ import type { Router } from '../http/router';
 import { intField, requireObject, stringField } from '../http/validate';
 import { RADAR_SATELLITE_NAME, RADAR_SATELLITE_NAME_FA, RADAR_SATELLITE_PRICE } from '../config';
 import { sitesOf, summariseSites } from '../services/sites';
+import { servicesFor } from '../services/infrastructure';
 import { buyRadarSatellite, siloViews } from '../services/silos';
 import { invade, provinceViews, repairAsset, warStateOf } from '../services/war';
 import { groundStateOf, launchGround, resolveDueGround } from '../services/ground';
@@ -42,6 +43,9 @@ export function registerWarRoutes(router: Router): void {
 			sites,
 			silos,
 			summary: summariseSites(sites),
+			// What those sites do for the country today: mood, income and the
+			// oil, goods, research and sea/air access they still support.
+			services: await servicesFor(c.env.DB, id),
 		});
 	});
 

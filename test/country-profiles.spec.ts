@@ -111,7 +111,8 @@ describe('the sheet in the API', () => {
 		expect(me.body.capital.population).toBe(91_567_738);
 		expect(me.body.capital.traits).toHaveLength(2);
 		expect(me.body.taxPerDay).toBeGreaterThan(0);
-		expect(me.body.incomePerDay).toBe(me.body.taxPerDay);
+		expect(me.body.siteIncomePerDay).toBeGreaterThan(0);
+		expect(me.body.incomePerDay).toBe(me.body.taxPerDay + me.body.siteIncomePerDay);
 		expect(me.body.countries[0].isCapital).toBe(true);
 	});
 

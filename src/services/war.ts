@@ -9,6 +9,8 @@
 import {
 	ASSET_DAMAGE_PER_MISSILE,
 	ASSET_HEALTH_MAX,
+	FLOOD_CASUALTY_SHARE,
+	FLOOD_MOOD_POINTS,
 	ATROCITY_SANCTION_SEVERITY,
 	ATROCITY_SHARE,
 	ATROCITY_STANDING_COST,
@@ -48,53 +50,10 @@ import { spawnNews } from './news';
 import { mobilization, peopleOf } from './people';
 import { profileOfCountry, type CountryProfile } from './profiles';
 
-export type AssetKind =
-	| 'refinery'
-	| 'power-plant'
-	| 'port'
-	| 'airport'
-	| 'barracks'
-	| 'capital'
-	| 'water'
-	| 'telecom'
-	| 'hospital'
-	| 'university'
-	| 'factory'
-	| 'dam'
-	| 'rail';
+import type { AssetKind } from './asset-kinds';
 
-export const ASSET_KINDS: AssetKind[] = [
-	'refinery',
-	'power-plant',
-	'port',
-	'airport',
-	'barracks',
-	'capital',
-	'water',
-	'telecom',
-	'hospital',
-	'university',
-	'factory',
-	'dam',
-	'rail',
-];
-
-/** How a site is named on the war map. */
-export const ASSET_LABELS: Record<AssetKind, string> = {
-	refinery: 'پالایشگاه',
-	'power-plant': 'نیروگاه',
-	port: 'بندر',
-	airport: 'فرودگاه',
-	barracks: 'پادگان',
-	capital: 'مرکز حکومت',
-	water: 'تصفیه‌خانه آب',
-	telecom: 'مرکز مخابرات',
-	hospital: 'بیمارستان',
-	university: 'دانشگاه',
-	factory: 'کارخانه',
-	dam: 'سد',
-	rail: 'ایستگاه راه‌آهن',
-};
+export type { AssetKind } from './asset-kinds';
+export { ASSET_KINDS, ASSET_LABELS } from './asset-kinds';
 
 export interface ProvinceRow {
 	country_id: string;
@@ -302,6 +261,8 @@ export interface StrikeOutcome {
 	hits: StrikeHit[];
 	destroyed: number;
 	civilianDeaths: number;
+	/** Dams that broke in this strike: the flood kills downstream and angers the country. */
+	flood: { dams: string[]; deaths: number; moodPoints: number } | null;
 }
 
 /**
@@ -333,7 +294,7 @@ export async function strikeTargets(
 	input: { countryId: string; targets: StrikeTargetInput[]; missiles: { damage: number }[]; now: number },
 ): Promise<StrikeOutcome> {
 	if (input.targets.length === 0 || input.missiles.length === 0) {
-		return { hits: [], destroyed: 0, civilianDeaths: 0 };
+		return { hits: [], destroyed: 0, civilianDeaths: 0, flood: null };
 	}
 	const assets = await assetsOf(db, input.countryId);
 	const chosen: AssetRow[] = [];
@@ -379,9 +340,25 @@ export async function strikeTargets(
 	const destroyed = hits.filter((hit) => hit.destroyed).length;
 	const ruinedCapital = hits.some((hit) => hit.kind === 'capital' && hit.healthAfter < hit.healthBefore);
 	const population = await populationOf(db, input.countryId);
-	const civilianDeaths = Math.round(population * 0.0002 * (destroyed + (ruinedCapital ? 1 : 0)));
+	// A dam is not just a building: break it and the water takes the villages
+	// downstream. Only a dam that was standing and is now rubble floods.
+	const brokenDams = hits.filter((hit) => hit.kind === 'dam' && hit.healthBefore > 0 && hit.healthAfter === 0);
+	const floodDeaths = Math.round(population * FLOOD_CASUALTY_SHARE * brokenDams.length);
+	const civilianDeaths = Math.round(population * 0.0002 * (destroyed + (ruinedCapital ? 1 : 0))) + floodDeaths;
 
-	return { hits, destroyed, civilianDeaths };
+	return {
+		hits,
+		destroyed,
+		civilianDeaths,
+		flood:
+			brokenDams.length > 0
+				? {
+						dams: brokenDams.map((hit) => hit.nameFa),
+						deaths: floodDeaths,
+						moodPoints: FLOOD_MOOD_POINTS * brokenDams.length,
+					}
+				: null,
+	};
 }
 
 export interface InvasionResult {

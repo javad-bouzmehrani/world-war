@@ -19,7 +19,7 @@ import {
 import type { PlayerRow } from '../db';
 import { badRequest, conflict, insufficientFunds, notFound } from '../http/errors';
 import { COMMODITY_BY_ID, commodityMarket } from './industry';
-import { type CargoMode, countryPoint, estimateLegs, openShipment, quoteCargo } from './logistics';
+import { type CargoMode, countryPoint, estimateLegs, facilityProblem, openShipment, quoteCargo } from './logistics';
 
 export interface OrderRow {
 	id: string;
@@ -512,6 +512,7 @@ export async function cancelOrder(db: D1Database, player: PlayerRow, orderId: st
  * choices that will go through.
  */
 async function routeOptions(
+	db: D1Database,
 	row: OrderRow,
 	myCountry: string | null,
 	myPoint: Awaited<ReturnType<typeof countryPoint>>,
@@ -534,16 +535,19 @@ async function routeOptions(
 	const toPoint = selling ? myPoint : await pointOf(row.country_id);
 	if (!fromPoint || !toPoint) return named('مسیر این بار روی نقشه پیدا نشد.');
 	const legs = estimateLegs(from, to, fromPoint, toPoint, row.price * row.remaining);
-	return modes.map((id) => {
-		const leg = legs.find((item) => item.mode === id);
-		return {
-			id,
-			nameFa: CARGO_MODE_BY_ID.get(id)?.nameFa ?? id,
-			ok: !!leg && leg.available,
-			reasonFa: leg ? leg.reasonFa : 'این روش حمل در بازی نیست.',
-			freight: leg ? leg.freight : 0,
-		};
-	});
+	return Promise.all(
+		modes.map(async (id) => {
+			const leg = legs.find((item) => item.mode === id);
+			const closed = await facilityProblem(db, from, to, id);
+			return {
+				id,
+				nameFa: CARGO_MODE_BY_ID.get(id)?.nameFa ?? id,
+				ok: !!leg && leg.available && !closed,
+				reasonFa: closed ?? (leg ? leg.reasonFa : 'این روش حمل در بازی نیست.'),
+				freight: leg ? leg.freight : 0,
+			};
+		}),
+	);
 }
 
 export async function marketView(db: D1Database, player: PlayerRow, now: number): Promise<MarketView> {
@@ -574,7 +578,7 @@ export async function marketView(db: D1Database, player: PlayerRow, now: number)
 			.filter((row) => row.player_id !== player.id)
 			.map(async (row) => {
 				const view = toOrderView(row, player.id);
-				view.options = await routeOptions(row, myCountry, myPoint, pointOf);
+				view.options = await routeOptions(db, row, myCountry, myPoint, pointOf);
 				return view;
 			}),
 	);

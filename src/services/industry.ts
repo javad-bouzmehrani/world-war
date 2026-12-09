@@ -28,6 +28,7 @@ import type { PlayerRow } from '../db';
 import { badRequest, conflict, insufficientFunds, notFound } from '../http/errors';
 import { activeNews, commodityShockPct } from './news';
 import { peopleOf } from './people';
+import { servicesFor } from './infrastructure';
 import { profileOfCountry, type CountryProfile } from './profiles';
 
 function clamp(value: number, min: number, max: number): number {
@@ -375,10 +376,14 @@ export async function tickExtraction(
 	if (!profile) return;
 	const people = await peopleOf(db, profile, now);
 	const output = productionOf(profile, people.population);
+	// Without a standing refinery the crude stays in the ground: oil is only
+	// stored once it has been refined, and a bombed refinery halves the flow.
+	const refinery = (await servicesFor(db, profile.countryId)).oil;
 	const dayShare = secondsClamped / SECONDS_PER_DAY;
 	const statements = [];
 	for (const commodity of COMMODITIES) {
-		const gained = Math.floor((output[commodity.id] ?? 0) * dayShare);
+		const refined = commodity.id === 'oil' ? refinery : 1;
+		const gained = Math.floor((output[commodity.id] ?? 0) * dayShare * refined);
 		if (gained < 1) continue;
 		statements.push(
 			db
@@ -475,9 +480,12 @@ export async function tickProduction(db: D1Database, player: PlayerRow, seconds:
 		.prepare('SELECT * FROM production_lines WHERE player_id = ? AND active = 1')
 		.bind(player.id)
 		.all<{ id: string; item_id: string; rate_per_day: number; progress_bp: number }>();
+	// The lines run on factory floors: no factory standing, no goods made.
+	const factory = player.capital_country_id ? (await servicesFor(db, player.capital_country_id)).goods : 0;
+	if (factory <= 0) return run;
 
 	for (const line of results) {
-		const gain = Math.round((line.rate_per_day * secondsClamped * 10000) / SECONDS_PER_DAY);
+		const gain = Math.round((line.rate_per_day * secondsClamped * 10000 * factory) / SECONDS_PER_DAY);
 		let progress = (line.progress_bp ?? 0) + gain;
 		let made = Math.floor(progress / 10000);
 		if (made < 1) {
@@ -623,6 +631,10 @@ export async function tickResearch(db: D1Database, player: PlayerRow, seconds: n
 		.bind(player.id)
 		.all<{ tech_id: string; progress_bp: number }>();
 	const bonus = await lawBonusFor(db, player);
+	// Research is done in the universities: a country without one makes no
+	// progress and pays nothing for work nobody can do.
+	const university = player.capital_country_id ? (await servicesFor(db, player.capital_country_id)).research : 0;
+	if (university <= 0) return result;
 	for (const row of results) {
 		const tech = TECHS_BY_ID.get(row.tech_id);
 		if (!tech) continue;
@@ -631,7 +643,7 @@ export async function tickResearch(db: D1Database, player: PlayerRow, seconds: n
 		await db.prepare('UPDATE players SET money = MAX(0, money - ?) WHERE id = ?').bind(dailyCost, player.id).run();
 		player.money -= dailyCost;
 		result.cost += dailyCost;
-		const speed = 1 + bonus / 100;
+		const speed = (1 + bonus / 100) * university;
 		const gain = Math.round((secondsClamped / SECONDS_PER_DAY) * 10000 * speed);
 		const progress = (row.progress_bp ?? 0) + gain;
 		if (progress >= 10000) {

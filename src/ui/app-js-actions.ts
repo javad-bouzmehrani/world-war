@@ -238,9 +238,34 @@ export const APP_JS_ACTIONS = String.raw`
 		rail: 'ایستگاه راه‌آهن'
 	};
 
+	/** What each kind of site does for its country, and what its loss costs. */
+	var SITE_ROLE = {
+		refinery: 'نفت خام را پالایش و در انبار کشور ذخیره می‌کند؛ بدون پالایشگاه نفتی تولید نمی‌شود.',
+		'power-plant': 'برق کشور را تأمین می‌کند؛ خاموشی رضایت مردم را پایین می‌آورد.',
+		port: 'تنها راه کشتی: تجارت آبی و پیاده‌کردن ناوگروه بدون بندر سالم ممکن نیست.',
+		airport: 'حمل‌ونقل هوایی؛ بدون فرودگاه هیچ محموله‌ای هوایی جابه‌جا نمی‌شود.',
+		barracks: 'از استان در برابر حملهٔ زمینی دفاع می‌کند؛ بی‌پادگان استان راحت‌تر گرفته می‌شود.',
+		capital: 'مرکز حکومت؛ روحیه و رضایت مردم را بالا نگه می‌دارد.',
+		water: 'آب آشامیدنی مردم؛ قطع شدنش بزرگ‌ترین ضربه به رضایت است.',
+		telecom: 'اینترنت و مخابرات مردم؛ بدون آن رضایت پایین می‌آید.',
+		hospital: 'خدمات درمانی؛ تعطیلی‌اش رضایت را به‌شدت پایین می‌آورد.',
+		university: 'آموزش و پژوهش؛ بدون دانشگاه پژوهشی پیش نمی‌رود.',
+		factory: 'کالاها را تولید می‌کند؛ بدون کارخانه خط تولید می‌خوابد.',
+		dam: 'آب را مهار می‌کند؛ شکستنش سیل و کشتار به بار می‌آورد.',
+		rail: 'جابه‌جایی مردم؛ از کار افتادنش رضایت را پایین می‌آورد.'
+	};
+
 	/** One site of a country: what it is, how hurt it is, and how to hit it. */
 	function openSite(countryId, site) {
 		var country = findCountry(countryId);
+		var services = state.globeFocus && state.globeFocus.countryId === countryId ? state.globeFocus.services : null;
+		var national = services && (services.standing || []).filter(function (entry) {
+			return entry.kind === site.kind;
+		})[0];
+		var role = SITE_ROLE[site.kind] ? '<p class="small">' + esc(SITE_ROLE[site.kind]) + '</p>' : '';
+		var nationwide = national && national.count > 1
+			? '<p class="small muted">در کل کشور: ' + fmt.format(national.count) + ' عدد، ' + fmt.format(national.healthPct) + '٪ سالم</p>'
+			: '';
 		state.globeFocus = state.globeFocus || null;
 		sheetShell(
 			'<div class="sheet__body">' +
@@ -250,6 +275,8 @@ export const APP_JS_ACTIONS = String.raw`
 				'<p class="small muted">' + esc(site.provinceFa) + (country ? ' · ' + esc(country.nameFa) : '') + '</p>' +
 				'<div class="meter"><span style="width:' + Math.max(0, Math.min(100, site.health)) + '%"></span></div>' +
 				'<p class="small">سلامت مرکز: <b>' + fmt.format(site.health) + '٪</b>' + (site.destroyed ? ' · از کار افتاده' : '') + '</p>' +
+				role +
+				nationwide +
 				'</div>' +
 				'<div class="hero__actions">' +
 				'<button class="btn btn--primary" type="button" data-action="strike-site" data-country="' + esc(countryId) + '" data-site="' + esc(site.id) + '">شلیک موشک به این مرکز</button>' +

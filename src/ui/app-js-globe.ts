@@ -1097,6 +1097,7 @@ export const APP_JS_GLOBE = String.raw`
 				if (!state.globeFocus || state.globeFocus.countryId !== countryId) return;
 				state.globeFocus.sites = data.sites || [];
 				state.globeFocus.silos = data.silos || [];
+				state.globeFocus.services = data.services || null;
 				state.globeFocus.nameFa = data.country ? data.country.nameFa : countryId;
 				state.globeFocus.loading = false;
 				if (!keepView) globeFocusFit();
@@ -1117,6 +1118,7 @@ export const APP_JS_GLOBE = String.raw`
 				if (!state.globeFocus || state.globeFocus.countryId !== focus.countryId) return;
 				state.globeFocus.sites = data.sites || [];
 				state.globeFocus.silos = data.silos || [];
+				state.globeFocus.services = data.services || null;
 				state.globeFocus.nameFa = data.country ? data.country.nameFa : focus.countryId;
 				state.globeFocus.loading = false;
 				globeFocusBar();
@@ -1235,9 +1237,26 @@ export const APP_JS_GLOBE = String.raw`
 				'<span>' + esc(site.nameFa) + times + '</span>' +
 				'</button>';
 		}
+		var servicesLine = '';
+		var services = focus.services;
+		if (services && !focus.loading) {
+			var weakest = (services.standing || [])
+				.filter(function (entry) { return entry.count > 0 && entry.healthPct < 100; })
+				.sort(function (left, right) { return left.healthPct - right.healthPct; })
+				.slice(0, 3)
+				.map(function (entry) { return entry.nameFa + ' ' + fmt.format(entry.healthPct) + '٪'; });
+			servicesLine =
+				'<span class="globe__focusmeta">' +
+				(weakest.length ? 'خدمات ناقص: ' + weakest.join(' · ') : 'همهٔ خدمات برقرار') +
+				(services.happiness < 0 ? ' · رضایت ' + fmt.format(services.happiness) : '') +
+				(services.sea ? '' : ' · بدون بندر') +
+				(services.air ? '' : ' · بدون فرودگاه') +
+				'</span>';
+		}
 		bar.innerHTML =
 			'<span class="globe__focusname">فوکوس: ' + esc(focus.nameFa || focus.countryId) + '</span>' +
 			'<span class="globe__focusmeta">' + (focus.loading ? 'در حال خواندن مراکز…' : fmt.format(centers) + ' مرکز مهم · ' + fmt.format(ports) + ' بندر' + ((focus.silos || []).length ? ' · ' + fmt.format(focus.silos.length) + ' انبار موشکی' : '')) + '</span>' +
+			servicesLine +
 			'<button type="button" class="globe__buy" data-action="unfocus">خروج از فوکوس</button>' +
 			(focus.loading ? '' : '<div class="globe__sites">' + chips + '</div>');
 	}

@@ -6,6 +6,7 @@ import type { Effects } from './country-effects';
 import { applyPct } from './country-effects';
 import { accrueIncome, persistRegeneration } from './economy';
 import { listProfiles, profileOfCountry, type CountryProfile } from './profiles';
+import type { SiteServices } from './infrastructure';
 import { tributesOf } from './statecraft';
 
 export interface JoinInput {
@@ -97,6 +98,9 @@ export interface PlayerView {
 	incomePerDay: number;
 	mineIncomePerDay: number;
 	taxPerDay: number;
+	/** What the country's own centres bring in every day, and how well they work. */
+	siteIncomePerDay: number;
+	services: SiteServices | null;
 	tributePerDay: number;
 	taxRateCents: number;
 	upkeepPerDay: number;
@@ -173,6 +177,8 @@ export async function buildPlayerView(db: D1Database, player: PlayerRow, now: nu
 		incomePerDay: accrued.incomePerDay,
 		mineIncomePerDay: accrued.mineIncomePerDay,
 		taxPerDay: accrued.taxPerDay,
+		siteIncomePerDay: accrued.siteIncomePerDay,
+		services: accrued.services,
 		tributePerDay: accrued.tributePerDay,
 		taxRateCents: accrued.player.tax_rate_cents,
 		upkeepPerDay: accrued.upkeepPerDay,

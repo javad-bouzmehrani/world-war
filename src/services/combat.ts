@@ -548,6 +548,13 @@ async function resolveStrikeRow(db: D1Database, row: StrikeRow, now: number): Pr
 		await addCivilianDeaths(db, country.id, strike.civilianDeaths, now);
 	}
 
+	// A dam that breaks is a second disaster: the water takes the villages
+	// downstream, and the country blames whoever was meant to protect it.
+	if (defenderProfile && strike.flood) {
+		await dropMood(db, country.id, strike.flood.moodPoints, now);
+		await spawnNews(db, { templateId: 'flood', countryId: country.id, severity: 2, now });
+	}
+
 	// A strike that kills a large share of a nation costs standing, and twice that
 	// share brings the Security Council in.
 	if (defenderProfile && civilianLosses > 0) {

@@ -422,6 +422,11 @@ export const INFRA_REPAIR_COST_PER_POINT = 500_000;
 /** One repair order fixes up to this many points. */
 export const INFRA_REPAIR_MAX_POINTS = 25;
 
+/** A dam that breaks takes this share of the population downstream with it. */
+export const FLOOD_CASUALTY_SHARE = 0.0015;
+/** Mood points a broken dam costs the country, on top of the deaths. */
+export const FLOOD_MOOD_POINTS = 8;
+
 /** Occupied provinces pay this share of their daily wealth to the occupier. */
 export const TRIBUTE_DAILY_BP = 1;
 /** Civilians killed in one strike or battle that the world calls a massacre. */

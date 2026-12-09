@@ -52,10 +52,12 @@ describe('joining with a referral code', () => {
 		expect(me.body.money).toBe(500_000_000);
 		expect(me.body.countries).toHaveLength(1);
 		expect(me.body.countries[0].id).toBe('iran');
-		// No mines yet, but the people of Iran already pay tax.
+		// No mines yet, but the people of Iran already pay tax and its own
+		// centres already earn: ports, plants and hospitals are real income.
 		expect(me.body.mineIncomePerDay).toBe(0);
 		expect(me.body.taxPerDay).toBeGreaterThan(0);
-		expect(me.body.incomePerDay).toBe(me.body.taxPerDay);
+		expect(me.body.siteIncomePerDay).toBeGreaterThan(0);
+		expect(me.body.incomePerDay).toBe(me.body.taxPerDay + me.body.siteIncomePerDay);
 	});
 
 	it('refuses an unknown code and a code that was already used', async () => {
@@ -100,7 +102,9 @@ describe('economy', () => {
 		expect(purchase.body.player.money).toBe(400_000_000);
 		// Iran's trade trait adds 6% to mine income: 10M -> 10.6M.
 		expect(purchase.body.player.mineIncomePerDay).toBe(10_600_000);
-		expect(purchase.body.player.incomePerDay).toBe(10_600_000 + purchase.body.player.taxPerDay);
+		expect(purchase.body.player.incomePerDay).toBe(
+			10_600_000 + purchase.body.player.taxPerDay + purchase.body.player.siteIncomePerDay,
+		);
 
 		const me = await api('/api/me', { token: player.token });
 		expect(me.body.inventory).toEqual([{ itemId: 'mine_gold', quantity: 1 }]);
