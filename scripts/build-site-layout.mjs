@@ -670,9 +670,7 @@ if (overlaps.length) {
 
 const sqlValue = (value) => (typeof value === 'number' ? String(value) : `'${String(value).replace(/'/g, "''")}'`);
 const insertRow = (row) =>
-	`\t(${[row.countryId, row.id, row.provinceId, row.kind, row.nameFa, 100, row.lat, row.lon]
-		.map((value, index) => (index === 5 ? '100' : sqlValue(value)))
-		.join(', ')})`;
+	`\t(${[row.countryId, row.id, row.provinceId, row.kind, row.nameFa, 100, row.lat, row.lon].map(sqlValue).join(', ')})`;
 
 const portInserts = portRows.map((row) => insertRow({ ...row, kind: 'port' }));
 const barracksInserts = newBarracks.map((row) => insertRow({ ...row, kind: 'barracks' }));
