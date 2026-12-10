@@ -41,6 +41,7 @@ export const APP_JS_CORE = String.raw`
 		warTimer: null,
 		board: null,
 		log: null,
+		factories: null,
 		tab: 'command',
 		err: {},
 		shopKind: 'mine',
@@ -92,6 +93,7 @@ export const APP_JS_CORE = String.raw`
 		war: document.getElementById('panel-war'),
 		board: document.getElementById('panel-board'),
 		store: document.getElementById('panel-store'),
+		factories: document.getElementById('panel-factories'),
 		log: document.getElementById('panel-log')
 	};
 
@@ -271,7 +273,7 @@ export const APP_JS_CORE = String.raw`
 
 	/* ---------- more sheet (desks that do not fit the five-slot dock) ---------- */
 
-	var MORE_TABS = { store: true, log: true, state: true, industry: true, events: true, board: true };
+	var MORE_TABS = { store: true, factories: true, log: true, state: true, industry: true, events: true, board: true };
 
 	function openMore() {
 		var sheetEl = document.getElementById('more-sheet');

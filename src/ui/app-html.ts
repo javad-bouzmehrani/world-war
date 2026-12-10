@@ -124,6 +124,7 @@ ${style}
 		<section id="panel-board" class="screen" role="tabpanel" aria-labelledby="tab-board" tabindex="0" hidden></section>
 		<section id="panel-store" class="screen" role="tabpanel" aria-labelledby="tab-store" tabindex="0" hidden></section>
 		<section id="panel-log" class="screen" role="tabpanel" aria-labelledby="tab-log" tabindex="0" hidden></section>
+		<section id="panel-factories" class="screen" role="tabpanel" aria-labelledby="tab-factories" tabindex="0" hidden></section>
 	</div>
 </main>
 
@@ -174,6 +175,11 @@ ${style}
 			<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8 12 3.5 20.5 8v12H3.5z"/><path d="M3.5 8h17M8 20v-6.5h8V20"/></svg>
 			<b>انبار</b>
 			<span>موشک، سیلو و تجهیزات</span>
+		</button>
+		<button class="more__tile" id="tab-factories" type="button" data-go="factories" aria-controls="panel-factories">
+			<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20V10l5 3V9l5 3V8l5 3v9z"/><path d="M3 20h18M7 16h2M12 16h2M17 16h2"/></svg>
+			<b>کارخانه‌ها</b>
+			<span>مواد اولیه، تولید روزانه و نرخ</span>
 		</button>
 		<button class="more__tile" id="tab-log" type="button" data-go="log" aria-controls="panel-log">
 			<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.5h11l3.5 3.5v13.5H5z"/><path d="M9 9h6M9 12.5h6M9 16h4"/></svg>

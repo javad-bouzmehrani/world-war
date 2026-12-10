@@ -593,6 +593,31 @@ export const APP_JS_ACTIONS = String.raw`
 			renderSheet(false);
 			return;
 		}
+		if (action === 'factory-batches') {
+			var factoryId = node.getAttribute('data-asset');
+			var step = Number(node.getAttribute('data-delta'));
+			var factory = (state.factories || []).filter(function (entry) {
+				return entry.id === factoryId;
+			})[0];
+			if (!factory || factory.busy) return;
+			var next = Math.max(0, Math.min(factory.maxBatches, factory.batches + step));
+			if (next === factory.batches) return;
+			factory.busy = true;
+			factory.batches = next;
+			renderFactories();
+			api('/factories/' + encodeURIComponent(factoryId), { method: 'PATCH', body: { batches: next } })
+				.then(function (data) {
+					state.factories = (state.factories || []).map(function (entry) {
+						return entry.id === factoryId ? data.factory : entry;
+					});
+					renderFactories();
+				})
+				.catch(function (err) {
+					toast(errText(err), 'error');
+					fetchFactories().then(renderFactories).catch(function () {});
+				});
+			return;
+		}
 		if (action === 'attack-qty') {
 			var delta = Number(node.getAttribute('data-delta'));
 			var owned = inventoryMap()[state.attack.itemId] || 0;

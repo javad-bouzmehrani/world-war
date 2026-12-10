@@ -1470,12 +1470,63 @@ export const APP_JS_VIEWS = String.raw`
 				: '<div class="empty"><h3>هنوز جنگی در گزارش نیست</h3><p>از لحظه‌ای که حمله‌ای به کشورت برسد یا خودت حمله کنی، اینجا نوشته می‌شود.</p></div>');
 	}
 
+	function fetchFactories() {
+		state.err.factories = null;
+		return api('/factories').then(function (data) {
+			state.factories = data.factories || [];
+		});
+	}
+
+	function factoryInputLine(input) {
+		var short = input.have < input.units;
+		return (
+			'<span' + (short ? ' class="warn"' : '') + '>' +
+			esc(input.nameFa) + ' ' + fmt.format(input.units) + ' (دارد ' + fmt.format(input.have) + ')' +
+			'</span>'
+		);
+	}
+
+	function renderFactories() {
+		var list = state.factories || [];
+		var rows = list
+			.map(function (factory) {
+				var badge = factory.destroyed
+					? '<span class="badge badge--danger">ویران</span>'
+					: factory.running
+						? '<span class="badge badge--ok">در کار</span>'
+						: '<span class="badge badge--warn">خواب</span>';
+				var dial =
+					'<div class="row__actions">' +
+					'<button class="icon-btn" type="button" data-action="factory-batches" data-asset="' + esc(factory.id) + '" data-delta="-1" aria-label="یکی کمتر"' + (factory.batches <= 0 ? ' disabled' : '') + '>−</button>' +
+					'<span class="num">' + fmt.format(factory.batches) + ' بسته در روز</span>' +
+					'<button class="icon-btn" type="button" data-action="factory-batches" data-asset="' + esc(factory.id) + '" data-delta="1" aria-label="یکی بیشتر"' + (factory.batches >= factory.maxBatches ? ' disabled' : '') + '>+</button>' +
+					'</div>';
+				return (
+					'<article class="row"><div class="row__body">' +
+					'<div class="row__title">' + esc(factory.typeFa) + ' ' + badge + '</div>' +
+					'<div class="row__meta">' + esc(factory.siteFa) + ' · ' + esc(factory.countryFa) + ' · توان ' + fmt.format(factory.maxBatches) + ' بسته در روز</div>' +
+					'<div class="row__meta">می‌خورد: ' + factory.inputs.map(factoryInputLine).join(' + ') + '</div>' +
+					'<div class="row__meta">می‌دهد: ' + esc(factory.output.nameFa) + ' ' + fmt.format(factory.output.units) + ' در روز</div>' +
+					(factory.blocked ? '<div class="row__meta">' + esc(factory.blocked) + '</div>' : '') +
+					dial +
+					'</div></article>'
+				);
+			})
+			.join('');
+		panels.factories.innerHTML =
+			'<div class="screen-head"><div><h1>کارخانه‌ها</h1><p>هر کارخانه روزانه مواد اولیه می‌خورد و کالا می‌دهد. نرخ را روی بسته در روز تنظیم کن.</p></div></div>' +
+			(rows
+				? '<div class="rows">' + rows + '</div>'
+				: '<div class="empty"><h3>کارخانه‌ای در کشور تو نیست</h3><p>کارخانه‌ها بخشی از مراکز مهم کشورند و با بازسازی مراکز برمی‌گردند.</p></div>');
+	}
+
 	function renderTab(tab) {
 		if (tab === 'command') renderCommand();
 		else if (tab === 'map') renderMap();
 		else if (tab === 'shop') renderShop();
 		else if (tab === 'store') renderStore();
 		else if (tab === 'log') renderLog();
+		else if (tab === 'factories') renderFactories();
 		else if (tab === 'state') renderState();
 		else if (tab === 'industry') renderIndustry();
 		else if (tab === 'war') renderWar();
@@ -1490,6 +1541,7 @@ export const APP_JS_VIEWS = String.raw`
 		if (tab === 'shop') return !!state.shop;
 		if (tab === 'store') return !!state.me && !!state.shop;
 		if (tab === 'log') return !!state.log;
+		if (tab === 'factories') return !!state.factories;
 		if (tab === 'state') return !!state.parliament || !!state.blocs;
 		if (tab === 'industry') return !!state.market;
 		if (tab === 'war') return !!state.war;
@@ -1607,6 +1659,7 @@ export const APP_JS_VIEWS = String.raw`
 		else if (tab === 'shop') job = fetchShop();
 		else if (tab === 'store') job = Promise.all([fetchMe(), fetchShop()]);
 		else if (tab === 'log') job = fetchLog();
+		else if (tab === 'factories') job = fetchFactories();
 		else if (tab === 'state') job = fetchState();
 		else if (tab === 'industry') job = fetchIndustry();
 		else if (tab === 'war') job = fetchWar();

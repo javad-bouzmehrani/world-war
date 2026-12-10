@@ -15,6 +15,7 @@ import { newsEffectsFor, tickNews, type NewsEffects } from './news';
 import { tickEvents } from './events';
 import { servicesFor, type SiteServices } from './infrastructure';
 import { exportIncomePerDay, tickCommodities, tickExtraction, tickIndustry, type ProductionRun } from './industry';
+import { tickFactories } from './factories';
 import { tickPeople, type PeopleSnapshot } from './people';
 import { capitalProfile, type CountryProfile } from './profiles';
 import { lawBonus, payTributes, tickStatecraft, type LawBonus, type TributeRun } from './statecraft';
@@ -163,6 +164,7 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 	let produced: ProductionRun = { produced: [], cost: 0 };
 	if (elapsed >= 1) {
 		await tickExtraction(db, wallet, elapsed, now);
+		await tickFactories(db, wallet, now);
 		produced = (await tickIndustry(db, wallet, elapsed, now)).production;
 	}
 	money = wallet.money;

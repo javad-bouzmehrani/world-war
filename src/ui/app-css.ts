@@ -597,6 +597,10 @@ export const APP_CSS = String.raw`
 .row--tight { padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-sm); background: rgba(255, 255, 255, 0.02); }
 .muted { color: var(--muted); font-size: var(--fs-xs); line-height: 1.7; }
 .warn-text { color: var(--warn, #FFB454); font-size: var(--fs-xs); }
+.warn { color: var(--warn, #FFB454); }
+/* The daily dial of a factory: − number + in one row. */
+.row__actions { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s2); flex-wrap: wrap; }
+.row__actions .num { font-size: var(--fs-xs); color: var(--muted); min-width: 78px; text-align: center; }
 
 .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: rgba(255, 255, 255, 0.06); color: var(--muted); white-space: nowrap; }
 .badge--ok { background: var(--ok-soft); color: var(--ok); }

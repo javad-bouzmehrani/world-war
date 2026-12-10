@@ -27,6 +27,7 @@ import {
 import type { PlayerRow } from '../db';
 import { badRequest, conflict, insufficientFunds, notFound } from '../http/errors';
 import { activeNews, commodityShockPct } from './news';
+import { FACTORY_COMMODITIES } from '../factories';
 import { peopleOf } from './people';
 import { servicesFor } from './infrastructure';
 import { profileOfCountry, type CountryProfile } from './profiles';
@@ -81,6 +82,15 @@ export const COMMODITIES: CommodityDefinition[] = [
 		producers: ['china', 'usa', 'brazil', 'india', 'russia', 'australia', 'south-africa', 'vietnam', 'malaysia'],
 		climate: {},
 	},
+	// The raw materials and the goods of the twenty factories, so the world
+	// market prices them the same way it prices crude and grain.
+	...FACTORY_COMMODITIES.map((commodity) => ({
+		id: commodity.id,
+		nameFa: commodity.nameFa,
+		basePrice: commodity.basePrice,
+		producers: [] as string[],
+		climate: {} as Record<string, number>,
+	})),
 ];
 
 export const COMMODITY_BY_ID = new Map(COMMODITIES.map((commodity) => [commodity.id, commodity]));
