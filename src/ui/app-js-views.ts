@@ -894,6 +894,36 @@ export const APP_JS_VIEWS = String.raw`
 
 	function linesBody() {
 		var lines = state.lines || [];
+		var sheet = state.factories || { price: 0, max: 0, count: 0, standing: 0, sites: [] };
+		var sites = sheet.sites || [];
+		var purse = (state.me && state.me.money) || 0;
+		var full = sheet.count >= sheet.max;
+		var poor = purse < sheet.price;
+		var build = full
+			? '<p class="muted">سقف ' + fmt.format(sheet.max) + ' کارخانه پر است.</p>'
+			: '<button class="btn btn--primary btn--block" type="button" data-action="factory-build"' + (poor ? ' disabled' : '') + '>' +
+				'ساخت کارخانه · ' + money(sheet.price) + '</button>' +
+				(poor ? '<p class="muted">خزانه برای این کارخانه کم است؛ درآمد روزانه‌ات را جمع کن.</p>' : '');
+		var siteRows = sites.map(function (site) {
+			var down = site.destroyed || site.health <= 0;
+			return (
+				'<div class="row row--tight">' +
+				'<div class="row__main"><div class="row__title">' + esc(site.nameFa) + '</div>' +
+				'<div class="row__meta">' + esc(site.provinceFa) + '</div></div>' +
+				'<div class="row__end">' + (down ? badge('ویران', 'danger') : badge('سالم ' + fmt.format(Math.round(site.health)) + '٪', 'ok')) + '</div>' +
+				'</div>'
+			);
+		}).join('');
+		var factoryCard =
+			'<section class="card">' +
+			'<div class="card__head"><h2>کارخانه‌های کشور</h2>' +
+			badge(fmt.format(sheet.standing) + ' / ' + fmt.format(sheet.count) + ' سالم', sheet.standing > 0 ? 'ok' : 'danger') +
+			'</div>' +
+			'<p class="muted">هر کارخانه یک مرکز مهم روی نقشه است: درآمد روزانه می‌دهد، هدف موشک دشمن است و خطوط تولید فقط با کارخانهٔ سالم کار می‌کنند. کارخانهٔ تازه در نقطه‌ای تصادفی از خاک کشورت ساخته می‌شود.</p>' +
+			build +
+			(siteRows ? '<div class="factory-list">' + siteRows + '</div>' : '<p class="muted">هنوز کارخانه‌ای نساخته‌ای.</p>') +
+			'</section>';
+
 		var items = (state.shop || []).filter(function (item) { return BUILDABLE.indexOf(item.id) >= 0; });
 		var options = items.map(function (item) { return '<option value="' + esc(item.id) + '">' + esc(item.nameFa) + '</option>'; }).join('');
 		var cards = lines.map(function (line) {
@@ -911,9 +941,10 @@ export const APP_JS_VIEWS = String.raw`
 			);
 		}).join('');
 		return (
+			factoryCard +
 			'<section class="card">' +
 			'<div class="card__head"><h2>خط تولید تازه</h2></div>' +
-			'<p class="muted">خط تولید، پول را در طول روز به جنگ‌افزار تبدیل می‌کند. حداکثر ۶ خط.</p>' +
+			'<p class="muted">خط تولید، پول و مواد انبار را در طول روز به جنگ‌افزار تبدیل می‌کند. حداکثر ۶ خط.</p>' +
 			'<div class="form-row">' +
 			'<select class="input" id="line-item" aria-label="محصول خط تولید">' + options + '</select>' +
 			'<button class="btn btn--primary" type="button" data-action="line-build">ساخت خط</button>' +
@@ -959,11 +990,11 @@ export const APP_JS_VIEWS = String.raw`
 		var seg =
 			'<div class="segmented" role="tablist" aria-label="بخش صنعت">' +
 			segButton('ind', 'market', 'بازار جهانی', state.indTab) +
-			segButton('ind', 'lines', 'خط تولید', state.indTab) +
+			segButton('ind', 'lines', 'کارخانه‌ها', state.indTab) +
 			segButton('ind', 'research', 'پژوهش', state.indTab) +
 			'</div>';
 		panels.industry.innerHTML =
-			'<div class="screen-head"><div><h1>صنعت</h1><p>کالا، خط تولید و پژوهش نظامی.</p></div></div>' + seg + industryBody();
+			'<div class="screen-head"><div><h1>صنعت</h1><p>کارخانه، خط تولید، بازار کالا و پژوهش نظامی.</p></div></div>' + seg + industryBody();
 	}
 
 	// ------------------------------------------------------------ diplomacy
@@ -1640,7 +1671,7 @@ export const APP_JS_VIEWS = String.raw`
 		state.err.industry = null;
 		return Promise.all([
 			api('/trade').then(function (data) { state.market = data; }),
-			api('/industry').then(function (data) { state.lines = data.lines || []; }),
+			api('/industry').then(function (data) { state.lines = data.lines || []; state.factories = data.factories || null; }),
 			api('/research').then(function (data) { state.techs = data.techs || []; }),
 			api('/shop').then(function (data) { state.shop = data.items || data.shop || []; }).catch(function () {})
 		]);

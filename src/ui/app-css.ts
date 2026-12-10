@@ -611,6 +611,8 @@ export const APP_CSS = String.raw`
 .line-needs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--s2); }
 /* Keep the tight card rows padded at the edges, whichever child they are. */
 .row--tight:first-child, .row--tight:last-child { padding: var(--s3); }
+/* The country's factories, one tight row each. */
+.factory-list { display: grid; gap: 6px; margin-top: var(--s2); }
 .row--tight .row__main { flex: 1 1 auto; }
 .row--tight .row__meta { flex: 1 1 auto; }
 

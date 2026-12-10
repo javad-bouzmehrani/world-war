@@ -797,6 +797,20 @@ export const APP_JS_ACTIONS = String.raw`
 				.then(renderIndustry);
 			return;
 		}
+		if (action === 'factory-build') {
+			node.disabled = true;
+			api('/factories', { method: 'POST', body: {}, idempotency: newKey() })
+				.then(function (result) {
+					toast(result.factory.nameFa + ' در ' + result.factory.provinceFa + ' ساخته شد؛ روی نقشه پیداست.', 'ok');
+					return Promise.all([fetchIndustry(), fetchMe().catch(function () {})]);
+				})
+				.then(renderIndustry)
+				.catch(function (err) {
+					node.disabled = false;
+					toast(errText(err), 'error');
+				});
+			return;
+		}
 		if (action === 'research') {
 			mutate('/research', { techId: node.getAttribute('data-tech') }, 'پژوهش آغاز شد')
 				.then(function () { return fetchIndustry(); })

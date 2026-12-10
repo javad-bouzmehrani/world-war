@@ -515,6 +515,24 @@ export const INTEL_MAX_LEVEL = 3;
  * province comes from its people, and every barracks standing raises it.
  */
 export const ASSET_HEALTH_MAX = 100;
+/** Dollars a new factory costs the treasury, and the most one country may run. */
+export const FACTORY_BUILD_COST = 35_000_000;
+export const FACTORY_MAX_PER_COUNTRY = 14;
+/** What a new factory is called, before the province it was raised in. */
+export const FACTORY_NAMES = [
+	'کارخانه فولادسازی',
+	'کارخانه ذوب فلز',
+	'کارخانه ماشین‌سازی',
+	'کارخانه قطعه‌سازی',
+	'کارخانه سیمان',
+	'کارخانه نساجی',
+	'کارخانه صنایع غذایی',
+	'کارخانه الکترونیک',
+	'کارخانه لاستیک‌سازی',
+	'کارخانه مواد شیمیایی',
+	'کارخانه تراکتورسازی',
+	'کارخانه ابزار دقیق',
+];
 /** Missile damage divided by this becomes health points taken off the target. */
 export const ASSET_DAMAGE_PER_MISSILE = 12;
 /** Share of a province's manpower that is under arms and defending it. */

@@ -1,3 +1,8 @@
+import { ASSET_HEALTH_MAX, FACTORY_BUILD_COST, FACTORY_MAX_PER_COUNTRY, FACTORY_NAMES } from '../config';
+import type { PlayerRow } from '../db';
+import { randomPointInCountry } from '../geo';
+import { badRequest, conflict, insufficientFunds } from '../http/errors';
+import { accrueIncome } from './economy';
 import type { AssetKind } from './war';
 
 /**
@@ -67,5 +72,154 @@ export function summariseSites(sites: SiteView[]): SiteSummary {
 		centers: sites.filter((site) => site.kind !== 'barracks').length,
 		barracks: sites.filter((site) => site.kind === 'barracks').length,
 		broken: sites.filter((site) => site.destroyed || site.health <= 0).length,
+	};
+}
+
+/** One factory as the industrial desk lists it. */
+export interface FactorySite {
+	id: string;
+	nameFa: string;
+	provinceFa: string;
+	lat: number;
+	lon: number;
+	health: number;
+	destroyed: boolean;
+}
+
+export interface FactorySheet {
+	price: number;
+	max: number;
+	count: number;
+	standing: number;
+	sites: FactorySite[];
+}
+
+function asFactory(site: SiteView): FactorySite {
+	return {
+		id: site.id,
+		nameFa: site.nameFa,
+		provinceFa: site.provinceFa,
+		lat: site.lat,
+		lon: site.lon,
+		health: site.health,
+		destroyed: site.destroyed,
+	};
+}
+
+/** The country's factories, what the next one costs, and whether one may be built. */
+export async function factorySheet(db: D1Database, countryId: string | null): Promise<FactorySheet> {
+	const sites = countryId ? await sitesOf(db, countryId) : [];
+	const factories = sites.filter((site) => site.kind === 'factory');
+	return {
+		price: FACTORY_BUILD_COST,
+		max: FACTORY_MAX_PER_COUNTRY,
+		count: factories.length,
+		standing: factories.filter((site) => !site.destroyed && site.health > 0).length,
+		sites: factories.map(asFactory),
+	};
+}
+
+export interface BuiltFactory {
+	factory: FactorySite;
+	sheet: FactorySheet;
+	spent: number;
+	centers: number;
+}
+
+interface ProvincePoint {
+	id: string;
+	name_fa: string;
+	lat: number | null;
+	lon: number | null;
+}
+
+/**
+ * Raise a factory in the country: the treasury pays, and a new site appears at
+ * a random point inside the border, in the province nearest to it. It counts
+ * as one of the country's important centres from that moment on, so it both
+ * earns and can be hit.
+ */
+export async function buildFactory(db: D1Database, playerInput: PlayerRow, now: number): Promise<BuiltFactory> {
+	const countryId = playerInput.capital_country_id;
+	if (!countryId) throw badRequest('کشور شما پیدا نشد.');
+	const { player } = await accrueIncome(db, playerInput, now);
+	const sites = await sitesOf(db, countryId);
+	const factories = sites.filter((site) => site.kind === 'factory');
+	if (factories.length >= FACTORY_MAX_PER_COUNTRY) {
+		throw conflict(`این کشور به سقف ${FACTORY_MAX_PER_COUNTRY} کارخانه رسیده است`, { field: 'factory' });
+	}
+	if (player.money < FACTORY_BUILD_COST) {
+		throw insufficientFunds(
+			`ساخت کارخانه $${FACTORY_BUILD_COST.toLocaleString('en-US')} است و خزانه $${player.money.toLocaleString('en-US')} دارد`,
+		);
+	}
+
+	const point = randomPointInCountry(
+		countryId,
+		sites.map((site) => ({ lat: site.lat, lon: site.lon })),
+	);
+	if (!point) throw conflict('برای این کشور نقشه‌ای ثبت نشده است', { field: 'factory' });
+
+	const { results: provinces } = await db
+		.prepare('SELECT id, name_fa, lat, lon FROM country_provinces WHERE country_id = ?')
+		.bind(countryId)
+		.all<ProvincePoint>();
+	const names = new Map(provinces.map((province) => [province.id, province.name_fa]));
+	// The province is read off the sites already standing on the map: they carry
+	// real coordinates, while many provinces do not, and a factory named after a
+	// province on the other side of the country would be a lie.
+	let homeId: string | null = null;
+	let shortest = Infinity;
+	for (const site of sites) {
+		const gap = Math.hypot(site.lon - point.lon, site.lat - point.lat);
+		if (gap < shortest) {
+			shortest = gap;
+			homeId = site.provinceId;
+		}
+	}
+	if (!homeId) {
+		for (const province of provinces) {
+			if (province.lat === null || province.lon === null) continue;
+			const gap = Math.hypot(province.lon - point.lon, province.lat - point.lat);
+			if (gap < shortest) {
+				shortest = gap;
+				homeId = province.id;
+			}
+		}
+	}
+	homeId = homeId ?? provinces[0]?.id ?? null;
+	if (!homeId) throw conflict('برای این کشور استانی ثبت نشده است', { field: 'factory' });
+
+	const provinceFa = names.get(homeId) ?? homeId;
+	const nameFa = `${FACTORY_NAMES[factories.length % FACTORY_NAMES.length]} ${provinceFa}`;
+	const id = `${countryId}-factory-${now.toString(36)}${(factories.length + 1).toString(36)}`;
+	const site: SiteView = {
+		id,
+		kind: 'factory',
+		nameFa,
+		provinceId: homeId,
+		provinceFa,
+		lat: point.lat,
+		lon: point.lon,
+		health: ASSET_HEALTH_MAX,
+		destroyed: false,
+	};
+
+	const results = await db.batch([
+		db.prepare('UPDATE players SET money = money - ? WHERE id = ? AND money >= ?').bind(FACTORY_BUILD_COST, player.id, FACTORY_BUILD_COST),
+		db
+			.prepare(
+				`INSERT INTO country_assets (country_id, id, province_id, kind, name_fa, health, lat, lon)
+				 VALUES (?, ?, ?, 'factory', ?, ?, ?, ?)`,
+			)
+			.bind(countryId, id, homeId, nameFa, ASSET_HEALTH_MAX, point.lat, point.lon),
+	]);
+	if (results[0].meta.changes === 0) throw insufficientFunds('خزانه در همین لحظه تغییر کرد، دوباره تلاش کنید');
+
+	return {
+		factory: asFactory(site),
+		sheet: await factorySheet(db, countryId),
+		spent: FACTORY_BUILD_COST,
+		centers: summariseSites([...sites, site]).centers,
 	};
 }

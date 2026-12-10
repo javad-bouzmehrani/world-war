@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { GLOBE_COUNTRIES } from '../src/ui/globe-data';
-import { api, buy, join, landStrikes, useFreshDatabase } from './helpers';
+import { api, buy, freezeIncome, join, landStrikes, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
 
@@ -184,5 +184,79 @@ describe('strategic sites', () => {
 			body: { countryId: 'japan', missiles: [{ itemId: 'missile_1', quantity: 1 }], targets: [{ assetId: 'nowhere-1' }] },
 		});
 		expect(response.status).toBe(400);
+	});
+});
+
+describe('building a factory', () => {
+	it('raises a centre inside the border, charges for it and puts it on the map', async () => {
+		const player = await join('Sazande', 'iran');
+		await freezeIncome(player.id);
+		const before = await api('/api/me', { token: player.token });
+		const beforeSites = await api('/api/countries/iran/sites', { token: player.token });
+		const centersBefore = beforeSites.body.sites.filter((site: { kind: string }) => site.kind !== 'barracks').length;
+		const sheets = await api('/api/industry', { token: player.token });
+		const price = sheets.body.factories.price;
+		const count = sheets.body.factories.count;
+
+		const built = await api('/api/factories', { method: 'POST', token: player.token, body: {} });
+		expect(built.status).toBe(201);
+		expect(built.body.factory.nameFa).toContain('کارخانه');
+		expect(built.body.spent).toBe(price);
+		expect(built.body.sheet.count).toBe(count + 1);
+
+		// The point really is inside Iran's own outline.
+		const inside = (GLOBE_COUNTRIES.iran as readonly (readonly number[])[]).some((ring) =>
+			inRing(ring as number[], built.body.factory.lon, built.body.factory.lat),
+		);
+		expect(inside).toBe(true);
+
+		const after = await api('/api/me', { token: player.token });
+		expect(after.body.money).toBe(before.body.money - price);
+
+		// It counts as an important centre and shows up for the map.
+		expect(built.body.centers).toBe(centersBefore + 1);
+		const listed = await api('/api/countries/iran/sites', { token: player.token });
+		const raised = listed.body.sites.find((site: { id: string }) => site.id === built.body.factory.id);
+		expect(raised.kind).toBe('factory');
+		expect(raised.lat).toBe(built.body.factory.lat);
+	});
+
+	it('names the factory after the province it actually stands in', async () => {
+		const player = await join('Neshan', 'france');
+		await freezeIncome(player.id);
+		const before = await api('/api/countries/france/sites', { token: player.token });
+		const built = await api('/api/factories', { method: 'POST', token: player.token, body: {} });
+		expect(built.status).toBe(201);
+
+		// The province is read off the nearest centre already on the map.
+		let nearest = before.body.sites[0];
+		let shortest = Infinity;
+		for (const site of before.body.sites) {
+			const gap = Math.hypot(site.lon - built.body.factory.lon, site.lat - built.body.factory.lat);
+			if (gap < shortest) {
+				shortest = gap;
+				nearest = site;
+			}
+		}
+		expect(built.body.factory.provinceFa).toBe(nearest.provinceFa);
+		expect(built.body.factory.nameFa.endsWith(built.body.factory.provinceFa)).toBe(true);
+	});
+
+	it('builds once per request, not twice', async () => {
+		const player = await join('Takrar', 'iran');
+		await freezeIncome(player.id);
+		const first = await api('/api/factories', { method: 'POST', token: player.token, body: {}, idempotencyKey: 'factory-key-1' });
+		const again = await api('/api/factories', { method: 'POST', token: player.token, body: {}, idempotencyKey: 'factory-key-1' });
+		expect(again.status).toBe(201);
+		expect(again.body.factory.id).toBe(first.body.factory.id);
+		expect(again.body.sheet.count).toBe(first.body.sheet.count);
+	});
+
+	it('refuses a country that cannot pay', async () => {
+		const player = await join('Khasis', 'iran');
+		await freezeIncome(player.id);
+		await env.DB.prepare('UPDATE players SET money = 1000 WHERE id = ?').bind(player.id).run();
+		const broke = await api('/api/factories', { method: 'POST', token: player.token, body: {} });
+		expect(broke.status).toBe(402);
 	});
 });

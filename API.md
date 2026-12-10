@@ -897,7 +897,23 @@ Cancels an open or partially filled request and returns its escrow — money for
 ```
 
 A production line turns money into hardware every day: `missile_1` 6/day, `missile_2` 3, `missile_3`
-1, `defense_2` 2, `tank_1` 1. Six lines per player; setting one up costs three units of the item.
+1, `defense_2` 2, `tank_1` 1. Six lines per player; setting one up costs three units of the item. Every
+unit built also eats steel, explosives, ammunition and parts from the warehouse, which
+`GET /api/industry` reports per line as `inputs` (`units` wanted, `have` in stock); a short warehouse
+pauses the line exactly like an empty treasury.
+
+### `POST /api/factories`
+
+No body. `35,000,000` from the treasury raises one factory, up to 14 a country. The site appears at a
+random point inside the country's own border, in the province nearest to it, with full health. It counts
+as one of the country's important centres from then on: it pays income and can be hit by a missile.
+
+```json
+{ "factory": { "id": "iran-factory-...", "nameFa": "کارخانه فولادسازی اصفهان", "provinceFa": "اصفهان",
+  "lat": 30.664, "lon": 51.482, "health": 100, "destroyed": false },
+  "spent": 35000000, "centers": 44,
+  "sheet": { "price": 35000000, "max": 14, "count": 4, "standing": 4, "sites": [] } }
+```
 
 ### `GET /api/research`, `POST /api/research`
 

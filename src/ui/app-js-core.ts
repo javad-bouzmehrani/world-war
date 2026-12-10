@@ -63,6 +63,7 @@ export const APP_JS_CORE = String.raw`
 		peace: null,
 		market: null,
 		lines: null,
+		factories: null,
 		techs: null,
 		tradeQty: {},
 		tradeSel: 'oil',

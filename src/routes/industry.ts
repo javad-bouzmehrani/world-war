@@ -9,11 +9,25 @@ import { json } from '../http/responses';
 import type { Router } from '../http/router';
 import { intField, requireObject, stringField } from '../http/validate';
 import { buildLine, productionView, researchView, startResearch } from '../services/industry';
+import { buildFactory, factorySheet } from '../services/sites';
 
 export function registerIndustryRoutes(router: Router): void {
 	router.get('/api/industry', async (c) => {
 		const player = await requirePlayer(c);
-		return json({ lines: await productionView(c.env.DB, player) });
+		return json({
+			lines: await productionView(c.env.DB, player),
+			factories: await factorySheet(c.env.DB, player.capital_country_id),
+		});
+	});
+
+	router.post('/api/factories', async (c) => {
+		const player = await requirePlayer(c);
+		const now = Math.floor(Date.now() / 1000);
+
+		return idempotent(c, player.id, { factory: 'build' }, now, async () => ({
+			status: 201,
+			body: await buildFactory(c.env.DB, player, now),
+		}));
 	});
 
 	router.post('/api/production', async (c) => {
