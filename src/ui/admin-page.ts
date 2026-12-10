@@ -4,6 +4,6 @@ import { ADMIN_JS } from './admin-js';
 import { BASE_CSS } from './base-css';
 
 /** The owner panel page served at /admin. */
-export function renderAdminPage(): string {
-	return adminShell(BASE_CSS + '\n' + ADMIN_CSS, ADMIN_JS);
+export function renderAdminPage(nonce = ''): string {
+	return adminShell(BASE_CSS + '\n' + ADMIN_CSS, ADMIN_JS, nonce);
 }

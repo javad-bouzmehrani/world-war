@@ -1,4 +1,4 @@
-import { unauthorized } from './http/errors';
+import { forbidden, unauthorized } from './http/errors';
 import type { RequestContext } from './http/router';
 import type { PlayerRow } from './db';
 
@@ -58,18 +58,15 @@ function constantTimeEqual(a: string, b: string): boolean {
 }
 
 /**
- * The owner code for the /admin panel. It works on a fresh deploy before any
- * secret is set; a configured ADMIN_TOKEN is accepted too, so the code can be
- * rotated without a code change.
+ * The owner code for the /admin panel comes from the `ADMIN_TOKEN` secret only.
+ * There is deliberately no code baked into the build: this repository is public,
+ * so a fallback literal would hand anyone the panel. A deploy without the secret
+ * keeps the panel closed instead of half-open.
  */
-const OWNER_ADMIN_CODE = 'admin_000_worldwar';
-
-/** Admin calls use the owner code or the ADMIN_TOKEN secret. */
 export function requireAdmin(c: RequestContext): void {
 	const expected = (c.env as Env & { ADMIN_TOKEN?: string }).ADMIN_TOKEN;
+	if (!expected) throw forbidden('The admin panel is closed until ADMIN_TOKEN is set on the worker');
 	const token = bearerToken(c.request);
 	if (!token) throw unauthorized('Admin token is missing');
-	if (constantTimeEqual(token, OWNER_ADMIN_CODE)) return;
-	if (expected && constantTimeEqual(token, expected)) return;
-	throw unauthorized('Admin token is missing or wrong');
+	if (!constantTimeEqual(token, expected)) throw unauthorized('Admin token is missing or wrong');
 }

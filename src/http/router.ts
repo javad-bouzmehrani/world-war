@@ -23,6 +23,13 @@ interface Route {
 
 const BODYLESS_METHODS = new Set(['GET', 'DELETE']);
 
+/** No endpoint needs more than a small JSON body; a big one is a cheap memory attack. */
+const MAX_BODY_BYTES = 256 * 1024;
+
+function tooLarge(): ApiError {
+	return new ApiError(413, 'payload_too_large', 'Request body is larger than 256 KB');
+}
+
 function matchRoute(route: Route, segments: string[]): Record<string, string> | null {
 	if (route.segments.length !== segments.length) return null;
 	const params: Record<string, string> = {};
@@ -40,7 +47,10 @@ function matchRoute(route: Route, segments: string[]): Record<string, string> | 
 
 async function readBody(request: Request): Promise<unknown> {
 	if (BODYLESS_METHODS.has(request.method)) return undefined;
+	const declared = Number(request.headers.get('content-length') || 0);
+	if (declared > MAX_BODY_BYTES) throw tooLarge();
 	const text = await request.text();
+	if (text.length > MAX_BODY_BYTES) throw tooLarge();
 	if (!text.trim()) return undefined;
 	try {
 		return JSON.parse(text);

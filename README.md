@@ -21,7 +21,7 @@ npx wrangler d1 create world-war
 # 2. create the tables and seed the 40 countries on the real database
 npx wrangler d1 migrations apply world-war --remote
 
-# 3. optional: a secret the admin panel also accepts, alongside the owner code
+# 3. required before the panel opens: the owner secret
 npx wrangler secret put ADMIN_TOKEN
 
 # 4. publish
@@ -45,7 +45,7 @@ The game answers on http://localhost:8787, the panel on http://localhost:8787/ad
 - `/admin` is the owner panel: overview counters, referral code creation with a ready to send link, the list of codes and adding countries. It is `noindex`, and the session code stays in the browser's local storage.
 - Both pages are rendered by `src/routes/ui.ts` from the strings in `src/ui/`. Colours, type and spacing come from the tokens in `src/ui/base-css.ts`; there is no second build step, no CDN and no external font.
 
-The panel accepts the owner code `admin_000_worldwar` out of the box, so a fresh deploy is usable before any secret is set. Set `ADMIN_TOKEN` to add a second code, or change `OWNER_ADMIN_CODE` in `src/auth.ts` to rotate it.
+The panel opens with the `ADMIN_TOKEN` secret and nothing else: the code lives in the worker's secrets, not in this repository. A deploy without it answers `403` until you run `npx wrangler secret put ADMIN_TOKEN`, which also means a stranger cannot take the panel over by reading the source.
 
 ## Scripts
 
@@ -126,7 +126,7 @@ The full reference with request and response examples is in [API.md](API.md).
 | `POST` | `/api/admin/countries` | admin | Add a country |
 | `GET` | `/api/admin/overview` | admin | Counters for the dashboard |
 
-Player calls send `Authorization: Bearer <token>` with the token from `/api/players`. Admin calls send the same header with the owner code or the `ADMIN_TOKEN` secret.
+Player calls send `Authorization: Bearer <token>` with the token from `/api/players`. Admin calls send the same header with the `ADMIN_TOKEN` secret.
 
 ## Project layout
 

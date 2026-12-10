@@ -81,10 +81,9 @@ describe('admin API', () => {
 		expect(overview.body.countries).toBeGreaterThanOrEqual(39);
 	});
 
-	it('accepts the owner panel code without the ADMIN_TOKEN secret', async () => {
+	it('refuses the old built-in owner code', async () => {
 		const response = await api('/api/admin/overview', { token: 'admin_000_worldwar' });
-		expect(response.status).toBe(200);
-		expect(response.body.countries).toBeGreaterThanOrEqual(39);
+		expect(response.status).toBe(401);
 
 		const wrong = await api('/api/admin/overview', { token: 'admin_000_worldwar2' });
 		expect(wrong.status).toBe(401);

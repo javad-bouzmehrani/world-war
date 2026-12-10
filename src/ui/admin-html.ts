@@ -4,7 +4,7 @@
  */
 import { FONT_PRELOAD } from './fonts';
 
-export function adminShell(style: string, script: string): string {
+export function adminShell(style: string, script: string, nonce = ''): string {
 	return `<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
@@ -76,7 +76,7 @@ ${style}
 
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 
-<script>
+<script nonce="${nonce}">
 ${script}
 </script>
 </body>
