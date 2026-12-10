@@ -428,7 +428,7 @@ export const APP_JS_VIEWS = String.raw`
 	// ---------------------------------------------------------------- state
 	var PARTY_TONE = { liberal: 'liberal', conservative: 'conservative', nationalist: 'nationalist', religious: 'religious', technocrat: 'technocrat' };
 	var CYBER_LABEL = { sabotage: 'خرابکاری صنعتی', propaganda: 'عملیات روانی', election: 'دخالت انتخاباتی' };
-	var BLOC_KIND = { defense: 'دفاعی', economic: 'اقتصادی' };
+	var BLOC_KIND = { defense: 'دفاعی' };
 
 	function segButton(group, view, label, current) {
 		var on = current === view;
@@ -525,28 +525,40 @@ export const APP_JS_VIEWS = String.raw`
 			var members = bloc.members || [];
 			var isMine = bloc.id === mineId;
 			var names = members.map(function (member) { return member.countryName || member.name; }).join(' · ');
+			var full = members.length >= 8;
 			var action = isMine
 				? '<button class="btn btn--sm btn--ghost" type="button" data-action="bloc-leave" data-bloc="' + esc(bloc.id) + '">خروج</button>'
 				: '<button class="btn btn--sm btn--primary" type="button" data-action="bloc-join" data-bloc="' + esc(bloc.id) + '"' +
-					(mineId || members.length >= 6 ? ' disabled' : '') + '>پیوستن</button>';
+					(mineId || full ? ' disabled' : '') + '>' + (full ? 'پر' : 'پیوستن') + '</button>';
 			return (
 				'<article class="card card--compact">' +
-				'<div class="card__head"><h3>' + esc(bloc.nameFa) + '</h3>' + badge(BLOC_KIND[bloc.kind] || bloc.kind, bloc.kind === 'defense' ? 'warn' : 'ok') + '</div>' +
-				'<p class="muted">' + fmt.format(members.length) + ' عضو · ' + esc(names || 'بدون عضو') + '</p>' +
-				'<div class="card__foot">' + (isMine ? badge('پیمان تو', 'ok') : '') + action + '</div>' +
+				'<div class="card__head"><h3>' + esc(bloc.nameFa) + '</h3>' +
+				badge(fmt.format(members.length) + ' / 8', members.length >= 2 ? 'ok' : 'warn') + '</div>' +
+				'<p class="muted">' + esc(names || 'بدون عضو') + (members.length < 2 ? ' · با دو عضو اتحاد کامل می‌شود' : '') + '</p>' +
+				'<div class="card__foot">' + (isMine ? badge('اتحاد تو', 'ok') : '') + action + '</div>' +
 				'</article>'
 			);
 		}).join('');
 		return (
 			'<section class="card">' +
-			'<div class="card__head"><h2>پیمان تازه</h2></div>' +
-			'<p class="muted">پیمان دفاعی، عضوها را روز حمله به جنگ می‌کشد. هزینه تأسیس ۴۰ میلیون دلار.</p>' +
-			'<div class="form-row"><input class="input" id="bloc-name" maxlength="40" placeholder="نام پیمان، مثلاً پیمان خلیج" aria-label="نام پیمان" />' +
-			'<select class="input" id="bloc-kind" aria-label="نوع پیمان"><option value="defense">دفاعی</option><option value="economic">اقتصادی</option></select></div>' +
-			'<button class="btn btn--primary btn--block" type="button" data-action="bloc-create">تأسیس پیمان</button>' +
+			'<div class="card__head"><h2>اتحاد تازه</h2>' + badge('حداکثر ۸ عضو', null) + '</div>' +
+			'<p class="muted">تأسیس ۴۰ میلیون دلار. اتحاد از دو عضو معنا پیدا می‌کند و سقفش هشت کشور است.</p>' +
+			'<div class="form-row"><input class="input" id="bloc-name" maxlength="40" placeholder="نام اتحاد، مثلاً اتحاد خلیج" aria-label="نام اتحاد" /></div>' +
+			'<button class="btn btn--primary btn--block" type="button" data-action="bloc-create">تأسیس اتحاد</button>' +
 			'</section>' +
-			'<h2 class="section-head">پیمان‌های جهان</h2>' +
-			(cards ? '<div class="cards">' + cards + '</div>' : '<div class="empty"><h3>هنوز پیمانی نیست</h3><p>اولین پیمان را بساز؛ تا شش کشور در آن جا می‌شوند.</p></div>')
+			'<section class="card">' +
+			'<div class="card__head"><h2>قانون اتحاد</h2></div>' +
+			'<ul class="terms">' +
+			'<li>پیوستن: اعتماد ۸۰ با هر عضو فعلی.</li>' +
+			'<li>پدافند اعضا موشکی را که بر فراز خاکشان از هدفِ هم‌اتحاد بگذرد مهار می‌کند.</li>' +
+			'<li>به هر عضو حمله شود، بقیه ۵۰٪ موشک‌های انبارشان را به مهاجم می‌زنند.</li>' +
+			'<li>حملهٔ زمینی به عضو: اعضا تانک کمکی می‌فرستند.</li>' +
+			'<li>حمله به هم‌اتحاد: اخراج فوری و ۵۰ اعتماد از دست می‌رود.</li>' +
+			'<li>هر ۲۴ ساعت که اتحاد بماند، اعتماد اعضا ۱۰ بالا می‌رود.</li>' +
+			'</ul>' +
+			'</section>' +
+			'<h2 class="section-head">اتحادهای جهان</h2>' +
+			(cards ? '<div class="cards">' + cards + '</div>' : '<div class="empty"><h3>هنوز اتحادی نیست</h3><p>اولین اتحاد را بساز؛ از دو تا هشت کشور در آن جا می‌شوند.</p></div>')
 		);
 	}
 

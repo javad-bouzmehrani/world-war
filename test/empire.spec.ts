@@ -59,6 +59,18 @@ describe('alliances', () => {
 		const founder = await join('Founder', 'iran');
 		const member = await join('Member', 'japan');
 		const aggressor = await join('Aggressor', 'iraq');
+		// An alliance is signed on trust: eighty points before a flag joins.
+		for (const [a, b] of [
+			['iran', 'japan'],
+			['japan', 'iran'],
+		]) {
+			await env.DB.prepare(
+				`INSERT INTO diplomacy_relations (observer_id, subject_id, trust, at_war, updated_at) VALUES (?, ?, 85, 0, 0)
+				 ON CONFLICT (observer_id, subject_id) DO UPDATE SET trust = 85`,
+			)
+				.bind(a, b)
+				.run();
+		}
 
 		const bloc = await api('/api/blocs', {
 			method: 'POST',

@@ -9,6 +9,7 @@ import {
 	BLOC_BETRAYAL_STANDING,
 	BLOC_FOUND_COST,
 	BLOC_MAX_MEMBERS,
+	BLOC_JOIN_MIN_TRUST,
 	CYBER_COOLDOWN_SECONDS,
 	CYBER_EXPOSURE_CHANCE,
 	CYBER_EXPOSURE_STANDING,
@@ -506,8 +507,9 @@ export async function createBloc(
 ): Promise<BlocView> {
 	const nameFa = String(input.nameFa ?? '').trim();
 	if (nameFa.length < 2 || nameFa.length > 40) throw badRequest('The name must be 2 to 40 characters');
+	// One kind of pact and one only: an alliance that fights for its members.
 	const kind = String(input.kind ?? 'defense');
-	if (kind !== 'defense' && kind !== 'economic') throw badRequest(`Unknown bloc kind: ${kind}`);
+	if (kind !== 'defense') throw badRequest('An alliance is a defensive pact; there is no other kind');
 	if (player.money < BLOC_FOUND_COST) throw insufficientFunds(`Founding a bloc costs ${BLOC_FOUND_COST}`);
 	const mine = await db
 		.prepare('SELECT b.id FROM bloc_members m JOIN blocs b ON b.id = m.bloc_id WHERE m.player_id = ?')
@@ -550,6 +552,21 @@ export async function joinBloc(db: D1Database, player: PlayerRow, blocId: string
 		.first<{ bloc_id: string }>();
 	if (mine?.bloc_id === blocId) throw conflict('You are already a member');
 	if (mine) throw conflict('Leave your current bloc first');
+	if (!player.capital_country_id) throw badRequest('Join a country first');
+	// An alliance is built on trust: every flag already in it must trust the
+	// newcomer enough to put its own sky in its hands.
+	const { results: members } = await db.prepare(`${MEMBER_SQL} WHERE m.bloc_id = ?`).bind(blocId).all<MemberRow>();
+	const shortOf: string[] = [];
+	for (const member of members) {
+		if (!member.country_id) continue;
+		const relation = await relationOf(db, member.country_id, player.capital_country_id, now);
+		if (relation.trust < BLOC_JOIN_MIN_TRUST) shortOf.push(member.country_name ?? member.country_id);
+	}
+	if (shortOf.length > 0) {
+		throw conflict(`اعتماد لازم برای پیوستن ${BLOC_JOIN_MIN_TRUST} است؛ هنوز با ${shortOf.join('، ')} به آن نرسیده‌ای`, {
+			field: 'trust',
+		});
+	}
 	await db
 		.prepare('INSERT INTO bloc_members (bloc_id, player_id, joined_at) VALUES (?, ?, ?)')
 		.bind(blocId, player.id, now)

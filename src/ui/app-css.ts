@@ -591,7 +591,8 @@ export const APP_CSS = String.raw`
 .card--glow { border-color: rgba(90, 184, 255, 0.35); box-shadow: 0 0 24px rgba(90, 184, 255, 0.12); }
 .card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; }
 .card__head h2, .card__head h3 { font-size: var(--fs-md); font-weight: 700; letter-spacing: -0.01em; min-width: 0; }
-.card__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-top: var(--s2); }
+.card__foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s2) var(--s3); margin-top: var(--s2); }
+.card__foot > * { min-width: 0; }
 .section-head { font-size: var(--fs-sm); font-weight: 700; color: var(--muted); letter-spacing: 0.02em; margin: var(--s4) 0 var(--s2); }
 .rows { display: grid; gap: var(--s2); }
 .row--tight { padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-sm); background: rgba(255, 255, 255, 0.02); }

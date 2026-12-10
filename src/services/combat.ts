@@ -1,4 +1,5 @@
 import {
+	ALLIANCE_VOLLEY_SHARE_BP,
 	ASSET_HEALTH_MAX,
 	ATTACK_COOLDOWN_SECONDS,
 	BATTERY_LOSS_DAMAGE_SHARE,
@@ -11,7 +12,8 @@ import {
 	MISSILE_MIN_FLIGHT_SECONDS,
 	getItem,
 } from '../config';
-import { findCountry, listInventory, type CountryRow, type MissileLaunch, type PlayerRow } from '../db';
+import { findCountry, findPlayer, listInventory, type CountryRow, type MissileLaunch, type PlayerRow } from '../db';
+import { allyInterceptors, allianceMates, betrayAlliance } from './alliance';
 import { badRequest, forbidden, notFound, tooManyRequests } from '../http/errors';
 import {
 	ATTACK_STANDING_COST,
@@ -22,7 +24,7 @@ import {
 import { NEUTRAL_EFFECTS, applyPct } from './country-effects';
 import { changeWorldStanding, relationOf, setAtWar, setTrust } from './diplomacy';
 import { accrueIncome, projectedIntegrity } from './economy';
-import { countryPoint, greatCircleKm } from './logistics';
+import { countryPoint, greatCircleKm, type GeoPoint } from './logistics';
 import { activeNews, newsEffectsFor, spawnNews } from './news';
 import {
 	addCivilianDeaths,
@@ -198,6 +200,7 @@ interface StrikeRow {
 	resolved_at: number | null;
 	battle_id: string | null;
 	damage: number | null;
+	ally_volley: number | null;
 }
 
 /** What the launch endpoint returns: a salvo that is still in the air. */
@@ -219,16 +222,22 @@ export interface StrikeLaunch {
  * speed of the slowest airframe in the salvo. Missiles are spent at launch,
  * and the damage waits for the impact.
  */
+export interface StrikeOptions {
+	/** A salvo the alliance fires in a member's defence: it skips the cooldown. */
+	allyVolley?: boolean;
+}
+
 export async function launchAttack(
 	db: D1Database,
 	attackerInput: PlayerRow,
 	request: AttackRequest,
 	now: number,
+	options: StrikeOptions = {},
 ): Promise<StrikeLaunch> {
 	const { player: attacker, effects: attackerEffects, news: attackerNews } = await accrueIncome(db, attackerInput, now);
 	const cooldownSeconds = Math.round(applyPct(ATTACK_COOLDOWN_SECONDS, attackerEffects.cooldownPct));
 
-	if (attacker.last_attack_at !== null) {
+	if (attacker.last_attack_at !== null && !options.allyVolley) {
 		const since = now - attacker.last_attack_at;
 		if (since < cooldownSeconds) {
 			throw tooManyRequests('Attack cooldown is still running', { retryAfterSeconds: cooldownSeconds - since });
@@ -300,6 +309,8 @@ export async function launchAttack(
 	);
 	const arriveAt = now + flightSeconds;
 	const id = crypto.randomUUID();
+	// Firing on a member of your own alliance ends your membership on the spot.
+	await betrayAlliance(db, attackerCountry, country.id, now);
 	const payload: StrikePayload = {
 		launches: request.missiles.map((launch) => ({ itemId: launch.itemId, quantity: launch.quantity })),
 		salvo,
@@ -314,8 +325,8 @@ export async function launchAttack(
 		db
 			.prepare(
 				`INSERT INTO missile_strikes (id, attacker_id, defender_id, attacker_country, target_country, missiles_json,
-				 targets_json, surprise, launched_at, arrive_at, distance_km, speed_kmps)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				 targets_json, surprise, launched_at, arrive_at, distance_km, speed_kmps, ally_volley)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			)
 			.bind(
 				id,
@@ -330,6 +341,7 @@ export async function launchAttack(
 				arriveAt,
 				distanceKm,
 				speedKmPerSec,
+				options.allyVolley ? 1 : 0,
 			),
 	);
 	// The cooldown starts with the launch, not with the impact.
@@ -395,6 +407,16 @@ async function resolveStrikeRow(db: D1Database, row: StrikeRow, now: number): Pr
 		if (item.kind === 'tank' && item.armor) {
 			tanks.push({ armor: applyPct(item.armor, defenderEffects.armorPct), quantity: entry.quantity });
 		}
+	}
+
+	// The alliance covers its own sky: a salvo crossing a member's land is met by
+	// that member's batteries before it ever reaches the target.
+	const from = await countryPoint(db, row.attacker_country);
+	const to = await countryPoint(db, country.id);
+	const path = from && to ? pathSamples(from, to) : [];
+	const batteries = await allyInterceptors(db, country.id, row.attacker_country, path);
+	for (const battery of batteries) {
+		defenses.push({ tier: battery.tier, capacity: battery.capacity, quantity: battery.quantity });
 	}
 
 	const resolution = resolveAttack(missiles, defenses, tanks);
@@ -580,6 +602,13 @@ async function resolveStrikeRow(db: D1Database, row: StrikeRow, now: number): Pr
 		await spawnNews(db, { templateId: 'mass-casualties', countryId: country.id, severity: 2, now });
 	}
 
+	// The alliance answers: with the strike on a member done, every other flag
+	// in it sends half its silos at the country that fired. A volley of its own
+	// never sets off another round.
+	if (row.ally_volley !== 1 && defenderId) {
+		await fireAllyVolley(db, country.id, row.attacker_id, row.attacker_country, now);
+	}
+
 	return {
 		id: battleId,
 		at: now,
@@ -621,6 +650,53 @@ export interface StrikeView {
 	missiles: { itemId: string; nameFa: string; quantity: number }[];
 	resolved: boolean;
 	damage: number | null;
+}
+
+/**
+ * Where a salvo passes in the air, sampled along the line between the two
+ * countries, so the alliance can tell whose sky it crosses.
+ */
+function pathSamples(from: GeoPoint, to: GeoPoint, steps = 14): GeoPoint[] {
+	const points: GeoPoint[] = [];
+	for (let step = 1; step < steps; step++) {
+		const share = step / steps;
+		points.push({ lat: from.lat + (to.lat - from.lat) * share, lon: from.lon + (to.lon - from.lon) * share });
+	}
+	return points;
+}
+
+/**
+ * The alliance answers an attack on a member: every other flag sends half of
+ * what it stores at the country that fired. An ally with empty silos simply
+ * has nothing to send, and one that cannot reach is left out.
+ */
+async function fireAllyVolley(
+	db: D1Database,
+	victimCountryId: string,
+	attackerId: string,
+	attackerCountryId: string,
+	now: number,
+): Promise<number> {
+	const mates = await allianceMates(db, victimCountryId);
+	let fired = 0;
+	for (const mate of mates) {
+		if (mate.countryId === attackerCountryId || mate.playerId === attackerId) continue;
+		const ally = await findPlayer(db, mate.playerId);
+		if (!ally) continue;
+		const inventory = await listInventory(db, ally.id);
+		const missiles = inventory
+			.filter((entry) => getItem(entry.itemId)?.kind === 'missile')
+			.map((entry) => ({ itemId: entry.itemId, quantity: Math.floor((entry.quantity * ALLIANCE_VOLLEY_SHARE_BP) / 10000) }))
+			.filter((entry) => entry.quantity > 0);
+		if (missiles.length === 0) continue;
+		try {
+			await launchAttack(db, ally, { countryId: attackerCountryId, missiles }, now, { allyVolley: true });
+			fired += 1;
+		} catch {
+			// An ally that cannot reach the attacker this time stays out of it.
+		}
+	}
+	return fired;
 }
 
 /**

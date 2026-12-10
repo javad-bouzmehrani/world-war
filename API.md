@@ -805,9 +805,20 @@ The daily pull of every law in force: percentages plus the list of active law id
 
 ### `GET /api/blocs`, `POST /api/blocs`, `POST /api/blocs/:id/join`, `POST /api/blocs/:id/leave`
 
-An alliance costs 40M to found, holds six members, and comes in two kinds: `defense` and `economic`.
-When any country is invaded, every other member of the defender's defensive bloc is dragged into the
-war against the attacker the same day, and the attacker loses standing. Walking out costs 12 standing.
+An alliance costs 40M to found and holds between 2 and 8 members; `kind` is always `defense`.
+Joining needs trust of 80 or more with **every** current member (otherwise `409`). The benefits only
+switch on once the alliance has two members.
+
+Once it is active:
+- A missile aimed at a member is engaged by the air defence of the other members whose ground the
+  missile crosses, on top of the target's own batteries.
+- When a member is attacked, every other member fires 50% of its missile silo at the attacker
+  automatically (those volleys skip the normal cooldown).
+- A ground invasion of a member pulls in allied tank support, which adds to the defender's power.
+- Attacking a fellow member expels the attacker from the alliance and costs 50 trust.
+- Every member gains 10 trust per 24 hours.
+
+Walking out costs 12 standing.
 
 ### `GET /api/peace`, `POST /api/peace`, `POST /api/peace/:id/accept`, `POST /api/tributes/collect`
 

@@ -45,6 +45,7 @@ import { findCountry, listInventory, type PlayerRow } from '../db';
 import { badRequest, conflict, insufficientFunds, notFound } from '../http/errors';
 import { researchBonus } from './industry';
 import { distanceKm, defendAllies, logisticsMultiplier } from './statecraft';
+import { allyTankSupport, betrayAlliance, takeTankSupport } from './alliance';
 import { changeWorldStanding, relationOf, setAtWar, setTrust } from './diplomacy';
 import { spawnNews } from './news';
 import { mobilization, peopleOf } from './people';
@@ -490,6 +491,10 @@ export async function invade(
 	const defenderTanks = country.owner_id
 		? tankCount(await listInventory(db, country.owner_id))
 		: 0;
+	// The alliance puts tanks in front of a member being invaded, and firing on
+	// a member costs the attacker its own flag before the first shot lands.
+	const support = await allyTankSupport(db, input.countryId, home.id);
+	await betrayAlliance(db, home.id, input.countryId, now);
 	const attackerPower0 = troops + tanks * TANK_ASSAULT_TROOPS;
 	// An army that marches ten thousand kilometres arrives with less of everything.
 	const km = await distanceKm(db, home.id, input.countryId);
@@ -504,7 +509,7 @@ export async function invade(
 	// A country that has stopped believing in itself defends with less: at the
 	// floor it fights at three quarters strength, at full cohesion with everything.
 	const cohesion = defenderProfile ? await cohesionOf(db, defenderProfile, now) : COHESION_MAX;
-	const defenderPower = Math.round((garrison + defenderTanks * TANK_ASSAULT_TROOPS * armor) * (cohesion / 100));
+	const defenderPower = Math.round((garrison + (defenderTanks + support.units) * TANK_ASSAULT_TROOPS * armor) * (cohesion / 100));
 	const ratio = attackerPower / Math.max(1, attackerPower + defenderPower);
 	const won = ratio >= INVASION_WIN_RATIO;
 
@@ -566,6 +571,9 @@ export async function invade(
 				.run();
 		}
 	}
+
+	// The allies' tanks fought in this battle, so they are spent from their depots.
+	await takeTankSupport(db, support);
 
 	await db
 		.prepare(

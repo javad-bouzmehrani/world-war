@@ -612,9 +612,24 @@ export const LAW_ANGER_SEATS = 12;
  * Alliances. A bloc answers an attack on any member, and walking out on one
  * costs the founder its reputation with the rest of the world.
  */
-export const BLOC_MAX_MEMBERS = 6;
+export const BLOC_MAX_MEMBERS = 8;
 export const BLOC_FOUND_COST = 40_000_000;
 export const BLOC_BETRAYAL_STANDING = 12;
+/** Two flags at least make an alliance; one alone is only a name on a wall. */
+export const BLOC_MIN_MEMBERS = 2;
+/** Trust a country needs with every member before it may join. */
+export const BLOC_JOIN_MIN_TRUST = 80;
+/** Trust the members gain with each other every day of standing together. */
+export const BLOC_LOYALTY_TRUST_PER_DAY = 10;
+/** Trust lost the moment a country fires on its own alliance. */
+export const BLOC_BETRAYAL_TRUST = 50;
+/** Share of an ally's arsenal that answers an attack on a member (basis points). */
+export const ALLIANCE_VOLLEY_SHARE_BP = 5000;
+/** Share of an ally's air defences that cover its own sky for the alliance. */
+export const ALLIANCE_INTERCEPT_SHARE_BP = 10000;
+/** Share of its tanks an ally sends when a member is invaded. */
+export const ALLIANCE_TANK_SUPPORT_BP = 2500;
+export const ALLIANCE_TANK_SUPPORT_MAX = 40;
 
 /** Peace. An offer expires in a week; a broken tribute hurts for longer. */
 export const PEACE_OFFER_WINDOW_SECONDS = 7 * SECONDS_PER_DAY;

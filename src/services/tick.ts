@@ -1,4 +1,5 @@
 import { resolveDueStrikes } from './combat';
+import { tickAllianceLoyalty } from './alliance';
 import { tickEvents } from './events';
 import { resolveDueGround } from './ground';
 import { tickShipments } from './logistics';
@@ -28,6 +29,8 @@ export async function runWorldTick(db: D1Database, now: number): Promise<WorldTi
 	await tickShipments(db, now);
 	const news = await tickNews(db, now);
 	const events = await tickEvents(db, now);
+	// Every day an alliance stands together, its members grow closer.
+	await tickAllianceLoyalty(db, now);
 	return { now, strikes: strikes.length, ground, shipments, news: news.length, events };
 }
 

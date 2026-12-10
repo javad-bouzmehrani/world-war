@@ -666,8 +666,7 @@ export const APP_JS_ACTIONS = String.raw`
 		}
 		if (action === 'bloc-create') {
 			var blocName = document.getElementById('bloc-name');
-			var blocKind = document.getElementById('bloc-kind');
-			mutate('/blocs', { nameFa: blocName ? blocName.value.trim() : '', kind: blocKind ? blocKind.value : 'defense' }, 'پیمان ساخته شد')
+			mutate('/blocs', { nameFa: blocName ? blocName.value.trim() : '', kind: 'defense' }, 'اتحاد ساخته شد')
 				.then(function () { return fetchState(); })
 				.then(renderState);
 			return;
@@ -675,7 +674,7 @@ export const APP_JS_ACTIONS = String.raw`
 		if (action === 'bloc-join' || action === 'bloc-leave') {
 			var blocId = node.getAttribute('data-bloc');
 			var path = '/blocs/' + encodeURIComponent(blocId) + (action === 'bloc-join' ? '/join' : '/leave');
-			mutate(path, {}, action === 'bloc-join' ? 'به پیمان پیوستی' : 'از پیمان بیرون آمدی')
+			mutate(path, {}, action === 'bloc-join' ? 'به اتحاد پیوستی' : 'از اتحاد بیرون آمدی')
 				.then(function () { return fetchState(); })
 				.then(renderState);
 			return;
