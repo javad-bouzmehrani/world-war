@@ -17,6 +17,11 @@ describe('the warehouse panel', () => {
 		expect(APP_JS_VIEWS).toContain("else if (tab === 'store') job = Promise.all([fetchMe(), fetchShop()]);");
 	});
 
+	it('tells how many warheads a defence can stop, in brackets', () => {
+		expect(APP_JS_VIEWS).toContain('موشک هم‌رده یا پایین‌تر را مهار می‌کند');
+		expect(APP_JS_VIEWS).toContain("if (item.kind === 'defense')");
+	});
+
 	it('says so when a warhead in the inventory is not in the catalogue', () => {
 		expect(APP_JS_ACTIONS).toContain('unknown: true');
 		expect(APP_JS_VIEWS).toContain('این موشک در فهرست فعلی بازی نیست');

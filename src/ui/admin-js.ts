@@ -7,8 +7,8 @@ export const ADMIN_JS = String.raw`
 	'use strict';
 
 	var TOKEN_KEY = 'ww.admin';
-	var fmt = new Intl.NumberFormat('fa-IR');
-	var dateFmt = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium' });
+	var fmt = new Intl.NumberFormat('en-US');
+	var dateFmt = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' });
 
 	var state = {
 		token: null,

@@ -216,7 +216,7 @@ describe('missiles in the air', () => {
 		const mine = await api('/api/attacks', { token: attacker.token });
 		expect(mine.body.missiles).toHaveLength(1);
 		expect(mine.body.missiles[0].own).toBe(true);
-		expect(mine.body.missiles[0].missiles[0].nameFa).toBe('فاتح-۱۱۰');
+		expect(mine.body.missiles[0].missiles[0].nameFa).toBe('فاتح-110');
 
 		const target = await api('/api/attacks', { token: defender.token });
 		expect(target.body.missiles[0].incoming).toBe(true);

@@ -1,4 +1,5 @@
 import { ApiError } from './errors';
+import { latinDigitsDeep } from '../latin-digits';
 
 const CORS_HEADERS: Record<string, string> = {
 	'Access-Control-Allow-Origin': '*',
@@ -17,7 +18,7 @@ export function json(data: unknown, init: ResponseInit = {}): Response {
 	const headers = new Headers(init.headers);
 	headers.set('Content-Type', 'application/json; charset=utf-8');
 	headers.set('Cache-Control', 'no-store');
-	return new Response(JSON.stringify(data), { ...init, headers });
+	return new Response(JSON.stringify(latinDigitsDeep(data)), { ...init, headers });
 }
 
 export function noContent(): Response {

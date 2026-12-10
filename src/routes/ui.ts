@@ -1,3 +1,4 @@
+import { latinDigits } from '../latin-digits';
 import type { Router } from '../http/router';
 import { renderAdminPage } from '../ui/admin-page';
 import { renderAppPage } from '../ui/app-page';
@@ -18,7 +19,7 @@ const SECURITY_HEADERS: Record<string, string> = {
 };
 
 function html(body: string): Response {
-	return new Response(body, { headers: SECURITY_HEADERS });
+	return new Response(latinDigits(body), { headers: SECURITY_HEADERS });
 }
 
 export function registerUiRoutes(router: Router): void {

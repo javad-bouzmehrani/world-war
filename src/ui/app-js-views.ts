@@ -1332,7 +1332,11 @@ export const APP_JS_VIEWS = String.raw`
 			return 'سرعت ' + fmt.format(item.speedKmPerSec || 0) + ' کیلومتر بر ثانیه · آسیب ' + fmt.format(item.damage || 0);
 		}
 		if (item.kind === 'mine') return 'درآمد روزانه ' + money(item.dailyIncome || 0);
-		if (item.kind === 'defense') return 'پدافند ردیف ' + fmt.format(item.tier || 1);
+		if (item.kind === 'defense') {
+			var capacity = item.capacity || 0;
+			return 'پدافند ردیف ' + fmt.format(item.tier || 1) +
+				(capacity ? ' (هر یک ' + fmt.format(capacity) + ' موشک هم‌رده یا پایین‌تر را مهار می‌کند)' : '');
+		}
 		if (item.kind === 'tank') return 'زرهی برای حملهٔ زمینی';
 		return 'کالای انبار';
 	}
@@ -1391,11 +1395,87 @@ export const APP_JS_VIEWS = String.raw`
 		paintClock();
 	}
 
+	/** The clock of one log line: the day and the minute in Tehran, Latin digits. */
+	function logWhen(at) {
+		var stamp = new Date(at * 1_000).toLocaleString('en-GB', {
+			timeZone: 'Asia/Tehran',
+			day: '2-digit',
+			month: '2-digit',
+			hour: '2-digit',
+			minute: '2-digit',
+			hour12: false
+		});
+		return stamp.replace(',', '');
+	}
+
+	function logSentence(entry) {
+		var other = esc(entry.other);
+		var where = entry.province ? ' در ' + esc(entry.province) : '';
+		if (entry.kind === 'ground') {
+			return entry.side === 'incoming'
+				? 'حملهٔ زمینی ' + other + ' به خاک تو' + where
+				: 'حملهٔ زمینی تو به ' + other + where;
+		}
+		return entry.side === 'incoming'
+			? 'حملهٔ موشکی ' + other + ' به کشور تو · ' + fmt.format(entry.fired) + ' موشک'
+			: 'حملهٔ موشکی تو به ' + other + ' · ' + fmt.format(entry.fired) + ' موشک';
+	}
+
+	function logDetail(entry) {
+		var parts = [];
+		if (entry.kind === 'missile') {
+			parts.push('پدافند ' + fmt.format(entry.intercepted) + ' موشک را مهار کرد');
+			parts.push(fmt.format(entry.hits) + ' به هدف خورد');
+		} else {
+			parts.push(fmt.format(entry.troops) + ' سرباز');
+			parts.push(entry.won ? (entry.side === 'incoming' ? 'استان از دست رفت' : 'استان گرفته شد') : 'حمله پس زده شد');
+		}
+		if (entry.captured && entry.side === 'incoming') parts.push('اشغال شد');
+		if (entry.civilianLosses) parts.push(fmt.format(entry.civilianLosses) + ' غیرنظامی کشته شد');
+		return parts.join(' · ');
+	}
+
+	function renderLog() {
+		var entries = state.log || [];
+		var rows = entries
+			.map(function (entry) {
+				var badge =
+					entry.side === 'incoming'
+						? '<span class="badge badge--danger">' + (entry.kind === 'ground' ? 'حملهٔ زمینی' : 'حملهٔ موشکی') + '</span>'
+						: '<span class="badge badge--ok">عملیات تو</span>';
+				var targets = '';
+				if (entry.targets && entry.targets.length) {
+					targets =
+						'<div class="row__meta">مراکز: ' +
+						entry.targets
+							.map(function (target) {
+								return esc(target.nameFa) + (target.destroyed ? ' (از بین رفت)' : ' (آسیب دید)');
+							})
+							.join(' · ') +
+						'</div>';
+				}
+				return (
+					'<div class="row row--tight"><div class="row__body">' +
+					'<div class="row__title">' + logSentence(entry) + ' ' + badge + '</div>' +
+					'<div class="row__meta">' + esc(logWhen(entry.at)) + ' · ' + logDetail(entry) + '</div>' +
+					targets +
+					'</div></div>'
+				);
+			})
+			.join('');
+		panels.log.innerHTML =
+			'<div class="screen-head"><div><h1>گزارش کشور</h1><p>هر حمله‌ای که به کشورت شد یا خودت فرستادی، با مهار پدافند و خسارتش.</p></div></div>' +
+			(rows
+				? '<div class="rows">' + rows + '</div>'
+				: '<div class="empty"><h3>هنوز جنگی در گزارش نیست</h3><p>از لحظه‌ای که حمله‌ای به کشورت برسد یا خودت حمله کنی، اینجا نوشته می‌شود.</p></div>');
+	}
+
 	function renderTab(tab) {
 		if (tab === 'command') renderCommand();
 		else if (tab === 'map') renderMap();
 		else if (tab === 'shop') renderShop();
 		else if (tab === 'store') renderStore();
+		else if (tab === 'log') renderLog();
 		else if (tab === 'state') renderState();
 		else if (tab === 'industry') renderIndustry();
 		else if (tab === 'war') renderWar();
@@ -1409,6 +1489,7 @@ export const APP_JS_VIEWS = String.raw`
 		if (tab === 'map') return !!state.countries;
 		if (tab === 'shop') return !!state.shop;
 		if (tab === 'store') return !!state.me && !!state.shop;
+		if (tab === 'log') return !!state.log;
 		if (tab === 'state') return !!state.parliament || !!state.blocs;
 		if (tab === 'industry') return !!state.market;
 		if (tab === 'war') return !!state.war;
@@ -1443,6 +1524,13 @@ export const APP_JS_VIEWS = String.raw`
 	function fetchBoard() {
 		return api('/leaderboard').then(function (data) {
 			state.board = data.entries || [];
+		});
+	}
+
+	function fetchLog() {
+		state.err.log = null;
+		return api('/log').then(function (data) {
+			state.log = data.entries || [];
 		});
 	}
 
@@ -1518,6 +1606,7 @@ export const APP_JS_VIEWS = String.raw`
 		else if (tab === 'map') job = fetchCountries();
 		else if (tab === 'shop') job = fetchShop();
 		else if (tab === 'store') job = Promise.all([fetchMe(), fetchShop()]);
+		else if (tab === 'log') job = fetchLog();
 		else if (tab === 'state') job = fetchState();
 		else if (tab === 'industry') job = fetchIndustry();
 		else if (tab === 'war') job = fetchWar();

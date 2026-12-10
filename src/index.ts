@@ -11,6 +11,7 @@ import { registerPeopleRoutes } from './routes/people';
 import { registerDiplomacyRoutes } from './routes/diplomacy';
 import { registerIndustryRoutes } from './routes/industry';
 import { registerLogisticsRoutes } from './routes/logistics';
+import { registerWarlogRoutes } from './routes/warlog';
 import { registerPlayerRoutes } from './routes/players';
 import { registerPublicRoutes } from './routes/public';
 import { registerShopRoutes } from './routes/shop';
@@ -38,6 +39,7 @@ registerStatecraftRoutes(router);
 registerIndustryRoutes(router);
 registerExchangeRoutes(router);
 registerLogisticsRoutes(router);
+registerWarlogRoutes(router);
 registerAdminRoutes(router);
 
 export default {

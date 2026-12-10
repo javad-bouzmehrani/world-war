@@ -6,8 +6,8 @@ export const APP_JS_CORE = String.raw`
 	var TOKEN_KEY = 'ww.token';
 	var NAME_KEY = 'ww.name';
 	var DAY_SECONDS = 86400;
-	var fmt = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 0 });
-	var fmt1 = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 });
+	var fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+	var fmt1 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 	var REF_PATTERN = /^[A-Z0-9-]{4,32}$/;
 	var NAME_PATTERN = /^[\p{L}\p{N} ._-]{2,24}$/u;
 
@@ -40,6 +40,7 @@ export const APP_JS_CORE = String.raw`
 		missiles: null,
 		warTimer: null,
 		board: null,
+		log: null,
 		tab: 'command',
 		err: {},
 		shopKind: 'mine',
@@ -90,7 +91,8 @@ export const APP_JS_CORE = String.raw`
 		events: document.getElementById('panel-events'),
 		war: document.getElementById('panel-war'),
 		board: document.getElementById('panel-board'),
-		store: document.getElementById('panel-store')
+		store: document.getElementById('panel-store'),
+		log: document.getElementById('panel-log')
 	};
 
 	var gate = document.getElementById('gate');
@@ -250,7 +252,7 @@ export const APP_JS_CORE = String.raw`
 		var nodes = document.querySelectorAll('[data-live-clock], #hud-clock');
 		var on = !!(state.me && state.me.now);
 		var time = on ? new Date(serverNow() * 1000) : null;
-		var text = on ? time.toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran', hour12: false }) : '—';
+		var text = on ? time.toLocaleTimeString('en-GB', { timeZone: 'Asia/Tehran', hour12: false }) : '—';
 		var note = clockNote();
 		for (var i = 0; i < nodes.length; i++) {
 			nodes[i].textContent = text;
@@ -269,7 +271,7 @@ export const APP_JS_CORE = String.raw`
 
 	/* ---------- more sheet (desks that do not fit the five-slot dock) ---------- */
 
-	var MORE_TABS = { store: true, state: true, industry: true, events: true, board: true };
+	var MORE_TABS = { store: true, log: true, state: true, industry: true, events: true, board: true };
 
 	function openMore() {
 		var sheetEl = document.getElementById('more-sheet');

@@ -27,6 +27,36 @@ export const APP_JS_ACTIONS = String.raw`
 	function sheetShell(body) {
 		var a = state.attack;
 		var country = a.country;
+		var mounted = overlay.querySelector('.sheet');
+		// Re-paint in place: replacing the whole overlay replays the sheet's
+		// slide-up animation and throws away its scroll position, which made
+		// every tap on the quantity stepper look like the sheet reopening.
+		if (mounted) {
+			var eyebrow = mounted.querySelector('.eyebrow');
+			if (eyebrow) eyebrow.textContent = a.result ? 'نتیجه حمله' : 'انتخاب هدف';
+			var heading = mounted.querySelector('#sheet-title');
+			if (heading) heading.textContent = countryLabel(country);
+			var slot = mounted.querySelector('[data-sheet-body]');
+			if (slot) {
+				var scroll = mounted.scrollTop;
+				var active = document.activeElement;
+				var keeps = active && active.getAttribute ? active.getAttribute('data-action') : null;
+				var delta = active && active.getAttribute ? active.getAttribute('data-delta') : null;
+				slot.innerHTML = body;
+				mounted.scrollTop = scroll;
+				if (keeps) {
+					var again = mounted.querySelector(
+						'[data-action="' + keeps + '"]' + (delta === null ? '' : '[data-delta="' + delta + '"]')
+					);
+					if (again && !again.disabled && again !== document.activeElement) {
+						again.focus({ preventScroll: true });
+					}
+				}
+				overlay.hidden = false;
+				document.body.style.overflow = 'hidden';
+				return;
+			}
+		}
 		overlay.innerHTML =
 			'<div class="sheet-backdrop" data-action="sheet-close"></div>' +
 			'<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">' +
@@ -35,7 +65,7 @@ export const APP_JS_ACTIONS = String.raw`
 			'<span class="eyebrow">' + (a.result ? 'نتیجه حمله' : 'انتخاب هدف') + '</span>' +
 			'<h2 class="sheet__h" id="sheet-title" tabindex="-1">' + esc(countryLabel(country)) + '</h2></div>' +
 			'<button class="icon-btn" type="button" data-action="sheet-close" aria-label="بستن">✕</button></div>' +
-			body +
+			'<div data-sheet-body>' + body + '</div>' +
 			'</div>';
 		overlay.hidden = false;
 		document.body.style.overflow = 'hidden';
@@ -240,7 +270,12 @@ export const APP_JS_ACTIONS = String.raw`
 			.then(function () {
 				if (!state.attack.country || state.attack.result) return;
 				var fresh = ownedMissiles();
-				state.attack.itemId = fresh.length ? fresh[0].item.id : null;
+				// Keep the airframe the player already picked; only fall back when
+				// the salvo really ran out of it.
+				var keeps = fresh.some(function (entry) {
+					return entry.item.id === state.attack.itemId;
+				});
+				if (!keeps) state.attack.itemId = fresh.length ? fresh[0].item.id : null;
 				renderSheet(false);
 			})
 			.catch(function () {});
