@@ -16,6 +16,12 @@ export function registerPublicRoutes(router: Router): void {
 		return json({ status: 'ok', time: Math.floor(Date.now() / 1000) });
 	});
 
+	/** The world's clock: every strike, convoy and income figure is measured in it. */
+	router.get('/api/time', () => {
+		const now = Math.floor(Date.now() / 1000);
+		return json({ now, iso: new Date(now * 1000).toISOString() });
+	});
+
 	router.get('/api/countries', async (c) => {
 		const now = Math.floor(Date.now() / 1000);
 		return json({ countries: await listCountries(c.env.DB, now) });

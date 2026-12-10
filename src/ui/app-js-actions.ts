@@ -427,7 +427,7 @@ export const APP_JS_ACTIONS = String.raw`
 					state.me.incomePerDay = result.player.incomePerDay;
 				}
 				state.moneyBase = result.player.money;
-				state.moneyAt = Date.now();
+				state.moneyAt = serverNow();
 				state.qty[itemId] = 1;
 				return fetchMe().catch(function () {});
 			})
@@ -960,6 +960,7 @@ export const APP_JS_ACTIONS = String.raw`
 			}
 		}
 		state.token = localStorage.getItem(TOKEN_KEY);
+		startClock();
 		loadFrontline();
 		if (state.token) {
 			showShell();

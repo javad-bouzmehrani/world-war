@@ -89,7 +89,8 @@ export const APP_JS_CORE = String.raw`
 		industry: document.getElementById('panel-industry'),
 		events: document.getElementById('panel-events'),
 		war: document.getElementById('panel-war'),
-		board: document.getElementById('panel-board')
+		board: document.getElementById('panel-board'),
+		store: document.getElementById('panel-store')
 	};
 
 	var gate = document.getElementById('gate');
@@ -207,15 +208,16 @@ export const APP_JS_CORE = String.raw`
 	function currentMoney() {
 		if (!state.me) return 0;
 		var rate = (state.me.incomePerDay || 0) / DAY_SECONDS;
-		return state.moneyBase + rate * ((Date.now() - state.moneyAt) / 1000);
+		return state.moneyBase + rate * Math.max(0, serverNow() - state.moneyAt);
 	}
 
 	function syncClock(me) {
 		state.me = me;
 		if (me && me.now) state.clockOffset = me.now - Date.now() / 1000;
 		state.moneyBase = me.money || 0;
-		state.moneyAt = Date.now();
+		state.moneyAt = me.now || Math.floor(Date.now() / 1000);
 		paintMoney();
+		paintClock();
 		var rate = document.getElementById('hud-rate');
 		if (rate) {
 			var daily = me.incomePerDay || 0;
@@ -235,9 +237,39 @@ export const APP_JS_CORE = String.raw`
 		return Date.now() / 1000 + (state.clockOffset || 0);
 	}
 
+	/** How well this device's clock matches the server, in plain words. */
+	function clockNote() {
+		var drift = Math.round(Math.abs(state.clockOffset || 0));
+		if (!state.me || !state.me.now) return 'ساعت سرور';
+		if (drift < 3) return 'ساعت سرور · همگام';
+		return 'ساعت سرور · اختلاف ' + fmt.format(drift) + ' ثانیه با گوشی';
+	}
+
+	/** Tehran time on the server's clock, refreshed once a second. */
+	function paintClock() {
+		var nodes = document.querySelectorAll('[data-live-clock], #hud-clock');
+		var on = !!(state.me && state.me.now);
+		var time = on ? new Date(serverNow() * 1000) : null;
+		var text = on ? time.toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran', hour12: false }) : '—';
+		var note = clockNote();
+		for (var i = 0; i < nodes.length; i++) {
+			nodes[i].textContent = text;
+			nodes[i].title = note;
+			if (nodes[i].id === 'hud-clock') nodes[i].hidden = !on;
+		}
+	}
+
+	function startClock() {
+		paintClock();
+		window.setInterval(function () {
+			paintClock();
+			if (state.me) paintMoney();
+		}, 1000);
+	}
+
 	/* ---------- more sheet (desks that do not fit the five-slot dock) ---------- */
 
-	var MORE_TABS = { state: true, industry: true, events: true, board: true };
+	var MORE_TABS = { store: true, state: true, industry: true, events: true, board: true };
 
 	function openMore() {
 		var sheetEl = document.getElementById('more-sheet');

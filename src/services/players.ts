@@ -134,6 +134,8 @@ export interface PlayerView {
 	laws: { active: string[]; taxPct: number; incomePct: number; manpowerPct: number; researchPct: number };
 	/** Tribute this player pays or receives, and how long it still runs. */
 	tributes: { payerId: string; receiverId: string; perDay: number; remainingDays: number }[];
+	/** The warehouse: silos built, how many airframes they hold, and how many you own. */
+	storage: { silos: number; capacity: number; missiles: number };
 	/** The server's clock when this view was built: the client flies missiles by it. */
 	now: number;
 }
@@ -225,8 +227,28 @@ export async function buildPlayerView(db: D1Database, player: PlayerRow, now: nu
 			researchPct: accrued.laws.researchPct,
 		},
 		tributes: await tributesOf(db, accrued.player),
+		storage: await storageOf(db, accrued.player.id),
 		now,
 	};
+}
+
+/**
+ * The warehouse in one line: how many silos stand, how many airframes they can
+ * hide, and how many missiles the player actually owns right now.
+ */
+async function storageOf(
+	db: D1Database,
+	playerId: string,
+): Promise<{ silos: number; capacity: number; missiles: number }> {
+	const silos = await db
+		.prepare('SELECT COUNT(*) AS silos, COALESCE(SUM(capacity), 0) AS capacity FROM missile_silos WHERE player_id = ?')
+		.bind(playerId)
+		.first<{ silos: number; capacity: number }>();
+	const missiles = await db
+		.prepare("SELECT COALESCE(SUM(quantity), 0) AS n FROM inventory WHERE player_id = ? AND item_id LIKE 'missile%'")
+		.bind(playerId)
+		.first<{ n: number }>();
+	return { silos: silos?.silos ?? 0, capacity: silos?.capacity ?? 0, missiles: missiles?.n ?? 0 };
 }
 
 /**

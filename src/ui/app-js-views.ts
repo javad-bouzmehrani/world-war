@@ -1324,10 +1324,75 @@ export const APP_JS_VIEWS = String.raw`
 	}
 
 
+	function storeNote(item) {
+		if (item.kind === 'missile') {
+			return 'سرعت ' + fmt.format(item.speedKmPerSec || 0) + ' کیلومتر بر ثانیه · آسیب ' + fmt.format(item.damage || 0);
+		}
+		if (item.kind === 'mine') return 'درآمد روزانه ' + money(item.dailyIncome || 0);
+		if (item.kind === 'defense') return 'پدافند ردیف ' + fmt.format(item.tier || 1);
+		if (item.kind === 'tank') return 'زرهی برای حملهٔ زمینی';
+		return 'کالای انبار';
+	}
+
+	function storeRow(item, quantity, note) {
+		var chip = item.tier ? '<span class="chip">ردیف ' + fmt.format(item.tier) + '</span>' : '';
+		return (
+			'<div class="row"><div class="row__body">' +
+			'<div class="row__title">' + esc(item.nameFa || item.name || item.id) + ' <span class="muted num">×' + fmt.format(quantity) + '</span></div>' +
+			'<div class="row__meta">' + esc(note) + '</div></div>' + chip + '</div>'
+		);
+	}
+
+	/** The warehouse: what the player owns, where it is stored, and the clock it runs on. */
+	function renderStore() {
+		var me = state.me || {};
+		var inv = inventoryMap();
+		var storage = me.storage || { silos: 0, capacity: 0, missiles: 0 };
+		var missiles = ownedMissiles();
+		var others = [];
+		var ids = Object.keys(inv).sort();
+		for (var i = 0; i < ids.length; i++) {
+			var id = ids[i];
+			if (id.indexOf('missile') === 0 || !(inv[id] > 0)) continue;
+			var item = itemById(id);
+			if (item) others.push({ item: item, owned: inv[id] });
+		}
+		var capacity = storage.capacity > 0 ? fmt.format(storage.capacity) : '—';
+		var used = Math.min(100, storage.capacity > 0 ? Math.round((storage.missiles / storage.capacity) * 100) : 0);
+		var missileRows = missiles.map(function (entry) {
+			return storeRow(entry.item, entry.owned, storeNote(entry.item));
+		}).join('');
+		var otherRows = others.map(function (entry) {
+			return storeRow(entry.item, entry.owned, storeNote(entry.item));
+		}).join('');
+		panels.store.innerHTML =
+			'<div class="screen-head"><div><h1>انبار</h1><p>هرچه داری، یک‌جا: خزانه، موشک‌ها، سیلوها و تجهیزات.</p></div>' +
+			'<button class="btn btn--sm btn--ghost" type="button" data-go="shop">خرید</button></div>' +
+			'<div class="cards">' +
+			'<div class="card"><div class="row__meta">خزانه</div><div class="row__title num" data-live-money aria-label="موجودی">—</div></div>' +
+			'<div class="card"><div class="row__meta">ساعت سرور</div><div class="row__title num" data-live-clock>—</div></div>' +
+			'</div>' +
+			'<div class="rows">' +
+			'<div class="row row--tight"><div class="row__body"><div class="row__title">موشک در انبار</div>' +
+			'<div class="row__meta">' + fmt.format(storage.missiles || 0) + ' از ظرفیت ' + capacity + ' (' + fmt.format(used) + '٪)</div></div></div>' +
+			'<div class="row row--tight"><div class="row__body"><div class="row__title">سیلوهای آماده</div>' +
+			'<div class="row__meta">' + (storage.silos ? fmt.format(storage.silos) + ' سیلو، هر یک ' + fmt.format(Math.round(storage.capacity / storage.silos)) + ' موشک' : 'هنوز سیلویی ساخته نشده؛ با سومین موشک خودش ساخته می‌شود') + '</div></div></div>' +
+			'<div class="row row--tight"><div class="row__body"><div class="row__title">درآمد روزانه</div>' +
+			'<div class="row__meta">' + money(me.incomePerDay || 0) + ' · مالیات ' + money(me.taxPerDay || 0) + '</div></div></div>' +
+			'</div>' +
+			'<h2 class="section-head">موشک‌ها</h2>' +
+			(missileRows ? '<div class="rows">' + missileRows + '</div>' : '<div class="empty"><h3>موشکی در انبار نیست</h3><p>از بازار موشک بخر؛ اولین حمله‌ات با فاتح-۱۱۰ ارزان درمی‌آید.</p><button class="btn btn--primary" type="button" data-go="shop">رفتن به بازار</button></div>') +
+			'<h2 class="section-head">تجهیزات و کالا</h2>' +
+			(otherRows ? '<div class="rows">' + otherRows + '</div>' : '<p class="muted">تجهیزات دیگری نداری: معدن، پدافند و تانک از بازار می‌آید.</p>');
+		paintMoney();
+		paintClock();
+	}
+
 	function renderTab(tab) {
 		if (tab === 'command') renderCommand();
 		else if (tab === 'map') renderMap();
 		else if (tab === 'shop') renderShop();
+		else if (tab === 'store') renderStore();
 		else if (tab === 'state') renderState();
 		else if (tab === 'industry') renderIndustry();
 		else if (tab === 'war') renderWar();
@@ -1340,6 +1405,7 @@ export const APP_JS_VIEWS = String.raw`
 		if (tab === 'command') return !!state.me;
 		if (tab === 'map') return !!state.countries;
 		if (tab === 'shop') return !!state.shop;
+		if (tab === 'store') return !!state.me;
 		if (tab === 'state') return !!state.parliament || !!state.blocs;
 		if (tab === 'industry') return !!state.market;
 		if (tab === 'war') return !!state.war;
@@ -1448,6 +1514,7 @@ export const APP_JS_VIEWS = String.raw`
 		if (tab === 'command') job = Promise.all([fetchMe(), fetchCountries().catch(function () {})]);
 		else if (tab === 'map') job = fetchCountries();
 		else if (tab === 'shop') job = fetchShop();
+		else if (tab === 'store') job = Promise.all([fetchMe(), fetchShop()]);
 		else if (tab === 'state') job = fetchState();
 		else if (tab === 'industry') job = fetchIndustry();
 		else if (tab === 'war') job = fetchWar();

@@ -17,6 +17,7 @@ import { registerShopRoutes } from './routes/shop';
 import { registerStatecraftRoutes } from './routes/statecraft';
 import { registerUiRoutes } from './routes/ui';
 import { registerWarRoutes } from './routes/war';
+import { runWorldTick } from './services/tick';
 
 const router = new Router();
 
@@ -42,5 +43,12 @@ registerAdminRoutes(router);
 export default {
 	fetch(request: Request, env: Env, executionCtx: ExecutionContext): Promise<Response> {
 		return router.handle(request, env, executionCtx);
+	},
+	// Every minute the world moves on by itself: salvoes land, convoys arrive,
+	// the news and the events advance. Without it a clock only ticks when a page
+	// is open, and an offline defender is hit whenever they next come back.
+	scheduled(controller: ScheduledController, env: Env, executionCtx: ExecutionContext): void {
+		const now = Math.floor(controller.scheduledTime / 1000);
+		executionCtx.waitUntil(runWorldTick(env.DB, now));
 	},
 } satisfies ExportedHandler<Env>;

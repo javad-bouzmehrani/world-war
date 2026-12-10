@@ -20,6 +20,13 @@
 	"observability": {
 		"enabled": true,
 	},
+	/**
+	 * The world ticks by itself: every minute the worker lands due salvoes and
+	 * convoys and moves the news and events on, even with nobody playing.
+	 */
+	"triggers": {
+		"crons": ["* * * * *"],
+	},
 	"upload_source_maps": true,
 	/**
 	 * D1 is the database: players, countries, inventory and battle reports.

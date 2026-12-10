@@ -15,6 +15,13 @@ describe('health and catalog', () => {
 		expect(health.body.status).toBe('ok');
 	});
 
+	it('serves the server clock so every client shows the same time', async () => {
+		const clock = await api('/api/time');
+		expect(clock.status).toBe(200);
+		expect(Math.abs(clock.body.now - Math.floor(Date.now() / 1000))).toBeLessThan(60);
+		expect(clock.body.iso).toBe(new Date(clock.body.now * 1_000).toISOString());
+	});
+
 	it('lists the real missiles and the seeded map', async () => {
 		const shop = await api('/api/shop');
 		expect(shop.status).toBe(200);
@@ -110,6 +117,21 @@ describe('economy', () => {
 
 		const me = await api('/api/me', { token: player.token });
 		expect(me.body.inventory).toEqual([{ itemId: 'mine_gold', quantity: 1 }]);
+	});
+
+	it('shows the warehouse: the missiles a player owns and the silos hiding them', async () => {
+		const player = await join('Alireza', 'iran');
+
+		const empty = await api('/api/me', { token: player.token });
+		expect(empty.body.storage).toEqual({ silos: 0, capacity: 0, missiles: 0 });
+
+		// Each silo holds 30 warheads, so three missiles open the first one.
+		expect((await buy(player.token, 'missile_1', 3)).status).toBe(201);
+
+		const me = await api('/api/me', { token: player.token });
+		expect(me.body.storage.missiles).toBe(3);
+		expect(me.body.storage.silos).toBe(1);
+		expect(me.body.storage.capacity).toBe(30);
 	});
 
 	it('credits the income that accumulated while the player was away', async () => {
