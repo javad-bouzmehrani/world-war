@@ -291,6 +291,8 @@ describe('missiles in the air', () => {
 		const view = await api('/api/attacks', { token: attacker.token });
 		expect(view.body.missiles[0].toLat).toBeCloseTo(site!.lat, 5);
 		expect(view.body.missiles[0].toLon).toBeCloseTo(site!.lon, 5);
+		// The map flies the salvo on the server's clock, so the poll returns it.
+		expect(Math.abs(view.body.now - Math.floor(Date.now() / 1000))).toBeLessThan(60);
 	});
 
 	it('does not let an old salvo bomb the country it now owns', async () => {

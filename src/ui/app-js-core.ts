@@ -46,6 +46,8 @@ export const APP_JS_CORE = String.raw`
 		qty: {},
 		moneyBase: 0,
 		moneyAt: 0,
+		/** Server clock minus this device's clock, in seconds: strikes fly by it. */
+		clockOffset: 0,
 		cooldownUntil: 0,
 		mapQuery: '',
 		attack: { country: null, target: null, itemId: null, qty: 1, result: null, busy: false },
@@ -210,6 +212,7 @@ export const APP_JS_CORE = String.raw`
 
 	function syncClock(me) {
 		state.me = me;
+		if (me && me.now) state.clockOffset = me.now - Date.now() / 1000;
 		state.moneyBase = me.money || 0;
 		state.moneyAt = Date.now();
 		paintMoney();
@@ -225,6 +228,11 @@ export const APP_JS_CORE = String.raw`
 		var nodes = document.querySelectorAll('[data-live-money]');
 		var text = money(currentMoney());
 		for (var i = 0; i < nodes.length; i++) nodes[i].textContent = text;
+	}
+
+	/** The server's clock: every strike time in the game is measured in it. */
+	function serverNow() {
+		return Date.now() / 1000 + (state.clockOffset || 0);
 	}
 
 	/* ---------- more sheet (desks that do not fit the five-slot dock) ---------- */

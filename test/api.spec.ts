@@ -50,6 +50,8 @@ describe('joining with a referral code', () => {
 		const me = await api('/api/me', { token: player.token });
 		expect(me.status).toBe(200);
 		expect(me.body.money).toBe(500_000_000);
+		// The client flies missiles by the server's clock, so the view carries it.
+		expect(Math.abs(me.body.now - Math.floor(Date.now() / 1000))).toBeLessThan(60);
 		expect(me.body.countries).toHaveLength(1);
 		expect(me.body.countries[0].id).toBe('iran');
 		// No mines yet, but the people of Iran already pay tax and its own

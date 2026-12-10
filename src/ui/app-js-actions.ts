@@ -5,15 +5,21 @@
 export const APP_JS_ACTIONS = String.raw`
 	var cooldownTimer = 0;
 
+	function missileFallback(id) {
+		return { id: id, kind: 'missile', name: id, nameFa: 'موشک', damage: 0, tier: 1, speedKmPerSec: 0 };
+	}
+
 	function ownedMissiles() {
 		var inv = inventoryMap();
+		var ids = [];
 		var out = [];
-		var items = state.shop || [];
-		for (var i = 0; i < items.length; i++) {
-			var item = items[i];
-			if (item.kind !== 'missile') continue;
-			var owned = inv[item.id] || 0;
-			if (owned > 0) out.push({ item: item, owned: owned });
+		for (var id in inv) {
+			if (id.indexOf('missile') !== 0 || !(inv[id] > 0)) continue;
+			ids.push(id);
+		}
+		ids.sort();
+		for (var i = 0; i < ids.length; i++) {
+			out.push({ item: itemById(ids[i]) || missileFallback(ids[i]), owned: inv[ids[i]] });
 		}
 		return out;
 	}

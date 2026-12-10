@@ -30,7 +30,7 @@ export const APP_JS_GLOBE = String.raw`
 		palette: null,
 		box: null,
 		zoom: 1,
-		zoomMax: 8,
+		zoomMax: 20,
 		panX: 0,
 		panY: 0,
 		pointers: {},
@@ -521,7 +521,7 @@ export const APP_JS_GLOBE = String.raw`
 	/** Missiles fly in seconds: their list is small and polled this often. */
 	var GLOBE_MISSILE_REFRESH_MS = 4000;
 	/** How long the fireball of a landing stays on the map, then the salvo is gone. */
-	var GLOBE_BLAST_SECONDS = 2.2;
+	var GLOBE_BLAST_SECONDS = 3.2;
 
 	var layer = {
 		data: null,
@@ -547,6 +547,7 @@ export const APP_JS_GLOBE = String.raw`
 				// not from the freight list, and only arrive if the player may see them.
 				return api('/attacks?limit=20')
 					.then(function (war) {
+						if (war && war.now) state.clockOffset = war.now - Date.now() / 1000;
 						if (layer.data) layer.data.missiles = war.missiles || [];
 					})
 					.catch(function () {});
@@ -568,6 +569,8 @@ export const APP_JS_GLOBE = String.raw`
 		layer.missilesLoading = true;
 		api('/attacks?limit=20')
 			.then(function (war) {
+				// The salvo times are the server's: adopt its clock before drawing.
+				if (war && war.now) state.clockOffset = war.now - Date.now() / 1000;
 				layer.data.missiles = (war && war.missiles) || [];
 			})
 			.catch(function () {})
@@ -900,44 +903,44 @@ export const APP_JS_GLOBE = String.raw`
 			// a short flame, lit by a soft glow so it reads on both map colours.
 			var flame = tint || '#fbbf24';
 			ctx.beginPath();
-			ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
-			ctx.globalAlpha = 0.18;
+			ctx.arc(0, 0, 2.9, 0, Math.PI * 2);
+			ctx.globalAlpha = 0.16;
 			ctx.fillStyle = flame;
 			ctx.fill();
 			ctx.globalAlpha = 1;
 			ctx.beginPath();
-			ctx.moveTo(-2.1, -0.65);
-			ctx.lineTo(-4.6, 0);
-			ctx.lineTo(-2.1, 0.65);
+			ctx.moveTo(-1.6, -0.5);
+			ctx.lineTo(-3.7, 0);
+			ctx.lineTo(-1.6, 0.5);
 			ctx.closePath();
 			ctx.globalAlpha = 0.8;
 			ctx.fillStyle = flame;
 			ctx.fill();
 			ctx.globalAlpha = 1;
 			ctx.beginPath();
-			ctx.moveTo(3.4, 0);
-			ctx.lineTo(0.5, 1.05);
-			ctx.lineTo(-2.1, 1.05);
-			ctx.lineTo(-2.1, -1.05);
-			ctx.lineTo(0.5, -1.05);
+			ctx.moveTo(2.9, 0);
+			ctx.lineTo(0.4, 0.78);
+			ctx.lineTo(-1.6, 0.78);
+			ctx.lineTo(-1.6, -0.78);
+			ctx.lineTo(0.4, -0.78);
 			ctx.closePath();
 			ctx.fillStyle = '#221607';
 			ctx.fill();
 			ctx.strokeStyle = flame;
-			ctx.lineWidth = 0.6;
+			ctx.lineWidth = 0.5;
 			ctx.stroke();
 			ctx.beginPath();
-			ctx.moveTo(-1.2, 1.05);
-			ctx.lineTo(-2.3, 2.0);
-			ctx.lineTo(-2.3, 1.05);
-			ctx.moveTo(-1.2, -1.05);
-			ctx.lineTo(-2.3, -2.0);
-			ctx.lineTo(-2.3, -1.05);
+			ctx.moveTo(-0.9, 0.78);
+			ctx.lineTo(-1.8, 1.55);
+			ctx.lineTo(-1.8, 0.78);
+			ctx.moveTo(-0.9, -0.78);
+			ctx.lineTo(-1.8, -1.55);
+			ctx.lineTo(-1.8, -0.78);
 			ctx.closePath();
 			ctx.fillStyle = flame;
 			ctx.fill();
 			ctx.beginPath();
-			ctx.arc(2.7, 0, 0.55, 0, Math.PI * 2);
+			ctx.arc(2.3, 0, 0.42, 0, Math.PI * 2);
 			ctx.fillStyle = '#fff7d6';
 			ctx.fill();
 		} else if (kind === 'sea') {
@@ -1103,7 +1106,7 @@ export const APP_JS_GLOBE = String.raw`
 			if (!point) continue;
 			var ahead = globeLaneXY(lane, Math.min(1, t + 0.02), radius, cx, cy);
 			var heading = ahead ? Math.atan2(ahead[1] - point[1], ahead[0] - point[0]) : 0;
-			globeSprite(ctx, ship.mode, point[0], point[1], heading, radius / 170);
+			globeSprite(ctx, ship.mode, point[0], point[1], heading, Math.min(radius / 170, 1.6));
 		}
 	}
 
@@ -1115,21 +1118,41 @@ export const APP_JS_GLOBE = String.raw`
 		return globeAnchorOf(strike.to.id);
 	}
 
-	/** A landing: a hot core, an expanding ring and a puff that fades away. */
+	/** A landing: a white flash, two expanding rings and sparks that fade away. */
 	function globeBlast(ctx, x, y, age, size, color) {
 		var life = Math.max(0, Math.min(1, age / GLOBE_BLAST_SECONDS));
-		var grow = 0.35 + life * 0.85;
+		var grow = 0.3 + life * 1.05;
 		ctx.save();
 		ctx.globalAlpha = 1 - life * life;
+		var core = size * grow;
+		var grad = ctx.createRadialGradient(x, y, 0, x, y, core);
+		grad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+		grad.addColorStop(0.45, 'rgba(255, 236, 170, 0.9)');
+		grad.addColorStop(1, 'rgba(255, 180, 80, 0)');
 		ctx.beginPath();
-		ctx.arc(x, y, size * grow, 0, Math.PI * 2);
-		ctx.fillStyle = 'rgba(255, 241, 200, 0.85)';
+		ctx.arc(x, y, core, 0, Math.PI * 2);
+		ctx.fillStyle = grad;
 		ctx.fill();
 		ctx.beginPath();
-		ctx.arc(x, y, size * (grow + 0.4), 0, Math.PI * 2);
+		ctx.arc(x, y, size * (grow + 0.35), 0, Math.PI * 2);
 		ctx.strokeStyle = color;
-		ctx.lineWidth = Math.max(1, size * 0.2 * (1 - life));
+		ctx.lineWidth = Math.max(1.2, size * 0.22 * (1 - life));
 		ctx.stroke();
+		ctx.beginPath();
+		ctx.arc(x, y, size * (grow + 0.9), 0, Math.PI * 2);
+		ctx.strokeStyle = color;
+		ctx.globalAlpha = (1 - life) * 0.45;
+		ctx.lineWidth = Math.max(1, size * 0.12 * (1 - life));
+		ctx.stroke();
+		ctx.globalAlpha = 1 - life;
+		for (var s = 0; s < 6; s++) {
+			var angle = (Math.PI * 2 * s) / 6 + life * 0.7;
+			var reach = size * (0.5 + life * 2.1);
+			ctx.beginPath();
+			ctx.arc(x + Math.cos(angle) * reach, y + Math.sin(angle) * reach, Math.max(1, size * 0.1 * (1 - life)), 0, Math.PI * 2);
+			ctx.fillStyle = color;
+			ctx.fill();
+		}
 		ctx.restore();
 	}
 
@@ -1141,8 +1164,10 @@ export const APP_JS_GLOBE = String.raw`
 	function globeMissiles(ctx, cx, cy, radius, nowSec) {
 		if (!layer.filters.missiles) return;
 		var list = (layer.data && layer.data.missiles) || [];
-		var icon = Math.max(0.9, radius / 200);
-		var blast = Math.max(9, radius * 0.045);
+		// A marker is a screen-size symbol, not a piece of the globe: it may grow a
+		// little with zoom, but must never turn into a blimp or a continent.
+		var icon = Math.min(2.2, 1.4 + radius / 1200);
+		var blast = Math.max(10, Math.min(28, radius * 0.05));
 		for (var i = 0; i < list.length; i++) {
 			var strike = list[i];
 			var from = globeAnchorOf(strike.from.id);
@@ -1153,7 +1178,10 @@ export const APP_JS_GLOBE = String.raw`
 			if (strike.resolved || nowSec >= strike.arriveAt) {
 				var age = Math.max(0, nowSec - strike.arriveAt);
 				if (age > GLOBE_BLAST_SECONDS) continue;
-				var hit = globeLaneXY(lane, 1, radius, cx, cy);
+				// Even a target right on the limb explodes: step back along the lane
+				// until a visible point turns up, instead of dropping the fireball.
+				var hit = null;
+				for (var k = 1; k > 0.9 && !hit; k -= 0.01) hit = globeLaneXY(lane, k, radius, cx, cy);
 				if (hit) globeBlast(ctx, hit[0], hit[1], age, blast, color);
 				continue;
 			}
@@ -1488,8 +1516,8 @@ export const APP_JS_GLOBE = String.raw`
 			var icon = ICON_GLYPH[placed[p].kind] || '•';
 			var point = globeProject(placed[p].lon, placed[p].lat, radius, cx, cy);
 			if (!point || point[2] <= 0.08) continue;
-			var glyphSize = Math.max(9, Math.min(15, radius / 40));
-			var badge = glyphSize * 0.95;
+			var glyphSize = Math.max(7, Math.min(11, radius / 55));
+			var badge = glyphSize * 0.85;
 			var healthy = placed[p].health > 40;
 			var colour = SITE_COLORS[placed[p].kind] || '#e2e8f0';
 			ctx.save();
@@ -1522,7 +1550,7 @@ export const APP_JS_GLOBE = String.raw`
 		// Silos are drawn last and biggest: a hollow triangle, the map symbol
 		// for a missile launch site, so they read apart from the dot sites.
 		var silos = focus.silos || [];
-		var siloSize = Math.max(4.5, radius / 38);
+		var siloSize = Math.max(4.5, Math.min(9, radius / 70));
 		for (var j = 0; j < silos.length; j++) {
 			var silo = silos[j];
 			var spot = globeProject((silo.lon * Math.PI) / 180, (silo.lat * Math.PI) / 180, radius, cx, cy);
@@ -1591,7 +1619,7 @@ export const APP_JS_GLOBE = String.raw`
 			if (unit.mine) {
 				if (layer.filters.routes) globePathLane(ctx, lane, 1, radius, cx, cy, 1, '#f97316', [3, 5], 0.25);
 				var kind = unit.mode === 'helicopter' ? 'air' : unit.mode === 'carrier' ? 'sea' : 'land';
-				globeSprite(ctx, kind, point[0], point[1], heading, radius / 220);
+				globeSprite(ctx, kind, point[0], point[1], heading, Math.min(radius / 220, 1.4));
 			} else {
 				ctx.save();
 				ctx.translate(point[0], point[1]);
@@ -1653,7 +1681,7 @@ export const APP_JS_GLOBE = String.raw`
 		globeDrawGraticule(ctx, cx, cy, radius);
 		globeDrawCountries(ctx, cx, cy, radius);
 		globeDrawProvinces(ctx, cx, cy, radius);
-		globeDrawTraffic(ctx, cx, cy, radius, Date.now() / 1000);
+		globeDrawTraffic(ctx, cx, cy, radius, serverNow());
 		globeDrawShade(ctx, cx, cy, radius);
 		globeDrawSites(ctx, cx, cy, radius);
 		ctx.restore();
@@ -1797,9 +1825,9 @@ export const APP_JS_GLOBE = String.raw`
 		var px = event.clientX - globe.box.left;
 		var py = event.clientY - globe.box.top;
 		var now = Date.now();
-		if (now - globe.lastTapAt < 320 && globe.zoom < 2.4) {
+		if (now - globe.lastTapAt < 320 && globe.zoom < 12) {
 			globe.lastTapAt = 0;
-			globeZoomAt(Math.min(globe.zoomMax, globe.zoom * 2), px, py);
+			globeZoomAt(Math.min(globe.zoomMax, globe.zoom * 2.6), px, py);
 			return;
 		}
 		globe.lastTapAt = now;
@@ -1905,7 +1933,7 @@ export const APP_JS_GLOBE = String.raw`
 						globe.zoom = 1;
 						globe.panX = 0;
 						globe.panY = 0;
-					} else globeZoomAt(how === 'in' ? globe.zoom * 1.5 : globe.zoom / 1.5, view.cx, view.cy);
+					} else globeZoomAt(how === 'in' ? globe.zoom * 1.9 : globe.zoom / 1.9, view.cx, view.cy);
 					return;
 				}
 				var buy = target && target.closest ? target.closest('[data-globe-buy]') : null;
@@ -1951,7 +1979,7 @@ export const APP_JS_GLOBE = String.raw`
 					if (!globe.canvas) return;
 					event.preventDefault();
 					globe.box = globe.canvas.getBoundingClientRect();
-					var factor = event.deltaY < 0 ? 1.14 : 1 / 1.14;
+					var factor = event.deltaY < 0 ? 1.22 : 1 / 1.22;
 					globeZoomAt(globe.zoom * factor, event.clientX - globe.box.left, event.clientY - globe.box.top);
 				},
 				{ passive: false },

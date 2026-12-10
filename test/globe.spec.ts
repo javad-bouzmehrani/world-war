@@ -297,7 +297,7 @@ describe('globe geometry', () => {
 		expect(Math.abs(after[1] - before[1])).toBeLessThan(0.6);
 
 		globeView.zoomAt(50, 200, 200);
-		expect(globeView.zoomOf()).toBe(8);
+		expect(globeView.zoomOf()).toBe(20);
 	});
 
 	it('builds the province rings at the size of the payload', async () => {
@@ -458,11 +458,16 @@ describe('globe geometry', () => {
 
 	it('lands the missile on its aim point and leaves a fireball, not a parked rocket', () => {
 		expect(APP_JS_GLOBE).toContain('function globeBlast(');
-		expect(APP_JS_GLOBE).toContain('GLOBE_BLAST_SECONDS');
+		expect(APP_JS_GLOBE).toContain('GLOBE_BLAST_SECONDS = 3.2');
 		expect(APP_JS_GLOBE).toContain('if (strike.resolved || nowSec >= strike.arriveAt)');
 		expect(APP_JS_GLOBE).toContain('globeStrikeTarget(strike)');
 		expect(APP_JS_GLOBE).toContain('typeof strike.toLat === ');
-		// The warhead stays small on both a phone and a wide screen.
-		expect(APP_JS_GLOBE).toContain('Math.max(0.9, radius / 200)');
+		// Markers are screen-size symbols: a deep zoom must not inflate them.
+		expect(APP_JS_GLOBE).toContain('Math.min(2.2, 1.4 + radius / 1200)');
+		expect(APP_JS_GLOBE).toContain('Math.max(7, Math.min(11, radius / 55))');
+		expect(APP_JS_GLOBE).toContain('zoomMax: 20');
+		// The flight clock is the server's, not this device's.
+		expect(APP_JS_GLOBE).toContain('serverNow()');
+		expect(APP_JS_GLOBE).toContain('state.clockOffset = war.now');
 	});
 });

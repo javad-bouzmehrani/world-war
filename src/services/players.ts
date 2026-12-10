@@ -134,6 +134,8 @@ export interface PlayerView {
 	laws: { active: string[]; taxPct: number; incomePct: number; manpowerPct: number; researchPct: number };
 	/** Tribute this player pays or receives, and how long it still runs. */
 	tributes: { payerId: string; receiverId: string; perDay: number; remainingDays: number }[];
+	/** The server's clock when this view was built: the client flies missiles by it. */
+	now: number;
 }
 
 export function toCountryView(country: CountryRow, capitalId: string | null = null): CountryView {
@@ -223,6 +225,7 @@ export async function buildPlayerView(db: D1Database, player: PlayerRow, now: nu
 			researchPct: accrued.laws.researchPct,
 		},
 		tributes: await tributesOf(db, accrued.player),
+		now,
 	};
 }
 
