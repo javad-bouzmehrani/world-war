@@ -10,6 +10,7 @@ import {
 	MISSILE_MAX_FLIGHT_SECONDS,
 	MISSILE_FLIGHT_SPEEDUP,
 	MISSILE_MIN_FLIGHT_SECONDS,
+	SILO_BUSTER_ITEM_ID,
 	getItem,
 } from '../config';
 import { findCountry, findPlayer, listInventory, type CountryRow, type MissileLaunch, type PlayerRow } from '../db';
@@ -44,6 +45,8 @@ import { radarAnswer } from './radar';
 export interface IncomingMissile {
 	tier: number;
 	damage: number;
+	/** Which shop item this airframe is; a bunker buster is counted, not summed into damage. */
+	itemId?: string;
 }
 
 export interface DefenseUnit {
@@ -299,7 +302,7 @@ export async function launchAttack(
 	if (salvo.length > MAX_MISSILES_PER_ATTACK) {
 		throw badRequest(`At most ${MAX_MISSILES_PER_ATTACK} missiles can be sent in one attack`);
 	}
-	await validateStrikeTargets(db, country.id, request.targets ?? []);
+	await validateStrikeTargets(db, country.id, request.targets ?? [], attackerInput.id);
 
 	// The salvo flies together, so the slowest airframe sets the arrival time.
 	const speedKmPerSec = Math.min(...missiles.map((entry) => entry.speedKmPerSec));
@@ -377,7 +380,7 @@ async function resolveStrikeRow(db: D1Database, row: StrikeRow, now: number): Pr
 	if (country.owner_id === attacker.id) return null;
 
 	const payload = JSON.parse(row.missiles_json) as StrikePayload;
-	const missiles: IncomingMissile[] = payload.salvo.map((entry) => ({ tier: entry.tier, damage: entry.damage }));
+	const missiles: IncomingMissile[] = payload.salvo.map((entry) => ({ itemId: entry.itemId, tier: entry.tier, damage: entry.damage }));
 	const defenderId = country.owner_id ?? row.defender_id;
 	const wasSurprise = row.surprise === 1;
 	const targets = (row.targets_json ? JSON.parse(row.targets_json) : []) as NonNullable<AttackRequest['targets']>;
@@ -522,10 +525,14 @@ async function resolveStrikeRow(db: D1Database, row: StrikeRow, now: number): Pr
 
 	// What the missiles that got through actually hit, when the strike named targets.
 	// Rubble on the ground keeps hurting the country long after the smoke clears.
+	// A salvo aimed at a silo is judged by how many bunker busters survived the
+	// defenses, not by ordinary damage.
+	const bustersThrough = resolution.surviving.filter((missile) => missile.itemId === SILO_BUSTER_ITEM_ID).length;
 	const strike = await strikeTargets(db, {
 		countryId: country.id,
 		targets,
 		missiles: resolution.surviving,
+		busters: bustersThrough,
 		now,
 	});
 	const civilianLosses = losses.civilianDeaths + strike.civilianDeaths;

@@ -4,17 +4,18 @@ import { api, buy, join, useFreshDatabase } from './helpers';
 describe('missile silos', () => {
 	useFreshDatabase();
 
-	test('buying missiles digs silos of 30 automatically at secret points', async () => {
+	test('buying missiles digs silos of 50 automatically at secret points', async () => {
 		const owner = await join('silo-owner', 'iran');
-		const purchase = await buy(owner.token, 'missile_1', 45);
+		const purchase = await buy(owner.token, 'missile_1', 50);
 		expect(purchase.status).toBe(201);
 		const sites = await api(`/api/countries/${owner.countryId}/sites`, { token: owner.token });
 		expect(sites.status).toBe(200);
 		const silos = sites.body.silos as { id: string; mine: boolean; capacity: number; stored: number; lat: number; lon: number }[];
-		expect(silos.length).toBe(2);
+		expect(silos.length).toBe(1);
 		for (const silo of silos) {
-			expect(silo.capacity).toBe(30);
+			expect(silo.capacity).toBe(50);
 			expect(silo.mine).toBe(true);
+			expect(silo.stored).toBe(50);
 			expect(Math.abs(silo.lat)).toBeLessThanOrEqual(84);
 			expect(Math.abs(silo.lon)).toBeLessThanOrEqual(180);
 		}

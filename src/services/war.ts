@@ -11,6 +11,7 @@ import {
 	ASSET_HEALTH_MAX,
 	FLOOD_CASUALTY_SHARE,
 	FLOOD_MOOD_POINTS,
+	SILO_BUSTER_HITS,
 	ATROCITY_SANCTION_SEVERITY,
 	ATROCITY_SHARE,
 	ATROCITY_STANDING_COST,
@@ -246,13 +247,16 @@ export interface StrikeTargetInput {
 	assetId?: string;
 	provinceId?: string;
 	kind?: string;
+	/** Aim at a hidden silo instead of a named asset; needs the radar satellite to even know it is there. */
+	siloId?: string;
 }
 
 export interface StrikeHit {
 	assetId: string;
 	kind: AssetKind;
 	nameFa: string;
-	provinceId: string;
+	/** Empty for a silo: it is not a province site. */
+	provinceId: string | null;
 	healthBefore: number;
 	healthAfter: number;
 	destroyed: boolean;
@@ -276,10 +280,34 @@ export async function validateStrikeTargets(
 	db: D1Database,
 	countryId: string,
 	targets: StrikeTargetInput[],
+	attackerId?: string,
 ): Promise<void> {
 	if (targets.length === 0) return;
+	const siloTargets = targets.filter((target) => target.siloId);
+	if (siloTargets.length > 0) {
+		// A silo is buried on purpose: only a radar satellite finds it, so only
+		// the eye in the sky can put a bunker buster on one.
+		if (attackerId) {
+			const eye = await db
+				.prepare("SELECT bought_at FROM satellites WHERE player_id = ? AND kind = 'radar-imaging'")
+				.bind(attackerId)
+				.first<{ bought_at: number }>();
+			if (!eye) {
+				throw badRequest('You cannot see that silo: it takes a radar satellite to find one', { field: 'targets' });
+			}
+		}
+		for (const target of siloTargets) {
+			const silo = await db
+				.prepare('SELECT id FROM missile_silos WHERE id = ? AND country_id = ?')
+				.bind(target.siloId, countryId)
+				.first<{ id: string }>();
+			if (!silo) throw badRequest('No standing target matches what you aimed at', { field: 'targets' });
+		}
+		if (siloTargets.length === targets.length) return;
+	}
 	const assets = await assetsOf(db, countryId);
 	for (const target of targets) {
+		if (target.siloId) continue;
 		const match = assets.find((asset) => {
 			if (target.assetId && asset.id !== target.assetId) return false;
 			if (target.provinceId && asset.province_id !== target.provinceId) return false;
@@ -292,10 +320,22 @@ export async function validateStrikeTargets(
 
 export async function strikeTargets(
 	db: D1Database,
-	input: { countryId: string; targets: StrikeTargetInput[]; missiles: { damage: number }[]; now: number },
+	input: {
+		countryId: string;
+		targets: StrikeTargetInput[];
+		missiles: { damage: number }[];
+		busters?: number;
+		now: number;
+	},
 ): Promise<StrikeOutcome> {
 	if (input.targets.length === 0 || input.missiles.length === 0) {
 		return { hits: [], destroyed: 0, civilianDeaths: 0, flood: null };
+	}
+	// A silo is not on the asset sheet: a salvo aimed at one is judged by how
+	// many bunker busters reached it, not by ordinary damage.
+	const siloTarget = input.targets.find((target) => target.siloId);
+	if (siloTarget?.siloId) {
+		return strikeSilo(db, input.countryId, siloTarget.siloId, input.busters ?? 0);
 	}
 	const assets = await assetsOf(db, input.countryId);
 	const chosen: AssetRow[] = [];
@@ -359,6 +399,87 @@ export async function strikeTargets(
 						moodPoints: FLOOD_MOOD_POINTS * brokenDams.length,
 					}
 				: null,
+	};
+}
+
+/** Burn up to `count` missiles of every kind from one player's inventory. */
+async function burnMissiles(db: D1Database, playerId: string, count: number): Promise<void> {
+	if (count <= 0) return;
+	const { results } = await db
+		.prepare(
+			`SELECT item_id, quantity FROM inventory
+			 WHERE player_id = ? AND item_id LIKE 'missile_%' ORDER BY item_id`,
+		)
+		.bind(playerId)
+		.all<{ item_id: string; quantity: number }>();
+	let left = count;
+	for (const row of results) {
+		if (left <= 0) break;
+		const take = Math.min(row.quantity, left);
+		await db
+			.prepare('UPDATE inventory SET quantity = quantity - ? WHERE player_id = ? AND item_id = ?')
+			.bind(take, playerId, row.item_id)
+			.run();
+		left -= take;
+	}
+}
+
+/**
+ * A bunker-buster salvo against one hidden silo. Ordinary missiles do nothing
+ * against hardened concrete: only `busters` counts, and it takes
+ * SILO_BUSTER_HITS of them in this one salvo to crack the lid. A silo that
+ * breaks takes every airframe parked inside with it.
+ */
+async function strikeSilo(
+	db: D1Database,
+	countryId: string,
+	siloId: string,
+	busters: number,
+): Promise<StrikeOutcome> {
+	const silo = await db
+		.prepare('SELECT id, player_id, capacity FROM missile_silos WHERE id = ? AND country_id = ?')
+		.bind(siloId, countryId)
+		.first<{ id: string; player_id: string; capacity: number }>();
+	if (!silo) throw badRequest('No standing target matches what you aimed at', { field: 'targets' });
+
+	if (busters < SILO_BUSTER_HITS) {
+		return {
+			hits: [
+				{
+					assetId: silo.id,
+					kind: 'silo',
+					nameFa: 'انبار موشکی',
+					provinceId: null,
+					healthBefore: SILO_BUSTER_HITS,
+					healthAfter: SILO_BUSTER_HITS - busters,
+					destroyed: false,
+				},
+			],
+			destroyed: 0,
+			civilianDeaths: 0,
+			flood: null,
+		};
+	}
+
+	// The lid is off: every airframe parked inside burns with the silo.
+	await burnMissiles(db, silo.player_id, silo.capacity);
+	await db.prepare('DELETE FROM missile_silos WHERE id = ? AND country_id = ?').bind(silo.id, countryId).run();
+
+	return {
+		hits: [
+			{
+				assetId: silo.id,
+				kind: 'silo',
+				nameFa: 'انبار موشکی',
+				provinceId: null,
+				healthBefore: SILO_BUSTER_HITS,
+				healthAfter: 0,
+				destroyed: true,
+			},
+		],
+		destroyed: 1,
+		civilianDeaths: 0,
+		flood: null,
 	};
 }
 

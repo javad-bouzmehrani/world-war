@@ -30,6 +30,87 @@ async function impact(token: string) {
 }
 
 describe('attacking a country', () => {
+	it('destroys a silo with six bunker busters and burns its stock', async () => {
+		const owner = await join('silo-owner-3', 'brazil');
+		await buy(owner.token, 'missile_1', 50);
+		const attacker = await join('buster', 'japan');
+		await env.DB.prepare(
+			"INSERT INTO satellites (player_id, kind, country_id, bought_at) VALUES (?, 'radar-imaging', ?, 0)",
+		)
+			.bind(attacker.id, attacker.countryId)
+			.run();
+		await buy(attacker.token, 'missile_8', 6);
+
+		const sites = await api(`/api/countries/${owner.countryId}/sites`, { token: owner.token });
+		const silos = sites.body.silos as { id: string; capacity: number }[];
+		expect(silos.length).toBe(1);
+
+		const launch = await api('/api/attacks', {
+			method: 'POST',
+			token: attacker.token,
+			body: { countryId: owner.countryId, missiles: [{ itemId: 'missile_8', quantity: 6 }], targets: [{ siloId: silos[0].id }] },
+		});
+		expect(launch.status).toBe(201);
+
+		const landed = await landStrikes(attacker.token);
+		expect(landed.status).toBe(200);
+		const report = landed.body.landed[0] as { targets: { kind: string; destroyed: boolean }[] };
+		expect(report.targets[0].kind).toBe('silo');
+		expect(report.targets[0].destroyed).toBe(true);
+
+		const after = await api(`/api/countries/${owner.countryId}/sites`, { token: owner.token });
+		expect((after.body.silos as unknown[]).length).toBe(0);
+		const sheet = await api('/api/me', { token: owner.token });
+		expect(sheet.status).toBe(200);
+		const left = (sheet.body.inventory as { itemId: string; quantity: number }[]).filter(
+			(entry) => entry.itemId.startsWith('missile_') && entry.quantity > 0,
+		);
+		expect(left).toEqual([]);
+	});
+
+	it('leaves a silo standing when too few busters reach it', async () => {
+		const owner = await join('silo-owner-4', 'spain');
+		await buy(owner.token, 'missile_1', 10);
+		const attacker = await join('buster-2', 'egypt');
+		await env.DB.prepare(
+			"INSERT INTO satellites (player_id, kind, country_id, bought_at) VALUES (?, 'radar-imaging', ?, 0)",
+		)
+			.bind(attacker.id, attacker.countryId)
+			.run();
+		await buy(attacker.token, 'missile_8', 5);
+
+		const sites = await api(`/api/countries/${owner.countryId}/sites`, { token: owner.token });
+		const silos = sites.body.silos as { id: string }[];
+
+		const launch = await api('/api/attacks', {
+			method: 'POST',
+			token: attacker.token,
+			body: { countryId: owner.countryId, missiles: [{ itemId: 'missile_8', quantity: 5 }], targets: [{ siloId: silos[0].id }] },
+		});
+		expect(launch.status).toBe(201);
+		await landStrikes(attacker.token);
+
+		const after = await api(`/api/countries/${owner.countryId}/sites`, { token: owner.token });
+		expect((after.body.silos as { id: string }[]).length).toBe(1);
+	});
+
+	it('refuses to aim at a silo without a radar satellite', async () => {
+		const owner = await join('silo-owner-5', 'france');
+		await buy(owner.token, 'missile_1', 3);
+		const attacker = await join('blind', 'greece');
+		await buy(attacker.token, 'missile_8', 6);
+
+		const sites = await api(`/api/countries/${owner.countryId}/sites`, { token: owner.token });
+		const silos = sites.body.silos as { id: string }[];
+
+		const launch = await api('/api/attacks', {
+			method: 'POST',
+			token: attacker.token,
+			body: { countryId: owner.countryId, missiles: [{ itemId: 'missile_8', quantity: 6 }], targets: [{ siloId: silos[0].id }] },
+		});
+		expect(launch.status).toBe(400);
+	});
+
 	it('damages an undefended country and spends the missiles', async () => {
 		const { attacker } = await twoPlayers();
 		await buy(attacker.token, 'missile_1', 10);

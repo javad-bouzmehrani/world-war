@@ -356,6 +356,9 @@ export const APP_JS_ACTIONS = String.raw`
 				'<p class="small">ذخیره: <b>' + fmt.format(silo.stored) + '</b> از ' + fmt.format(silo.capacity) + ' موشک</p>' +
 				'</div>' +
 				'<div class="hero__actions">' +
+				(silo.mine
+					? ''
+					: '<button class="btn btn--primary" type="button" data-action="strike-silo" data-country="' + esc(countryId) + '" data-silo="' + esc(silo.id) + '">حمله با سنگرشکن (۶ موشک)</button>') +
 				'<button class="btn btn--ghost" type="button" data-action="sheet-close">بستن</button>' +
 				'</div></div>'
 		);
@@ -392,7 +395,11 @@ export const APP_JS_ACTIONS = String.raw`
 			body: {
 				countryId: a.country.id,
 				missiles: [{ itemId: a.itemId, quantity: a.qty }],
-				targets: a.target ? [{ assetId: a.target.id }] : undefined
+				targets: a.target
+					? a.target.siloId
+						? [{ siloId: a.target.siloId }]
+						: [{ assetId: a.target.id }]
+					: undefined
 			},
 			idempotency: newKey()
 		})
@@ -561,6 +568,16 @@ export const APP_JS_ACTIONS = String.raw`
 		}
 		if (action === 'unfocus') {
 			globeUnfocus();
+			return;
+		}
+		if (action === 'strike-silo') {
+			var siloCountry = node.getAttribute('data-country');
+			var silo = state.globeFocus && state.globeFocus.silos ? state.globeFocus.silos.filter(function (entry) {
+				return entry.id === node.getAttribute('data-silo');
+			})[0] : null;
+			if (silo) {
+				openAttack(siloCountry, { siloId: silo.id, nameFa: 'انبار موشکی (' + fmt.format(silo.stored) + ' موشک)' });
+			}
 			return;
 		}
 		if (action === 'strike-site') {

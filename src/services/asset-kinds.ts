@@ -16,7 +16,9 @@ export type AssetKind =
 	| 'university'
 	| 'factory'
 	| 'dam'
-	| 'rail';
+	| 'rail'
+	/** Not a map site: a hidden missile silo, only named on a strike report. */
+	| 'silo';
 
 export const ASSET_KINDS: AssetKind[] = [
 	'refinery',
@@ -32,6 +34,7 @@ export const ASSET_KINDS: AssetKind[] = [
 	'factory',
 	'dam',
 	'rail',
+	'silo',
 ];
 
 /** How a site is named on the war map. */
@@ -49,4 +52,5 @@ export const ASSET_LABELS: Record<AssetKind, string> = {
 	factory: 'کارخانه',
 	dam: 'سد',
 	rail: 'ایستگاه راه‌آهن',
+	silo: 'انبار موشکی',
 };

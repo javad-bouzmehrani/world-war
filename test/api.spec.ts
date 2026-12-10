@@ -25,7 +25,7 @@ describe('health and catalog', () => {
 	it('lists the real missiles and the seeded map', async () => {
 		const shop = await api('/api/shop');
 		expect(shop.status).toBe(200);
-		expect(shop.body.items).toHaveLength(19);
+		expect(shop.body.items).toHaveLength(20);
 		const mines = shop.body.items.filter((item: { kind: string }) => item.kind === 'mine');
 		expect(mines.map((item: { nameFa: string }) => item.nameFa)).toEqual([
 			'معدن طلا',
@@ -49,6 +49,7 @@ describe('health and catalog', () => {
 			'DF-41',
 			'Minuteman III',
 			'BrahMos',
+			'GBU-57 MOP',
 		]);
 
 		const countries = await api('/api/countries');
@@ -149,13 +150,13 @@ describe('economy', () => {
 		const empty = await api('/api/me', { token: player.token });
 		expect(empty.body.storage).toEqual({ silos: 0, capacity: 0, missiles: 0 });
 
-		// Each silo holds 30 warheads, so three missiles open the first one.
+		// Each silo holds 50 warheads, so three missiles open the first one.
 		expect((await buy(player.token, 'missile_1', 3)).status).toBe(201);
 
 		const me = await api('/api/me', { token: player.token });
 		expect(me.body.storage.missiles).toBe(3);
 		expect(me.body.storage.silos).toBe(1);
-		expect(me.body.storage.capacity).toBe(30);
+		expect(me.body.storage.capacity).toBe(50);
 	});
 
 	it('credits the income that accumulated while the player was away', async () => {

@@ -24,6 +24,8 @@ const INCOME_PER_DAY: Record<AssetKind, number> = {
 	rail: 330_000,
 	dam: 210_000,
 	barracks: 170_000,
+	// A silo is a hole in the ground with a lid: it pays nothing.
+	silo: 0,
 };
 
 /**

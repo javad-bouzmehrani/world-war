@@ -302,6 +302,16 @@ export const CATALOG: GameItem[] = [
 		speedKmPerSec: 130,
 	},
 	{
+		id: 'missile_8',
+		kind: 'missile',
+		name: 'GBU-57 MOP',
+		nameFa: 'سنگرشکن',
+		price: 40_000_000,
+		tier: 4,
+		damage: 120,
+		speedKmPerSec: 60,
+	},
+	{
 		id: 'defense_1',
 		kind: 'defense',
 		name: 'Air defense D1',
@@ -838,7 +848,12 @@ export const RADAR_MAX_PER_PLAYER = 4;
 export const RADAR_DEFENSE_ITEMS = ['defense_1', 'defense_2', 'defense_3'] as const;
 
 /** How many missiles one silo hides before the next one has to be dug. */
-export const MISSILE_SILO_CAPACITY = 30;
+export const MISSILE_SILO_CAPACITY = 50;
+
+/** Bunker busters that must reach one silo in a single salvo to crack it open. */
+export const SILO_BUSTER_HITS = 6;
+/** The shop id of the missile that can open a silo. */
+export const SILO_BUSTER_ITEM_ID = 'missile_8';
 
 /** How long a strike keeps its fighters in the air over the front. */
 export const FIGHTER_WINDOW_SECONDS = 900;

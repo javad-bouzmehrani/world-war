@@ -29,6 +29,7 @@ export function registerCombatRoutes(router: Router): void {
 						assetId: target.assetId === undefined ? undefined : stringField(target, 'assetId', { max: 120 }),
 						provinceId: target.provinceId === undefined ? undefined : stringField(target, 'provinceId', { max: 64 }),
 						kind: target.kind === undefined ? undefined : stringField(target, 'kind', { max: 40 }),
+						siloId: target.siloId === undefined ? undefined : stringField(target, 'siloId', { max: 120 }),
 					};
 				})
 			: undefined;
