@@ -39,6 +39,7 @@ import { recordWarLosses } from './people';
 import { dropMood } from './mood';
 import { settleCountryLoss } from './players';
 import { profileOfCountry } from './profiles';
+import { radarAnswer } from './radar';
 
 export interface IncomingMissile {
 	tier: number;
@@ -170,6 +171,8 @@ export interface BattleOutcome {
 	defenderEliminated: boolean;
 	/** What the strike broke, when targets were named. */
 	targets: StrikeHit[];
+	/** What an early warning radar bought on its own to meet this salvo. */
+	radar: { units: number; spent: number; itemId: string } | null;
 }
 
 /** One airframe in a salvo, with the damage it was rolled for at launch. */
@@ -419,6 +422,25 @@ async function resolveStrikeRow(db: D1Database, row: StrikeRow, now: number): Pr
 		defenses.push({ tier: battery.tier, capacity: battery.capacity, quantity: battery.quantity });
 	}
 
+	// The dish sees the salvo while it is still far out, and buys the batteries it
+	// was told to buy — out of the owner's pocket, never past their balance.
+	const radar = defenderId ? await radarAnswer(db, defenderId, path, missiles.length, now) : null;
+	if (radar) {
+		// The batteries are real stock now, so a battery lost in this battle is
+		// taken off the same shelf as any other.
+		const shelf = defenderInventory.find((entry) => entry.itemId === radar.itemId);
+		if (shelf) shelf.quantity += radar.quantity;
+		else defenderInventory.push({ itemId: radar.itemId, quantity: radar.quantity });
+		defenses.push({
+			tier: radar.tier,
+			capacity: applyPct(
+				applyPct(applyPct(radar.capacity, defenderEffects.interceptPct), defenderNews.interceptPct ?? 0),
+				defenderWar.interceptionPct,
+			),
+			quantity: radar.quantity,
+		});
+	}
+
 	const resolution = resolveAttack(missiles, defenses, tanks);
 	// Missiles no longer take a country: they wreck what it runs on and sicken its
 	// people. Only a ground offensive can take a province away, so integrity is
@@ -541,8 +563,9 @@ async function resolveStrikeRow(db: D1Database, row: StrikeRow, now: number): Pr
 		db
 			.prepare(
 				`INSERT INTO battles (id, attacker_id, defender_id, country_id, created_at, missiles_json, intercepted,
-				 raw_damage, damage, tanks_lost, captured, integrity_after, civilian_losses, military_losses, surprise, targets_json)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				 raw_damage, damage, tanks_lost, captured, integrity_after, civilian_losses, military_losses, surprise, targets_json,
+				 radar_units, radar_spent)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			)
 			.bind(
 				battleId,
@@ -561,6 +584,8 @@ async function resolveStrikeRow(db: D1Database, row: StrikeRow, now: number): Pr
 				losses.soldierDeaths,
 				wasSurprise ? 1 : 0,
 				strike.hits.length > 0 ? JSON.stringify(strike.hits) : null,
+				radar?.units ?? 0,
+				radar?.spent ?? 0,
 			),
 	);
 
@@ -630,6 +655,9 @@ async function resolveStrikeRow(db: D1Database, row: StrikeRow, now: number): Pr
 		ownerIdAfter: captured ? attacker.id : (defenderId ?? ''),
 		defenderEliminated,
 		targets: strike.hits,
+		radar: radar
+			? { units: radar.units, spent: radar.spent, itemId: radar.itemId }
+			: null,
 	};
 }
 
@@ -841,7 +869,8 @@ export async function recentBattles(db: D1Database, playerId: string, limit: num
 	const { results } = await db
 		.prepare(
 			`SELECT b.id, b.created_at, b.attacker_id, a.name AS attacker_name, b.defender_id, d.name AS defender_name,
-			        b.country_id, c.name AS country_name, b.intercepted, b.damage, b.tanks_lost, b.captured, b.integrity_after
+			        b.country_id, c.name AS country_name, b.intercepted, b.damage, b.tanks_lost, b.captured, b.integrity_after,
+			        b.radar_units, b.radar_spent
 			 FROM battles b
 			 JOIN players a ON a.id = b.attacker_id
 			 JOIN countries c ON c.id = b.country_id
@@ -865,6 +894,8 @@ export async function recentBattles(db: D1Database, playerId: string, limit: num
 			tanks_lost: number;
 			captured: number;
 			integrity_after: number;
+			radar_units: number;
+			radar_spent: number;
 		}>();
 
 	return results.map((row) => ({
@@ -881,6 +912,7 @@ export async function recentBattles(db: D1Database, playerId: string, limit: num
 		tanksLost: row.tanks_lost,
 		captured: row.captured === 1,
 		integrityAfter: row.integrity_after,
+		radar: row.radar_units > 0 ? { units: row.radar_units, spent: row.radar_spent } : null,
 	}));
 }
 

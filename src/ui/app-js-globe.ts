@@ -1647,6 +1647,369 @@ export const APP_JS_GLOBE = String.raw`
 		globeMissiles(ctx, cx, cy, radius, nowSec);
 	}
 
+	// ---- Early warning radar -------------------------------------------------
+
+	// Kept in radians like the rest of the globe; degrees only at the API edge.
+	var radar = {
+		setup: null,
+		loading: false,
+		on: false,
+		lon: 0,
+		lat: 0,
+		defenseId: 'defense_2',
+		ok: false,
+		busy: false
+	};
+
+	function radarDegrees(value) {
+		return (value * 180) / Math.PI;
+	}
+
+	function radarAllowed() {
+		var allowed = {};
+		var list = (radar.setup && radar.setup.countries) || [];
+		for (var i = 0; i < list.length; i++) allowed[list[i].id] = list[i];
+		return allowed;
+	}
+
+	function radarSpotAt(lon, lat) {
+		var rings = globeRings();
+		if (!rings) return null;
+		var allowed = radarAllowed();
+		var ids = Object.keys(allowed);
+		for (var i = 0; i < ids.length; i++) {
+			var polys = rings[ids[i]];
+			if (polys && globeInsideRings(polys, lon, lat)) return allowed[ids[i]];
+		}
+		return null;
+	}
+
+	function radarNote(text) {
+		var hint = document.getElementById('globe-hint');
+		if (hint) {
+			hint.hidden = false;
+			hint.textContent = text;
+		}
+	}
+
+	function radarValidate() {
+		radar.ok = !!radarSpotAt(radar.lon, radar.lat);
+		var okBtn = document.querySelector('[data-radar="ok"]');
+		if (okBtn) okBtn.disabled = !radar.ok || radar.busy;
+		radarNote(radar.ok ? 'جای مجاز — تیک را بزن تا رادار ساخته شود' : 'اینجا مجاز نیست؛ محدودهٔ سبز را ببین');
+	}
+
+	function radarPad(x, y) {
+		var pad = document.getElementById('globe-radar');
+		if (!pad) return;
+		pad.hidden = !radar.on;
+		if (!radar.on) return;
+		pad.style.left = x + 'px';
+		pad.style.top = y + 'px';
+	}
+
+	function radarStart() {
+		var list = (radar.setup && radar.setup.countries) || [];
+		if (!list.length) {
+			toast('کشوری نداری که رادار در آن بگذاری.', 'error');
+			return;
+		}
+		var rings = globeRings() || {};
+		var anchor = globeAnchor(rings[list[0].id] || []) || [0, 0];
+		radar.lon = anchor[0];
+		radar.lat = anchor[1];
+		radar.on = true;
+		radar.busy = false;
+		// Face the station: the globe turns so the dish is in the middle of the view.
+		globe.yaw = -radar.lon;
+		globe.pitch = radar.lat;
+		globe.panX = 0;
+		globe.panY = 0;
+		if (globe.zoom < 2) globe.zoom = 2;
+		radarValidate();
+		var card = document.getElementById('globe-card');
+		if (card && card.scrollIntoView) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+	}
+
+	function radarCancel() {
+		radar.on = false;
+		radar.busy = false;
+		var pad = document.getElementById('globe-radar');
+		if (pad) pad.hidden = true;
+		radarNote('با دو انگشت بزرگ کن · بکش تا بچرخد · روی کشور بزن');
+	}
+
+	function radarConfirm() {
+		if (!radar.ok || radar.busy) {
+			toast('اول یک نقطهٔ سبز را انتخاب کن.', 'error');
+			return;
+		}
+		radar.busy = true;
+		radarValidate();
+		api('/radars', {
+			method: 'POST',
+			body: { lat: radarDegrees(radar.lat), lon: radarDegrees(radar.lon), defenseItemId: radar.defenseId }
+		})
+			.then(function () {
+				radar.busy = false;
+				radar.on = false;
+				toast('رادار ساخته شد؛ حالا هر موشکی که به کشورت برسد از دایرهٔ آن می‌گذرد.');
+				radarCancel();
+				radarLoad();
+			})
+			.catch(function (error) {
+				radar.busy = false;
+				radarValidate();
+				toast(errText(error), 'error');
+			});
+	}
+
+	function radarNudge(how) {
+		var step = 1.1 / Math.max(1, globe.zoom);
+		var rad = Math.PI / 180;
+		if (how === 'n') radar.lat += step * rad;
+		if (how === 's') radar.lat -= step * rad;
+		if (how === 'e') radar.lon += step * rad;
+		if (how === 'w') radar.lon -= step * rad;
+		radar.lat = Math.max(-1.45, Math.min(1.45, radar.lat));
+		radarValidate();
+	}
+
+	function radarPlaceAt(px, py) {
+		var view = globeView();
+		var target = globeUnproject(px, py, view.radius, view.cx, view.cy);
+		if (!target) return;
+		radar.lon = target[0];
+		radar.lat = target[1];
+		radarValidate();
+	}
+
+	function radarRing(lon, lat, km) {
+		var points = [];
+		var d = km / 6371;
+		for (var b = 0; b < 120; b++) {
+			var bearing = (b / 120) * Math.PI * 2;
+			var lat2 = Math.asin(Math.sin(lat) * Math.cos(d) + Math.cos(lat) * Math.sin(d) * Math.cos(bearing));
+			var lon2 = lon + Math.atan2(Math.sin(bearing) * Math.sin(d) * Math.cos(lat), Math.cos(d) - Math.sin(lat) * Math.sin(lat2));
+			points.push([lon2, lat2]);
+		}
+		return points;
+	}
+
+	/** Paint the borders the dish may stand in, so the choice is visible. */
+	function globeDrawRadarZones(ctx, cx, cy, radius) {
+		var rings = globeRings();
+		if (!rings) return;
+		var allowed = radarAllowed();
+		var ids = Object.keys(allowed);
+		ctx.save();
+		ctx.lineJoin = 'round';
+		for (var i = 0; i < ids.length; i++) {
+			var polys = rings[ids[i]];
+			if (!polys) continue;
+			for (var p = 0; p < polys.length; p++) {
+				var ring = polys[p];
+				var n = ring.length / 2;
+				var visible = false;
+				ctx.beginPath();
+				for (var k = 0; k < n; k++) {
+					var point = globeProject(ring[k * 2], ring[k * 2 + 1], radius, cx, cy);
+					if (point[2] > 0) visible = true;
+					if (k === 0) ctx.moveTo(point[0], point[1]);
+					else ctx.lineTo(point[0], point[1]);
+				}
+				if (!visible) continue;
+				ctx.closePath();
+				ctx.fillStyle = radar.ok ? 'rgba(52, 211, 153, 0.16)' : 'rgba(52, 211, 153, 0.24)';
+				ctx.fill();
+				ctx.strokeStyle = 'rgba(110, 231, 183, 0.85)';
+				ctx.lineWidth = 1.1;
+				ctx.stroke();
+			}
+		}
+		ctx.restore();
+	}
+
+	/** The station itself: reach circle, sweep and the dish pin. */
+	function globeDrawRadar(ctx, cx, cy, radius) {
+		var km = (radar.setup && radar.setup.rangeKm) || 1500;
+		var colour = radar.ok ? '#34d399' : '#f87171';
+		var ring = radarRing(radar.lon, radar.lat, km);
+		var projected = [];
+		for (var i = 0; i < ring.length; i++) projected.push(globeProject(ring[i][0], ring[i][1], radius, cx, cy));
+
+		ctx.save();
+		ctx.beginPath();
+		var open = false;
+		for (var k = 0; k < projected.length; k++) {
+			var point = projected[k];
+			if (point[2] <= 0) {
+				open = false;
+				continue;
+			}
+			if (!open) {
+				ctx.moveTo(point[0], point[1]);
+				open = true;
+			} else ctx.lineTo(point[0], point[1]);
+		}
+		ctx.fillStyle = radar.ok ? 'rgba(52, 211, 153, 0.10)' : 'rgba(248, 113, 113, 0.10)';
+		ctx.fill();
+		ctx.strokeStyle = colour;
+		ctx.lineWidth = 1.6;
+		ctx.setLineDash([6, 5]);
+		ctx.stroke();
+		ctx.setLineDash([]);
+
+		var at = globeProject(radar.lon, radar.lat, radius, cx, cy);
+		if (at[2] > 0) {
+			var x = at[0];
+			var y = at[1];
+			var sweep = ((Date.now() % 2400) / 2400) * Math.PI * 2;
+			ctx.beginPath();
+			ctx.moveTo(x, y);
+			ctx.arc(x, y, 10, sweep, sweep + 0.9);
+			ctx.closePath();
+			ctx.fillStyle = radar.ok ? 'rgba(52, 211, 153, 0.45)' : 'rgba(248, 113, 113, 0.45)';
+			ctx.fill();
+			ctx.beginPath();
+			ctx.arc(x, y, 10, 0, Math.PI * 2);
+			ctx.fillStyle = 'rgba(6, 22, 18, 0.86)';
+			ctx.fill();
+			ctx.strokeStyle = colour;
+			ctx.lineWidth = 2;
+			ctx.stroke();
+			// dish bowl and its carrier mast
+			ctx.beginPath();
+			ctx.arc(x, y - 1, 5.4, Math.PI * 1.12, Math.PI * 1.88);
+			ctx.strokeStyle = colour;
+			ctx.lineWidth = 2;
+			ctx.stroke();
+			ctx.beginPath();
+			ctx.moveTo(x, y + 4);
+			ctx.lineTo(x, y + 8);
+			ctx.stroke();
+		}
+		ctx.restore();
+		radarPad(at[0], at[1]);
+	}
+
+	/** The stations already built, so the map keeps showing they are there. */
+	function globeDrawOwnRadars(ctx, cx, cy, radius) {
+		var list = (radar.setup && radar.setup.radars) || [];
+		if (!list.length) return;
+		var deg = Math.PI / 180;
+		ctx.save();
+		for (var i = 0; i < list.length; i++) {
+			var at = globeProject(list[i].lon * deg, list[i].lat * deg, radius, cx, cy);
+			if (at[2] <= 0) continue;
+			ctx.beginPath();
+			ctx.arc(at[0], at[1], 6.5, 0, Math.PI * 2);
+			ctx.fillStyle = 'rgba(6, 22, 18, 0.8)';
+			ctx.fill();
+			ctx.strokeStyle = '#34d399';
+			ctx.lineWidth = 1.6;
+			ctx.stroke();
+			ctx.beginPath();
+			ctx.arc(at[0], at[1] - 0.5, 3.4, Math.PI * 1.12, Math.PI * 1.88);
+			ctx.stroke();
+		}
+		ctx.restore();
+	}
+
+	function radarCardHtml() {
+		var setup = radar.setup;
+		if (!setup) {
+			return '<section class="radar" id="radar-panel"><h2 class="section-head">رادار هشدار زودهنگام</h2><p class="hint">در حال خواندن…</p></section>';
+		}
+		var owned = setup.radars || [];
+		var full = owned.length >= setup.max;
+		var batteries = setup.batteries
+			.map(function (battery) {
+				return (
+					'<option value="' + esc(battery.id) + '"' + (battery.id === radar.defenseId ? ' selected' : '') + '>' +
+					esc(battery.nameFa) + ' — هر باتری ' + fmt.format(battery.capacity) + ' موشک · ' + money(battery.price) + '</option>'
+				);
+			})
+			.join('');
+		var rows = owned
+			.map(function (row) {
+				return (
+					'<div class="row"><span class="row__flag" aria-hidden="true">📡</span><div class="row__main">' +
+					'<div class="row__title"><span class="row__name">' + esc(row.countryNameFa) + '</span>' +
+					'<span class="chip">' + esc(row.defenseNameFa) + '</span></div>' +
+					'<div class="row__meta"><span>برد ' + fmt.format(row.rangeKm) + ' کیلومتر</span></div></div></div>'
+				);
+			})
+			.join('');
+		return (
+			'<section class="radar" id="radar-panel">' +
+			'<h2 class="section-head">رادار هشدار زودهنگام</h2>' +
+			'<div class="card card--compact">' +
+			'<p class="hint">رادار را روی نقشه، در کشور خودت یا کشور متحدانت می‌گذاری. هر موشکی که به کشور تو شلیک شود و از دایرهٔ بردش بگذرد، رادار خودش باتری پدافند می‌خرد و می‌ایستد: تا ' +
+			fmt.format(setup.autoMissiles) +
+			' موشک در هر حمله، از موجودی خودت.</p>' +
+			'<label class="field"><span>باتری‌ای که رادار خودش بخرد</span><select class="input" id="radar-defense">' +
+			batteries +
+			'</select></label>' +
+			'<div class="card__foot"><span class="muted">' +
+			money(setup.price) +
+			' · برد ' +
+			fmt.format(setup.rangeKm) +
+			' کیلومتر · ' +
+			fmt.format(owned.length) +
+			' از ' +
+			fmt.format(setup.max) +
+			'</span><button type="button" class="btn btn--primary" data-radar="start"' +
+			(full ? ' disabled' : '') +
+			'>' +
+			(full ? 'سقف رادار پر است' : 'خرید رادار') +
+			'</button></div></div>' +
+			(owned.length ? '<div class="card"><div class="rows">' + rows + '</div></div>' : '') +
+			'</section>'
+		);
+	}
+
+	function radarBind() {
+		var panel = document.getElementById('radar-panel');
+		if (!panel || panel.getAttribute('data-bound') === '1') return;
+		panel.setAttribute('data-bound', '1');
+		panel.addEventListener('click', function (event) {
+			var button = event.target && event.target.closest ? event.target.closest('[data-radar]') : null;
+			if (!button) return;
+			var how = button.getAttribute('data-radar');
+			if (how === 'start') radarStart();
+			if (how === 'ok') radarConfirm();
+			if (how === 'cancel') radarCancel();
+		});
+		panel.addEventListener('change', function (event) {
+			if (event.target && event.target.id === 'radar-defense') radar.defenseId = event.target.value;
+		});
+	}
+
+	function radarLoad() {
+		if (radar.loading) return;
+		radar.loading = true;
+		api('/radars')
+			.then(function (data) {
+				radar.loading = false;
+				radar.setup = data;
+				var list = data.batteries || [];
+				var known = list.some(function (battery) {
+					return battery.id === radar.defenseId;
+				});
+				if (!known && list.length) radar.defenseId = list[0].id;
+				var panel = document.getElementById('radar-panel');
+				if (panel) panel.outerHTML = radarCardHtml();
+				radarBind();
+				if (radar.on) radarValidate();
+			})
+			.catch(function (error) {
+				radar.loading = false;
+				var panel = document.getElementById('radar-panel');
+				if (panel) panel.innerHTML = '<h2 class="section-head">رادار هشدار زودهنگام</h2><p class="hint">' + esc(errText(error)) + '</p>';
+			});
+	}
+
 	function globeFrame(now) {
 		var ctx = globe.ctx;
 		if (!ctx || !globe.canvas) return;
@@ -1680,10 +2043,13 @@ export const APP_JS_GLOBE = String.raw`
 		ctx.clip();
 		globeDrawGraticule(ctx, cx, cy, radius);
 		globeDrawCountries(ctx, cx, cy, radius);
+		if (radar.on) globeDrawRadarZones(ctx, cx, cy, radius);
 		globeDrawProvinces(ctx, cx, cy, radius);
 		globeDrawTraffic(ctx, cx, cy, radius, serverNow());
 		globeDrawShade(ctx, cx, cy, radius);
 		globeDrawSites(ctx, cx, cy, radius);
+		globeDrawOwnRadars(ctx, cx, cy, radius);
+		if (radar.on) globeDrawRadar(ctx, cx, cy, radius);
 		ctx.restore();
 		globeDrawLabel(ctx, cx, cy, radius);
 
@@ -1716,6 +2082,10 @@ export const APP_JS_GLOBE = String.raw`
 	}
 
 	function globeTap(px, py) {
+		if (radar.on) {
+			radarPlaceAt(px, py);
+			return;
+		}
 		var site = globeNearbySite(px, py);
 		if (site) {
 			openSite(state.globeFocus.countryId, site);
@@ -1912,6 +2282,10 @@ export const APP_JS_GLOBE = String.raw`
 		globeLayerChrome();
 		globeLayerLoad(true);
 		globeFocusBar();
+		var radarPanel = document.getElementById('radar-panel');
+		if (radarPanel && radar.setup) radarPanel.outerHTML = radarCardHtml();
+		radarBind();
+		radarLoad();
 
 		var traffic = document.getElementById('globe-card');
 		if (traffic) {
@@ -1950,6 +2324,19 @@ export const APP_JS_GLOBE = String.raw`
 							buy.disabled = false;
 							toast(errText(error), 'error');
 						});
+					return;
+				}
+				var nudge = target && target.closest ? target.closest('[data-radar-move]') : null;
+				if (nudge) {
+					radarNudge(nudge.getAttribute('data-radar-move'));
+					return;
+				}
+				var swing = target && target.closest ? target.closest('[data-radar]') : null;
+				if (swing) {
+					var action = swing.getAttribute('data-radar');
+					if (action === 'ok') radarConfirm();
+					if (action === 'cancel') radarCancel();
+					if (action === 'start') radarStart();
 					return;
 				}
 			});

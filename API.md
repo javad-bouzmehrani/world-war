@@ -820,6 +820,25 @@ Once it is active:
 
 Walking out costs 12 standing.
 
+### `GET /api/radars`, `POST /api/radars`
+
+An early warning radar costs 80M, sees 1,500 km, and may stand anywhere inside a border the player
+holds — their own country, or an ally's while the alliance is active. Four per country.
+
+```json
+{ "lat": 35.7, "lon": 51.4, "defenseItemId": "defense_3" }
+```
+
+The point must fall inside one of the allowed borders (`400` otherwise), and the treasury has to
+carry the price (`402`). `GET` returns the price, the range, the allowed countries, the battery
+types, and the dishes already standing.
+
+From then on, any missile whose path crosses the circle **and whose target is the owner's country**
+is met by batteries the station buys itself: enough of the chosen type to stop the salvo, capped at
+100 missiles per strike, and never more than the owner's balance allows. The purchase is real — the
+money leaves the treasury, the batteries land in the inventory, and a battery lost in that battle is
+lost from the shelf like any other. The battle record carries `radar: { units, spent }`.
+
 ### `GET /api/peace`, `POST /api/peace`, `POST /api/peace/:id/accept`, `POST /api/tributes/collect`
 
 A peace offer is a term sheet: reparations paid now, a daily tribute for a number of days (up to 30),

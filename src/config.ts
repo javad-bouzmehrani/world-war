@@ -823,6 +823,20 @@ export const RADAR_SATELLITE_NAME = 'LACROSSE-5';
 export const RADAR_SATELLITE_NAME_FA = 'ماهواره رادار لکروس';
 export const RADAR_SATELLITE_TECH = 'orbital-imaging';
 
+/**
+ * Early warning radar: a ground station the player plants inside their own
+ * border or an ally's. A dish that sees far enough to matter, and expensive
+ * enough that it is a decision.
+ */
+export const RADAR_PRICE = 80_000_000;
+export const RADAR_RANGE_KM = 1_500;
+/** One station answers a salvo by buying batteries for at most this many missiles. */
+export const RADAR_AUTO_MISSILES = 100;
+/** A country runs at most this many stations before the next one needs a new site. */
+export const RADAR_MAX_PER_PLAYER = 4;
+/** The batteries the station may buy on its own; the player picks one. */
+export const RADAR_DEFENSE_ITEMS = ['defense_1', 'defense_2', 'defense_3'] as const;
+
 /** How many missiles one silo hides before the next one has to be dug. */
 export const MISSILE_SILO_CAPACITY = 30;
 

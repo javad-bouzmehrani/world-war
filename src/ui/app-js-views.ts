@@ -252,6 +252,18 @@ export const APP_JS_VIEWS = String.raw`
 			'<button type="button" class="globe__zoombtn globe__zoombtn--reset" data-globe-zoom="reset" aria-label="نمای کامل">⌂</button>' +
 			'</div>' +
 			'<canvas class="globe__canvas" id="globe-canvas" role="img" aria-label="کرهٔ سه‌بعدی کشورهای بازی؛ با دو انگشت بزرگ و کوچک می‌شود، بکش تا بچرخد و روی کشور بزن تا هدف را انتخاب کنی"></canvas>' +
+			'<div class="globe__radar" id="globe-radar" hidden>' +
+			'<div class="globe__radarpad">' +
+			'<button type="button" class="globe__arrow is-n" data-radar-move="n" aria-label="رادار را شمال ببر">▲</button>' +
+			'<button type="button" class="globe__arrow is-e" data-radar-move="e" aria-label="رادار را شرق ببر">▶</button>' +
+			'<button type="button" class="globe__arrow is-s" data-radar-move="s" aria-label="رادار را جنوب ببر">▼</button>' +
+			'<button type="button" class="globe__arrow is-w" data-radar-move="w" aria-label="رادار را غرب ببر">◀</button>' +
+			'</div>' +
+			'<div class="globe__radaract">' +
+			'<button type="button" class="globe__radarbtn is-ok" data-radar="ok" aria-label="تأیید و خرید رادار">✓</button>' +
+			'<button type="button" class="globe__radarbtn is-no" data-radar="cancel" aria-label="انصراف">✗</button>' +
+			'</div>' +
+			'</div>' +
 			'<div class="globe__focusbar" id="globe-focusbar" hidden></div>' +
 			'<div class="globe__legend" id="globe-legend"></div>' +
 			'<div class="globe__traffic" id="globe-traffic">' +
@@ -279,6 +291,7 @@ export const APP_JS_VIEWS = String.raw`
 			esc(state.mapQuery) + '"></div>' +
 			'</div>' +
 			globeCardHtml() +
+			'<section class="radar" id="radar-panel"><h2 class="section-head">رادار هشدار زودهنگام</h2><p class="hint">در حال خواندن…</p></section>' +
 			'<div class="map-groups" id="map-groups">' + mapGroupsHtml() + '</div>';
 
 		globeMount();
@@ -388,6 +401,7 @@ export const APP_JS_VIEWS = String.raw`
 							'<span class="row__name">' + (own ? 'حمله تو به ' : 'حمله به ') + esc(label) + '</span></div>' + battleResultChip(battle) + '</div>' +
 							'<div class="battle__meta"><span>' + (own ? 'مدافع: ' + esc(battle.defenderName) : 'مهاجم: ' + esc(battle.attackerName)) + '</span>' +
 							'<span>رهگیری ' + fmt.format(battle.intercepted) + '</span>' +
+							(battle.radar ? '<span>رادار ' + fmt.format(battle.radar.units) + ' باتری خودکار خرید</span>' : '') +
 							'<span>تانک از دست رفته ' + fmt.format(battle.tanksLost) + '</span>' +
 							'<span>' + esc(relTime(battle.at)) + '</span></div></div>'
 						);

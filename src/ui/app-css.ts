@@ -275,6 +275,47 @@ export const APP_CSS = String.raw`
 }
 .globe__canvas { display: block; width: 100%; height: 380px; touch-action: none; cursor: grab; }
 .globe__zoom { position: absolute; top: var(--s3); inset-inline-end: var(--s3); display: grid; gap: 6px; z-index: 3; }
+.globe__radar { position: absolute; width: 112px; height: 112px; margin: -56px 0 0 -56px; z-index: 4; pointer-events: none; }
+.globe__radar[hidden] { display: none; }
+.globe__radarpad { position: absolute; inset: 0; }
+.globe__arrow {
+	position: absolute;
+	width: 30px;
+	height: 30px;
+	display: grid;
+	place-items: center;
+	border-radius: 50%;
+	border: 1px solid rgba(110, 231, 183, 0.7);
+	background: rgba(6, 22, 18, 0.82);
+	color: #6ee7b7;
+	font-size: 12px;
+	line-height: 1;
+	pointer-events: auto;
+	cursor: pointer;
+	backdrop-filter: blur(4px);
+}
+.globe__arrow:active { transform: scale(0.92); }
+.globe__arrow.is-n { left: 50%; top: 0; transform: translateX(-50%); }
+.globe__arrow.is-s { left: 50%; bottom: 0; transform: translateX(-50%); }
+.globe__arrow.is-e { right: 0; top: 50%; transform: translateY(-50%); }
+.globe__arrow.is-w { left: 0; top: 50%; transform: translateY(-50%); }
+.globe__radaract { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); display: flex; gap: 8px; margin-top: 6px; pointer-events: auto; }
+.globe__radarbtn {
+	width: 40px;
+	height: 40px;
+	display: grid;
+	place-items: center;
+	border-radius: 50%;
+	font-size: 17px;
+	line-height: 1;
+	cursor: pointer;
+	border: 1px solid transparent;
+	backdrop-filter: blur(4px);
+}
+.globe__radarbtn.is-ok { background: #34d399; border-color: #6ee7b7; color: #04140f; }
+.globe__radarbtn.is-no { background: rgba(9, 12, 20, 0.86); border-color: rgba(248, 113, 113, 0.75); color: #f87171; }
+.globe__radarbtn:disabled { opacity: 0.4; cursor: not-allowed; }
+.globe__radarbtn:active:not(:disabled) { transform: scale(0.94); }
 .globe__zoombtn { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--border); background: rgba(9, 12, 20, 0.72); color: var(--text); font-size: 17px; line-height: 1; backdrop-filter: blur(6px); cursor: pointer; }
 .globe__zoombtn:active { transform: scale(0.96); }
 .globe__zoombtn--reset { font-size: 14px; }
@@ -453,6 +494,7 @@ export const APP_CSS = String.raw`
 
 .map-tools { display: grid; gap: var(--s2); }
 .map-groups { display: grid; gap: var(--s4); }
+.radar { display: grid; gap: var(--s2); }
 .map-group h3 { font-size: var(--fs-sm); color: var(--muted); line-height: 1.5; margin-bottom: var(--s2); display: flex; align-items: center; gap: var(--s2); }
 .map-group h3 .count { font-family: var(--font-data); color: var(--faint); font-size: var(--fs-xs); }
 
