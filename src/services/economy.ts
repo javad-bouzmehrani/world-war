@@ -163,7 +163,7 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 	const wallet = { ...player, money };
 	let produced: ProductionRun = { produced: [], cost: 0 };
 	if (elapsed >= 1) {
-		await tickExtraction(db, wallet, elapsed, now);
+		await tickExtraction(db, wallet, now);
 		await tickFactories(db, wallet, now);
 		produced = (await tickIndustry(db, wallet, elapsed, now)).production;
 	}

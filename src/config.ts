@@ -338,7 +338,7 @@ export function dailyIncomeOf(quantities: Iterable<[string, number]>): number {
 	let total = 0;
 	for (const [itemId, quantity] of quantities) {
 		const item = getItem(itemId);
-		if (item?.kind === 'mine' && item.dailyIncome) total += item.dailyIncome * quantity;
+		if ((item?.kind === 'mine' || item?.kind === 'farm') && item.dailyIncome) total += item.dailyIncome * quantity;
 	}
 	return total;
 }

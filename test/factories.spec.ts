@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import { COMMODITY_HOLDING_MAX } from '../src/config';
 import { tickFactories } from '../src/services/factories';
 import { api, join, useFreshDatabase } from './helpers';
 import type { PlayerRow } from '../src/db';
@@ -104,6 +105,48 @@ describe('factories', () => {
 		const again = after.body.factories.find((entry: { id: string }) => entry.id === factory.id);
 		expect(again.running).toBe(false);
 		expect(again.blocked).toContain(input.nameFa);
+	});
+
+	it('stops when its warehouse is full instead of eating raw materials', async () => {
+		const player = await join('Overflow', 'iran');
+		const factory = await onlyFactory(player);
+		await api(`/api/factories/${factory.id}`, { method: 'PATCH', token: player.token, body: { batches: 5 } });
+
+		const input = factory.inputs[0];
+		await setHolding(player.id, input.commodity, 1_000);
+		await setHolding(player.id, factory.output.commodity, COMMODITY_HOLDING_MAX);
+
+		const now = Math.floor(Date.now() / 1_000) + DAY;
+		await env.DB.prepare('UPDATE players SET factory_ticked_at = ? WHERE id = ?').bind(now - DAY, player.id).run();
+		const run = await tickFactories(env.DB, await playerRow(player.id), now);
+
+		expect(run.factories).toBe(0);
+		expect(await holding(player.id, input.commodity)).toBe(1_000);
+	});
+
+	it('banks the work it could not do when the stock runs short', async () => {
+		const player = await join('Shortstock', 'iran');
+		const factory = await onlyFactory(player);
+		const input = factory.inputs[0];
+		const perBatch = Math.max(1, Math.round(input.units / Math.max(1, factory.batches)));
+		await api(`/api/factories/${factory.id}`, {
+			method: 'PATCH',
+			token: player.token,
+			body: { batches: factory.maxBatches },
+		});
+		await setHolding(player.id, input.commodity, perBatch * 2);
+		await setHolding(player.id, factory.output.commodity, 0);
+
+		// A whole day of dial with food for two batches only: the rest is banked.
+		const now = Math.floor(Date.now() / 1_000) + DAY;
+		await env.DB.prepare('UPDATE players SET factory_ticked_at = ? WHERE id = ?').bind(now - DAY, player.id).run();
+		const starved = await tickFactories(env.DB, await playerRow(player.id), now);
+		expect(starved.batches).toBe(2);
+
+		// One more batch of stock a minute later: the banked batch runs at once.
+		await setHolding(player.id, input.commodity, perBatch);
+		const run = await tickFactories(env.DB, await playerRow(player.id), now + 60);
+		expect(run.batches).toBe(1);
 	});
 
 	it('refuses a dial above the works capacity and a factory that is not yours', async () => {

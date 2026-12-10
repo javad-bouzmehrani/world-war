@@ -369,19 +369,38 @@ export async function exportIncomePerDay(
 	return Math.round(total);
 }
 
+/** How often the ground pays out: fractions of a unit wait for the next window. */
+export const EXTRACT_MIN_SECONDS = 300;
+
+function parseCarry(raw: string | null): Record<string, number> {
+	if (!raw) return {};
+	try {
+		const parsed = JSON.parse(raw) as Record<string, unknown>;
+		const carry: Record<string, number> = {};
+		for (const [id, value] of Object.entries(parsed)) {
+			if (typeof value === 'number' && value > 0) carry[id] = value;
+		}
+		return carry;
+	} catch {
+		return {};
+	}
+}
+
 /**
- * The country digs and harvests while the player is away. The output lands in
- * the warehouse, where it can be sold on the world market or kept as a reserve.
+ * The country digs and harvests while the player is away. It runs on its own
+ * clock and keeps a fraction of a unit for the next call, so neither a read
+ * every few seconds nor a rounding costs the country its raw materials. The
+ * output lands in the warehouse, where it can be sold or kept as a reserve.
  */
-export async function tickExtraction(
-	db: D1Database,
-	player: PlayerRow,
-	seconds: number,
-	now: number,
-): Promise<void> {
+export async function tickExtraction(db: D1Database, player: PlayerRow, now: number): Promise<void> {
 	if (!player.capital_country_id) return;
-	const secondsClamped = clamp(seconds, 0, SECONDS_PER_DAY);
-	if (secondsClamped < 60) return;
+	const clock = await db
+		.prepare('SELECT extract_ticked_at, extract_carry FROM players WHERE id = ?')
+		.bind(player.id)
+		.first<{ extract_ticked_at: number | null; extract_carry: string | null }>();
+	const from = clock?.extract_ticked_at ?? player.last_income_at;
+	const secondsClamped = clamp(now - from, 0, SECONDS_PER_DAY);
+	if (secondsClamped < EXTRACT_MIN_SECONDS) return;
 	const profile = await profileOfCountry(db, player.capital_country_id);
 	if (!profile) return;
 	const people = await peopleOf(db, profile, now);
@@ -390,10 +409,15 @@ export async function tickExtraction(
 	// stored once it has been refined, and a bombed refinery halves the flow.
 	const refinery = (await servicesFor(db, profile.countryId)).oil;
 	const dayShare = secondsClamped / SECONDS_PER_DAY;
+	const carried = parseCarry(clock?.extract_carry ?? null);
+	const left: Record<string, number> = {};
 	const statements = [];
 	for (const commodity of COMMODITIES) {
 		const refined = commodity.id === 'oil' ? refinery : 1;
-		const gained = Math.floor((output[commodity.id] ?? 0) * dayShare * refined);
+		const exact = (output[commodity.id] ?? 0) * dayShare * refined + (carried[commodity.id] ?? 0);
+		const gained = Math.floor(exact);
+		const rest = Math.round((exact - gained) * 1_000) / 1_000;
+		if (rest > 0) left[commodity.id] = rest;
 		if (gained < 1) continue;
 		statements.push(
 			db
@@ -405,7 +429,12 @@ export async function tickExtraction(
 				.bind(player.id, commodity.id, gained, commodity.basePrice, COMMODITY_HOLDING_MAX),
 		);
 	}
-	if (statements.length > 0) await db.batch(statements);
+	statements.push(
+		db
+			.prepare('UPDATE players SET extract_ticked_at = ?, extract_carry = ? WHERE id = ?')
+			.bind(now, JSON.stringify(left), player.id),
+	);
+	await db.batch(statements);
 }
 
 // -------------------------------------------------------------- production

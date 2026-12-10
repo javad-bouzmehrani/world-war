@@ -162,7 +162,10 @@ describe('the refinery gates oil', () => {
 		const player = await join('نفتی', 'iran');
 		const row = await findPlayer(env.DB, player.id);
 		expect(row).not.toBeNull();
-		await tickExtraction(env.DB, row!, 86_400, 1_800_000_000);
+		const clock = (at: number) =>
+			env.DB.prepare('UPDATE players SET extract_ticked_at = ? WHERE id = ?').bind(at, player.id).run();
+		await clock(1_800_000_000 - 86_400);
+		await tickExtraction(env.DB, row!, 1_800_000_000);
 		const stocked = await env.DB.prepare(
 			"SELECT quantity FROM commodity_holdings WHERE player_id = ? AND commodity_id = 'oil'",
 		)
@@ -174,7 +177,8 @@ describe('the refinery gates oil', () => {
 		await env.DB.prepare("DELETE FROM commodity_holdings WHERE player_id = ? AND commodity_id = 'oil'")
 			.bind(player.id)
 			.run();
-		await tickExtraction(env.DB, row!, 86_400, 1_800_086_400);
+		await clock(1_800_086_400 - 86_400);
+		await tickExtraction(env.DB, row!, 1_800_086_400);
 		const empty = await env.DB.prepare(
 			"SELECT quantity FROM commodity_holdings WHERE player_id = ? AND commodity_id = 'oil'",
 		)

@@ -128,6 +128,8 @@ async function ensureStarterStock(db: D1Database, player: PlayerRow, rows: Facto
 		if (!type) continue;
 		for (const line of type.inputs) wanted.add(line.commodity);
 	}
+	// A country with no works yet keeps the grant for the first one it builds.
+	if (wanted.size === 0) return;
 	for (const commodity of wanted) {
 		await db
 			.prepare(
@@ -293,15 +295,20 @@ export async function tickFactories(db: D1Database, player: PlayerRow, now: numb
 
 		// The batch count is the smallest the stock allows: a factory short of
 		// one input runs only the batches it can feed.
+		const good = type.output.commodity;
 		let batches = whole;
 		for (const line of type.inputs) {
 			const have = held.get(line.commodity) ?? 0;
 			batches = Math.min(batches, Math.floor(have / line.units));
 		}
+		// A full warehouse stops the works instead of burning raw materials for
+		// goods that would spill over the cap.
+		const room = Math.max(0, COMMODITY_HOLDING_MAX - (held.get(good) ?? 0));
+		batches = Math.min(batches, Math.floor(room / type.output.units));
 		if (batches <= 0) {
 			await db
 				.prepare('UPDATE country_assets SET factory_progress = ? WHERE country_id = ? AND id = ?')
-				.bind(1, row.country_id, row.id)
+				.bind(Math.min(1, pending), row.country_id, row.id)
 				.run();
 			continue;
 		}
@@ -317,7 +324,6 @@ export async function tickFactories(db: D1Database, player: PlayerRow, now: numb
 				.run();
 		}
 
-		const good = type.output.commodity;
 		const made = type.output.units * batches;
 		const before = held.get(good) ?? 0;
 		const after = Math.min(COMMODITY_HOLDING_MAX, before + made);
@@ -336,7 +342,7 @@ export async function tickFactories(db: D1Database, player: PlayerRow, now: numb
 		run.batches += batches;
 		await db
 			.prepare('UPDATE country_assets SET factory_progress = ? WHERE country_id = ? AND id = ?')
-			.bind(rest, row.country_id, row.id)
+			.bind(Math.min(1, rest + (whole - batches)), row.country_id, row.id)
 			.run();
 	}
 

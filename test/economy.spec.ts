@@ -210,3 +210,18 @@ describe('inflation', () => {
 		expect(mine.price).toBeGreaterThan(100_000_000);
 	});
 });
+
+describe('farms', () => {
+	it('pay their daily income exactly like the mines do', async () => {
+		const player = await join('Farmer', 'iran');
+		await freezeIncome(player.id);
+		const before = await me(player.token);
+
+		await buy(player.token, 'farm_wheat', 2);
+		const after = await me(player.token);
+
+		// Income is scaled by the country's standing, so two farms must bring in
+		// at least their two base incomes of three million a day.
+		expect(after.body.mineIncomePerDay - before.body.mineIncomePerDay).toBeGreaterThanOrEqual(6_000_000);
+	});
+});
