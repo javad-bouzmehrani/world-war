@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { SANCTION_COST_PER_LEVEL, SURPRISE_ATTACK_STANDING_COST } from '../src/config';
+import { DECLARED_WAR_STANDING_COST, SANCTION_COST_PER_LEVEL, SURPRISE_ATTACK_STANDING_COST } from '../src/config';
 import { api, buy, freezeIncome, join, stock, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
@@ -158,20 +158,38 @@ describe('the Security Council', () => {
 });
 
 describe('war, surprise attacks and world standing', () => {
-	it('declares war officially and pays less standing than a sneak attack', async () => {
+	it('declares war officially and pays nothing for it', async () => {
 		const honest = await join('Honest', 'iran');
 		await join('Victim', 'japan');
 		const before = await standing(honest.token);
 
-		await api('/api/diplomacy/war-declarations', { method: 'POST', token: honest.token, body: { targetId: 'japan' } });
+		const declaration = await api('/api/diplomacy/war-declarations', {
+			method: 'POST',
+			token: honest.token,
+			body: { targetId: 'japan' },
+		});
 
 		expect((await api('/api/diplomacy/relations/iran/japan')).body.at_war).toBe(1);
-		expect(await standing(honest.token)).toBe(before - 8);
+		expect(await standing(honest.token)).toBe(before - DECLARED_WAR_STANDING_COST);
+		expect(declaration.body.declaration.ready).toBe(false);
+		expect(declaration.body.declaration.secondsLeft).toBeGreaterThan(86_000);
 	});
 
-	it('charges a surprise attacker dearly and marks the battle', async () => {
-		const sneaky = await join('Sneaky', 'iran');
+	it('refuses to fire before the notice runs out and calls an undeclared strike a surprise', async () => {
+		const honest = await join('Honest', 'iran');
 		await join('Victim', 'japan');
+		await buy(honest.token, 'missile_1', 5);
+		await api('/api/diplomacy/war-declarations', { method: 'POST', token: honest.token, body: { targetId: 'japan' } });
+
+		const early = await api('/api/attacks', {
+			method: 'POST',
+			token: honest.token,
+			body: { countryId: 'japan', missiles: [{ itemId: 'missile_1', quantity: 5 }] },
+		});
+		expect(early.status).toBe(400);
+		expect(early.body.error.details.secondsLeft).toBeGreaterThan(86_000);
+
+		const sneaky = await join('Sneaky', 'germany');
 		await buy(sneaky.token, 'missile_1', 5);
 		const before = await standing(sneaky.token);
 

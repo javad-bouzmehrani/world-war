@@ -4,6 +4,8 @@
  */
 export const APP_JS_ACTIONS = String.raw`
 	var cooldownTimer = 0;
+	var globeDrag = null;
+	var globePickSuppressed = false;
 
 	function missileFallback(id) {
 		return { id: id, kind: 'missile', name: id, nameFa: 'موشک', damage: 0, tier: 0, speedKmPerSec: 0, unknown: true };
@@ -141,6 +143,7 @@ export const APP_JS_ACTIONS = String.raw`
 			'<button type="button" data-action="attack-qty" data-delta="1" aria-label="یکی بیشتر"' + (a.qty >= Math.min(50, owned) ? ' disabled' : '') + '>+</button>' +
 			'</div></div>' +
 			'<p class="small muted">آسیب خام: <b class="num">' + fmt.format(rawDamage) + '</b> · پدافند دشمن می‌تواند بخشی از موشک‌ها را رهگیری کند و تانک‌ها آسیب را جذب می‌کنند.</p>' +
+			declarationRowHtml(country.id) +
 			'<button class="btn btn--primary btn--block" type="button" data-action="fire" data-cooldown data-label="شلیک ' +
 			fmt.format(a.qty) + ' موشک" data-autofocus>' + (a.busy ? 'در حال شلیک…' : 'شلیک ' + fmt.format(a.qty) + ' موشک') + '</button>' +
 			'</div>'
@@ -266,7 +269,7 @@ export const APP_JS_ACTIONS = String.raw`
 			: fetchShop().catch(function () {
 					state.shop = [];
 			  });
-		Promise.all([fetchMe().catch(function () {}), catalogue])
+		Promise.all([fetchMe().catch(function () {}), catalogue, fetchDeclarations().catch(function () {})])
 			.then(function () {
 				if (!state.attack.country || state.attack.result) return;
 				var fresh = ownedMissiles();
@@ -517,10 +520,35 @@ export const APP_JS_ACTIONS = String.raw`
 		state.taxTimer = setTimeout(function () {
 			fetchTaxPreview(cents)
 				.then(function () {
-					if (state.tab === 'state') renderState();
+					if (state.tab === 'command') renderCommand();
 				})
 				.catch(function () {});
 		}, 220);
+	});
+
+	document.addEventListener('pointerdown', function (event) {
+		var pad = event.target && event.target.closest ? event.target.closest('[data-drag="globe"]') : null;
+		if (!pad) return;
+		globeDrag = { x: event.clientX, spin: Number(state.globeSpin) || 0, moved: 0, pad: pad };
+		if (pad.setPointerCapture) {
+			try { pad.setPointerCapture(event.pointerId); } catch (err) { /* pointer already gone */ }
+		}
+	});
+
+	document.addEventListener('pointermove', function (event) {
+		if (!globeDrag) return;
+		var stage = globeDrag.pad.querySelector('.globe3d__stage');
+		if (!stage) return;
+		var dx = event.clientX - globeDrag.x;
+		if (Math.abs(dx) > globeDrag.moved) globeDrag.moved = Math.abs(dx);
+		state.globeSpin = globeDrag.spin + dx * 0.55;
+		stage.style.setProperty('--spin', Math.round(state.globeSpin) + 'deg');
+	});
+
+	document.addEventListener('pointerup', function () {
+		if (!globeDrag) return;
+		globePickSuppressed = globeDrag.moved > 6;
+		globeDrag = null;
 	});
 
 	document.addEventListener('click', function (event) {
@@ -556,6 +584,35 @@ export const APP_JS_ACTIONS = String.raw`
 
 		var action = node.getAttribute('data-action');
 		if (!action) return;
+
+		if (action === 'declare-war') {
+			var target = node.getAttribute('data-country');
+			if (!target) return;
+			node.disabled = true;
+			api('/diplomacy/war-declarations', { method: 'POST', body: { targetId: target } })
+				.then(function (data) {
+					toast('اعلام جنگ رسمی ثبت شد؛ حمله ' + flightLabel((data.declaration && data.declaration.secondsLeft) || 86400) + ' بعد آزاد است.', 'ok');
+					return Promise.all([fetchDeclarations().catch(function () {}), fetchMe().catch(function () {})]);
+				})
+				.then(function () {
+					if (state.attack && state.attack.country) renderSheet(false);
+					if (state.tab === 'war') renderWar();
+				})
+				.catch(function (err) {
+					node.disabled = false;
+					toast(errText(err), 'error');
+				});
+			return;
+		}
+
+		if (action === 'pick-province') {
+			if (globePickSuppressed) { globePickSuppressed = false; return; }
+			var provinceId = node.getAttribute('data-province');
+			if (!provinceId) return;
+			state.warForm.province = provinceId;
+			renderWar();
+			return;
+		}
 
 		if (action === 'retry') {
 			loadTab(node.getAttribute('data-tab') || state.tab, true);
@@ -937,7 +994,7 @@ export const APP_JS_ACTIONS = String.raw`
 					state.taxDraft = null;
 					return Promise.all([fetchMe(), fetchState(), fetchTaxPreview(savedCents)]);
 				})
-				.then(renderState);
+				.then(renderCommand);
 			return;
 		}
 		if (action === 'tax-pick') {
@@ -945,8 +1002,8 @@ export const APP_JS_ACTIONS = String.raw`
 			if (!Number.isFinite(pick)) return;
 			state.taxDraft = pick;
 			fetchTaxPreview(pick)
-				.then(renderState)
-				.catch(function () { renderState(); });
+				.then(renderCommand)
+				.catch(function () { renderCommand(); });
 			return;
 		}
 		if (action === 'ground-launch') {

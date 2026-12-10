@@ -509,9 +509,13 @@ export const RESOLUTION_PASS_SHARE = 0.6;
 export const RESOLUTION_VOTING_SECONDS = 48 * 3600;
 
 /** A declared war is honest; a surprise attack is not. */
-export const SURPRISE_ATTACK_STANDING_COST = 25;
-export const DECLARED_WAR_STANDING_COST = 8;
+export const SURPRISE_ATTACK_STANDING_COST = 40;
+export const DECLARED_WAR_STANDING_COST = 0;
 export const ATTACK_STANDING_COST = 3;
+/** Trust lost with the victim of a surprise attack; a formal declaration costs none. */
+export const SURPRISE_TRUST_COST = 40;
+/** A formal declaration is public: the target gets a full day to prepare. */
+export const WAR_DECLARATION_NOTICE_SECONDS = 24 * 3600;
 export const STANDING_DRIFT_PER_DAY = 4;
 export const STANDING_OUTCAST_AT = 15;
 export const PEACE_STANDING_REWARD = 5;
@@ -566,7 +570,7 @@ export const CAPITAL_DEFENCE_BONUS = 0.25;
 export const URBAN_COMBAT_CASUALTY_SHARE = 0.0015;
 /** An undeclared ground invasion costs world standing. */
 export const INVASION_STANDING_COST = 6;
-export const SURPRISE_INVASION_STANDING_COST = 20;
+export const SURPRISE_INVASION_STANDING_COST = 40;
 
 /**
  * What damaged infrastructure does to the country that owns it. Every number is

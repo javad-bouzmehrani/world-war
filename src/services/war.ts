@@ -48,6 +48,7 @@ import { researchBonus } from './industry';
 import { distanceKm, defendAllies, logisticsMultiplier } from './statecraft';
 import { allyTankSupport, betrayAlliance, takeTankSupport } from './alliance';
 import { changeWorldStanding, relationOf, setAtWar, setTrust } from './diplomacy';
+import { declarationFor } from './declarations';
 import { spawnNews } from './news';
 import { mobilization, peopleOf } from './people';
 import { profileOfCountry, type CountryProfile } from './profiles';
@@ -598,6 +599,17 @@ export async function invade(
 
 	const inventory = await listInventory(db, player.id);
 	const availableTanks = tankCount(inventory);
+
+	// Honest war needs a public declaration and a day's notice; marching in
+	// without one is a surprise invasion.
+	const declaration = await declarationFor(db, home.id, input.countryId, now);
+	if (declaration && !declaration.ready) {
+		throw badRequest(`اعلام جنگ ثبت شده؛ ${declaration.secondsLeft} ثانیه تا پایان مهلت ۲۴ ساعته مانده.`, {
+			field: 'declared',
+			secondsLeft: declaration.secondsLeft,
+			readyAt: declaration.readyAt,
+		});
+	}
 	if (tanks > availableTanks) {
 		throw badRequest(`You have ${availableTanks} tanks to send`, { field: 'tanks' });
 	}
@@ -640,7 +652,7 @@ export async function invade(
 	const civilianLosses = Math.round(provincePeople * URBAN_COMBAT_CASUALTY_SHARE * (won ? 1.3 : 1));
 
 	const relation = await relationOf(db, home.id, input.countryId, now);
-	const surprise = relation.at_war !== 1;
+	const surprise = !declaration && relation.at_war !== 1;
 	const standingCost = surprise ? SURPRISE_INVASION_STANDING_COST : INVASION_STANDING_COST;
 
 	await bury(db, homeProfile, { soldiers: attackerLosses, civilians: 0, now });

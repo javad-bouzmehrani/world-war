@@ -297,8 +297,10 @@ Sanctions come in 3 levels at $50M a level: every level cuts the target's income
 sanction or expulsion. `sanction` imposes a level-3 embargo, `ceasefire` ends the named country's
 wars, `condemn` costs 10 standing, `aid` pays $100M, `expel` drops standing to zero.
 
-War is declared with `POST /api/diplomacy/war-declarations` (8 standing) or by striking unannounced:
-a surprise attack on a country at peace costs **25 standing**, a normal strike 3. Standing below 15
+War is declared with `POST /api/diplomacy/war-declarations`, which is public and free: no
+standing and no trust lost, but the front stays closed for **24 hours** so the target can move
+its batteries. Firing without a declaration is a surprise attack on a country at peace and costs
+**40 standing and 40 trust**; a normal strike costs 3. Standing below 15
 makes a player an outcast. Spy networks cost $10M/$30M/$80M to set up and $1.5M/$4M/$9M a day;
 level 1 reports garrisons and tanks, level 2 the arsenal, level 3 intentions.
 
@@ -316,11 +318,12 @@ level 1 reports garrisons and tanks, level 2 the arsenal, level 3 intentions.
 | `POST` | `/api/diplomacy/resolutions` | `{kind, countryId?, titleFa, bodyFa}` ($10M) |
 | `POST` | `/api/diplomacy/resolutions/:id/vote` | `{vote: for/against/abstain/veto}` |
 | `GET` | `/api/diplomacy/resolutions` | `?open=1` for the voting ones |
-| `POST` | `/api/diplomacy/war-declarations` | `{targetId}` — an official war (-8 standing) |
+| `POST`/`GET` | `/api/diplomacy/war-declarations` | `{targetId}` — an official war, free, opens in 24h; `GET` lists the clock |
 | `GET`/`POST` | `/api/diplomacy/networks` | Spy networks: list, or `{targetId, level 1..3}` |
 
-`POST /api/attacks` now takes `declared: true`, answers with `surprise: false`, and the world
-remembers everything in `players.world_standing`.
+`POST /api/attacks` answers with `surprise: true` when no declaration was on file, and refuses
+(400 with `secondsLeft`) while the 24-hour notice still runs. The world remembers everything in
+`players.world_standing`.
 
 ## Country sheets and traits
 

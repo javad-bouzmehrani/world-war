@@ -645,6 +645,130 @@ select.input { appearance: none; padding-inline-end: var(--s6); }
 
 .anim-in { animation: flash-in 220ms ease-out both; }
 
+/* A hand-turnable sphere of provinces: the ball is CSS, the pins are real 3D transforms. */
+.globe3d {
+	position: relative;
+	height: 300px;
+	margin: var(--s4) 0 var(--s3);
+	display: grid;
+	place-items: center;
+	perspective: 900px;
+	touch-action: none;
+	cursor: grab;
+	overflow: hidden;
+	border-radius: var(--r4);
+	background: radial-gradient(circle at 50% 45%, rgba(90, 150, 255, 0.10), transparent 68%);
+}
+
+.globe3d:active { cursor: grabbing; }
+
+.globe3d--empty { height: auto; padding: var(--s4); cursor: default; }
+
+.globe3d__stage {
+	position: relative;
+	width: 264px;
+	height: 264px;
+	transform-style: preserve-3d;
+	transform: rotateY(var(--spin, 0deg));
+	will-change: transform;
+}
+
+.globe3d__ball {
+	position: absolute;
+	inset: 0;
+	border-radius: 50%;
+	background:
+		radial-gradient(circle at 34% 28%, rgba(140, 200, 255, 0.35), transparent 46%),
+		radial-gradient(circle at 66% 74%, rgba(10, 20, 40, 0.85), transparent 62%),
+		linear-gradient(150deg, #123, #0a1526 62%, #060d18);
+	box-shadow: inset 0 0 42px rgba(90, 170, 255, 0.22), 0 0 46px rgba(40, 120, 255, 0.16);
+	transform: translateZ(-1px);
+	backface-visibility: hidden;
+}
+
+.globe3d__ring {
+	position: absolute;
+	inset: -8px;
+	border-radius: 50%;
+	border: 1px solid rgba(120, 180, 255, 0.22);
+	transform: rotateX(76deg);
+	pointer-events: none;
+}
+
+.globe3d__pin {
+	position: absolute;
+	inset: 50% auto auto 50%;
+	width: 0;
+	height: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	cursor: pointer;
+	transform-style: preserve-3d;
+	transform: rotateY(var(--theta)) rotateX(var(--phi)) translateZ(132px);
+}
+
+.globe3d__dot {
+	position: absolute;
+	width: 9px;
+	height: 9px;
+	margin: -4.5px 0 0 -4.5px;
+	border-radius: 50%;
+	background: #8fd0ff;
+	box-shadow: 0 0 0 2px rgba(8, 18, 34, 0.85), 0 0 10px rgba(120, 190, 255, 0.7);
+}
+
+.globe3d__pin.is-picked .globe3d__dot {
+	background: #ffd166;
+	box-shadow: 0 0 0 2px rgba(8, 18, 34, 0.9), 0 0 12px rgba(255, 200, 90, 0.85);
+}
+
+.globe3d__label {
+	position: absolute;
+	transform:
+		rotateX(calc(var(--phi) * -1))
+		rotateY(calc((var(--theta) + var(--spin, 0deg)) * -1));
+	transform-origin: 0 0;
+	white-space: nowrap;
+	font-size: 10.5px;
+	line-height: 1;
+	padding: 2px 5px;
+	border-radius: 6px;
+	color: #dbe8ff;
+	background: rgba(6, 14, 26, 0.72);
+	pointer-events: none;
+	margin: 6px 0 0 6px;
+}
+
+.globe3d__pin.is-picked .globe3d__label { color: #ffe6a8; background: rgba(60, 40, 6, 0.8); }
+
+.globe3d__hint {
+	position: absolute;
+	inset: auto auto 6px 50%;
+	transform: translateX(-50%);
+	font-size: 11px;
+	color: var(--muted, #8ea0b8);
+	pointer-events: none;
+}
+
+.globe3d__legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: var(--s3);
+}
+
+.chip--pick { cursor: pointer; }
+
+.chip--pick.is-picked { background: rgba(255, 209, 102, 0.18); color: #ffe6a8; }
+
+@media (max-width: 480px) {
+	.globe3d { height: 250px; }
+	.globe3d__stage { width: 208px; height: 208px; }
+	.globe3d__pin { transform: rotateY(var(--theta)) rotateX(var(--phi)) translateZ(104px); }
+	.globe3d__label { font-size: 9.5px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
 	*, *::before, *::after {
 		animation-duration: 0.01ms !important;

@@ -12,6 +12,7 @@ import { json } from '../http/responses';
 import type { Router } from '../http/router';
 import { intField, optionalStringField, requireObject, stringField } from '../http/validate';
 import { declareWar } from '../services/combat';
+import { declarationsOf, fileDeclaration } from '../services/declarations';
 import { DECLARED_WAR_STANDING_COST } from '../config';
 import {
 	changeWorldStanding,
@@ -139,7 +140,8 @@ export function registerDiplomacyRoutes(router: Router): void {
 		return json({ resolutions: await listResolutions(c.env.DB, c.url.searchParams.get('open') === '1') });
 	});
 
-	// Declaring war before the first missile flies is honest and costs less standing.
+	// A formal declaration of war is public and free: it costs no standing and no
+	// trust, and it opens the front 24 hours later, giving the target time to dig in.
 	router.post('/api/diplomacy/war-declarations', async (c) => {
 		const player = await requirePlayer(c);
 		const body = requireObject(c.body);
@@ -151,9 +153,18 @@ export function registerDiplomacyRoutes(router: Router): void {
 		if (!target) throw badRequest('Unknown country', { field: 'targetId' });
 		if (target.owner_id === player.id) throw badRequest('You already own that country');
 
-		await declareWar(c.env.DB, player, capital.countryId, targetId, now());
-		await changeWorldStanding(c.env.DB, player.id, -DECLARED_WAR_STANDING_COST, now());
-		return json({ declared: true, target: targetId }, { status: 201 });
+		const at = now();
+		await declareWar(c.env.DB, player, capital.countryId, targetId, at, { penaliseTrust: false });
+		const declaration = await fileDeclaration(c.env.DB, capital.countryId, targetId, at);
+		await changeWorldStanding(c.env.DB, player.id, -DECLARED_WAR_STANDING_COST, at);
+		return json({ declared: true, target: targetId, declaration }, { status: 201 });
+	});
+
+	router.get('/api/diplomacy/war-declarations', async (c) => {
+		const player = await requirePlayer(c);
+		const capital = await capitalProfile(c.env.DB, player);
+		if (!capital) throw badRequest('You hold no country');
+		return json({ declarations: await declarationsOf(c.env.DB, capital.countryId, now()) });
 	});
 
 	router.get('/api/diplomacy/networks', async (c) => {

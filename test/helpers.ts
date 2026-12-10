@@ -22,6 +22,7 @@ import factoriesSql from '../migrations/0019_factories.sql';
 import extractSql from '../migrations/0020_extract_clock.sql';
 import allianceSql from '../migrations/0021_alliance.sql';
 import radarSql from '../migrations/0022_radar.sql';
+import declarationsSql from '../migrations/0024_war_declarations.sql';
 
 export const ADMIN_TOKEN = 'test-admin-token';
 
@@ -114,6 +115,7 @@ export async function resetDatabase(): Promise<void> {
 	for (const statement of splitStatements(extractSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(allianceSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(radarSql)) await env.DB.prepare(statement).run();
+	for (const statement of splitStatements(declarationsSql)) await env.DB.prepare(statement).run();
 }
 
 /** Stops the daily income clock, so a test's money figures stay exact. */

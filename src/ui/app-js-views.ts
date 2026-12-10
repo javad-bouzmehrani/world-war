@@ -170,7 +170,8 @@ export const APP_JS_VIEWS = String.raw`
 					'</div>'
 				: '<div class="empty"><h3>دشمنی در دسترس نیست</h3><p>همه کشورهای مالک‌دار از تو قوی‌ترند یا هنوز کسی وارد بازی نشده. از بازار موشک بخر تا آماده باشی.</p><button class="btn btn--ghost" type="button" data-go="shop">خرید موشک</button></div>') +
 			'</section>' +
-			'</div>';
+			'</div>' +
+			taxCardHtml();
 
 		panels.command.innerHTML = html;
 		paintMoney();
@@ -681,26 +682,12 @@ export const APP_JS_VIEWS = String.raw`
 	}
 
 	function stateBody() {
-		if (state.govTab === 'blocs') return blocsBody();
-		if (state.govTab === 'peace') return peaceBody();
-		if (state.govTab === 'cyber') return cyberBody();
-		if (state.govTab === 'diplomacy') return diplomacyBody();
-		if (state.govTab === 'economy') return economyBody();
-		return parliamentBody();
+		return blocsBody();
 	}
 
 	function renderState() {
-		var seg =
-			'<div class="segmented" role="tablist" aria-label="بخش دولت">' +
-			segButton('gov', 'parliament', 'مجلس', state.govTab) +
-			segButton('gov', 'blocs', 'اتحادها', state.govTab) +
-			segButton('gov', 'peace', 'صلح', state.govTab) +
-			segButton('gov', 'cyber', 'سایبر', state.govTab) +
-			segButton('gov', 'diplomacy', 'دیپلماسی', state.govTab) +
-			segButton('gov', 'economy', 'اقتصاد', state.govTab) +
-			'</div>';
 		panels.state.innerHTML =
-			'<div class="screen-head"><div><h1>دولت</h1><p>مجلس، پیمان‌ها، صلح، سایبر، دیپلماسی و اقتصاد.</p></div></div>' + seg + stateBody();
+			'<div class="screen-head"><div><h1>دولت</h1><p>اتحاد و پیمان‌های کشور.</p></div></div>' + stateBody();
 	}
 
 	// ------------------------------------------------------------- industry
@@ -1001,7 +988,7 @@ export const APP_JS_VIEWS = String.raw`
 		}).join('');
 		return (
 			factoryCard +
-			catalogueCard(types, full, poor) +
+			factoriesHtml() +
 			'<section class="card">' +
 			'<div class="card__head"><h2>خط تولید تازه</h2></div>' +
 			'<p class="muted">خط تولید، پول و مواد انبار را در طول روز به جنگ‌افزار تبدیل می‌کند. حداکثر ۶ خط.</p>' +
@@ -1182,12 +1169,7 @@ export const APP_JS_VIEWS = String.raw`
 		});
 	}
 
-	function economyBody() {
-		var data = state.economy;
-		if (!data) return skeletonRows(3);
-		var bank = data.bank || {};
-		var market = data.market || { inflationBp: 0, items: [] };
-		var people = data.people || null;
+	function taxCardHtml() {
 		var taxCents = state.me ? state.me.taxRateCents : 0;
 		var taxDraft = state.taxDraft === null || state.taxDraft === undefined ? taxCents : state.taxDraft;
 		var taxView = state.taxPreview || null;
@@ -1204,7 +1186,7 @@ export const APP_JS_VIEWS = String.raw`
 				);
 			})
 			.join('');
-		var taxCard =
+		return (
 			'<section class="card" id="tax-card"><div class="card__head"><h2>مالیات</h2>' +
 			badge(taxBracket ? esc(taxBracket.labelFa) : 'نرخ فعلی', taxDrop > 0 ? 'warn' : null) +
 			'</div>' +
@@ -1222,7 +1204,17 @@ export const APP_JS_VIEWS = String.raw`
 			(taxView && taxView.moodAfter <= 0 && taxView.cents > 0 ? ' · رضایت به کف صفر رسیده؛ نرخ بالاتر فقط مردم را می‌رنجاند' : '') +
 			(taxBracket ? ' · ' + esc(taxBracket.noteFa) : '') + '</div>' +
 			'<div class="form-row"><button class="btn btn--primary" type="button" data-action="tax-save">ثبت نرخ</button>' +
-			'<button class="btn btn--ghost" type="button" data-action="tax-pick" data-cents="2">نرخ پایه</button></div></section>';
+			'<button class="btn btn--ghost" type="button" data-action="tax-pick" data-cents="2">نرخ پایه</button></div></section>'
+		);
+	}
+
+	function economyBody() {
+		var data = state.economy;
+		if (!data) return skeletonRows(3);
+		var taxCard = taxCardHtml();
+		var bank = data.bank || {};
+		var market = data.market || { inflationBp: 0, items: [] };
+		var people = data.people || null;
 		var quotes = (market.items || []).slice(0, 8).map(function (row) {
 			var item = null;
 			var shop = state.shop || [];
@@ -1278,6 +1270,86 @@ export const APP_JS_VIEWS = String.raw`
 	}
 
 	// ------------------------------------------------------------------ war
+	/** A rotatable sphere of the target country's provinces; each pin is a name you can pick. */
+	function provinceGlobeHtml() {
+		var list = state.provincePicker || [];
+		if (!list.length) {
+			return '<div class="globe3d globe3d--empty"><p class="muted">اول کشور هدف را انتخاب کن تا استان‌هایش روی کره بیاید.</p></div>';
+		}
+		var spin = Number(state.globeSpin) || 0;
+		var count = list.length;
+		var pins = list
+			.map(function (province, index) {
+				var phi = Math.acos(1 - (2 * (index + 0.5)) / count);
+				var theta = Math.PI * (1 + Math.sqrt(5)) * index;
+				var thetaDeg = Math.round(((theta * 180) / Math.PI) % 360);
+				var phiDeg = Math.round(((phi * 180) / Math.PI) - 90);
+				var picked = state.warForm.province === province.id;
+				return (
+					'<button class="globe3d__pin' + (picked ? ' is-picked' : '') + '" type="button" data-action="pick-province" ' +
+					'data-province="' + esc(province.id) + '" ' +
+					'style="--theta:' + thetaDeg + 'deg;--phi:' + phiDeg + 'deg" ' +
+					'title="' + esc(province.nameFa) + '">' +
+					'<span class="globe3d__dot"></span>' +
+					'<span class="globe3d__label">' + esc(province.nameFa) + (province.isCapital ? ' ★' : '') + '</span>' +
+					'</button>'
+				);
+			})
+			.join('');
+		var chips = list
+			.map(function (province) {
+				var picked = state.warForm.province === province.id;
+				return (
+					'<button class="chip chip--pick' + (picked ? ' is-picked' : '') + '" type="button" data-action="pick-province" ' +
+					'data-province="' + esc(province.id) + '">' + esc(province.nameFa) + '</button>'
+				);
+			})
+			.join('');
+		var chosen = list.filter(function (province) { return province.id === state.warForm.province; })[0];
+		return (
+			'<div class="globe3d" data-drag="globe">' +
+			'<div class="globe3d__stage" style="--spin:' + Math.round(spin) + 'deg">' +
+			'<div class="globe3d__ball"></div>' +
+			'<div class="globe3d__ring"></div>' +
+			pins +
+			'</div>' +
+			'<span class="globe3d__hint">بکش تا بچرخد · روی نام استان بزن</span>' +
+			'</div>' +
+			'<div class="globe3d__legend">' + chips + '</div>' +
+			(chosen ? '<p class="muted">استان انتخاب‌شده: <strong>' + esc(chosen.nameFa) + '</strong></p>' : '')
+		);
+	}
+
+	/** The formal-declaration card: the 24h clock, or the price of a sneak attack. */
+	function declarationRowHtml(countryId) {
+		var list = state.declarations || [];
+		var found = null;
+		for (var i = 0; i < list.length; i++) if (list[i].targetCountry === countryId) found = list[i];
+		if (found && found.ready) {
+			return (
+				'<div class="notice notice--ok"><b>اعلام جنگ رسمی ثبت شده</b>' +
+				'<p class="small">مهلت ۲۴ ساعته تمام شده؛ حمله رسمی است و اعتماد یا اعتبار جهانی کم نمی‌شود.</p></div>'
+			);
+		}
+		if (found) {
+			return (
+				'<div class="notice"><b>اعلام جنگ رسمی در جریان است</b>' +
+				'<p class="small">تا پایان مهلت ' + flightLabel(found.secondsLeft) + ' مانده. تا آن موقع شلیک بسته است.</p></div>'
+			);
+		}
+		return (
+			'<div class="notice notice--warn"><b>هنوز جنگ را اعلام نکرده‌ای</b>' +
+			'<p class="small">اعلام رسمی رایگان است و ۲۴ ساعت بعد در را باز می‌کند. حمله بدون اعلام، غافلگیرانه است: ۴۰− اعتبار جهانی و ۴۰− اعتماد.</p>' +
+			'<button class="btn btn--sm" type="button" data-action="declare-war" data-country="' + esc(countryId) + '">اعلام جنگ رسمی</button></div>'
+		);
+	}
+
+	function fetchDeclarations() {
+		return api('/diplomacy/war-declarations').then(function (data) {
+			state.declarations = data.declarations || [];
+		});
+	}
+
 	function warFrontBody() {
 		var data = state.war;
 		if (!data) return skeletonRows(3);
@@ -1321,7 +1393,7 @@ export const APP_JS_VIEWS = String.raw`
 			return '<option value="' + esc(c.id) + '"' + (state.warForm.country === c.id ? ' selected' : '') + '>' + esc(countryLabel(c)) + '</option>';
 		}).join('');
 		var provinces = (state.provincePicker || []).map(function (province) {
-			return '<option value="' + esc(province.id) + '">' + esc(province.nameFa) + '</option>';
+			return '<option value="' + esc(province.id) + '"' + (state.warForm.province === province.id ? ' selected' : '') + '>' + esc(province.nameFa) + '</option>';
 		}).join('');
 		var ground = state.ground || { modes: [], units: [], contacts: [], reconOwned: false };
 		var modeOptions = (ground.modes || []).map(function (mode) {
@@ -1340,12 +1412,15 @@ export const APP_JS_VIEWS = String.raw`
 		return (
 			'<section class="card"><div class="card__head"><h2>حمله زمینی</h2></div>' +
 			'<p class="muted">برای گرفتن کشور باید زمینی پیش رفت؛ استان به استان. فاصله، قدرت مهاجم را کم می‌کند.</p>' +
+			'<h2 class="section-head">نقشهٔ استان‌های هدف</h2>' +
+			provinceGlobeHtml() +
 			'<label class="label" for="invade-country">کشور هدف</label>' +
 			'<select class="input" id="invade-country" data-action="pick-country">' +
 			'<option value="">انتخاب کن…</option>' + targetOptions + '</select>' +
 			'<label class="label" for="invade-province">استان</label>' +
 			'<select class="input" id="invade-province">' +
 			(provinces || '<option value="">اول کشور را انتخاب کن</option>') + '</select>' +
+			(state.warForm.country ? declarationRowHtml(state.warForm.country) : '') +
 			'<label class="label" for="invade-mode">شیوهٔ انتقال</label>' +
 			'<select class="input" id="invade-mode">' +
 			(modeOptions || '<option value="apc">نفربر زرهی</option>') + '</select>' +
@@ -1368,12 +1443,12 @@ export const APP_JS_VIEWS = String.raw`
 
 	function renderWar() {
 		var seg =
-			'<div class="segmented" role="tablist" aria-label="بخش جنگ">' +
+			'<div class="segmented" role="tablist" aria-label="بخش حمله زمینی">' +
 			segButton('war', 'front', 'جبهه و حمله', state.warTab) +
 			segButton('war', 'reports', 'گزارش نبردها', state.warTab) +
 			'</div>';
 		panels.war.innerHTML =
-			'<div class="screen-head"><div><h1>جنگ</h1><p>استان‌ها، زیرساخت، حمله زمینی و گزارش‌ها.</p></div></div>' +
+			'<div class="screen-head"><div><h1>حمله زمینی</h1><p>استان‌ها، زیرساخت، حمله زمینی و گزارش‌ها.</p></div></div>' +
 			seg + warMissilesHtml() + (state.warTab === 'reports' ? '<div id="war-reports"></div>' : warFrontBody());
 		if (state.warTab === 'reports') renderBattles(document.getElementById('war-reports'));
 		if (state.warTimer) window.clearInterval(state.warTimer);
@@ -1644,7 +1719,7 @@ export const APP_JS_VIEWS = String.raw`
 		);
 	}
 
-	function renderFactories() {
+	function factoriesHtml() {
 		var list = state.factoryRows || [];
 		var sheet = state.factories || null;
 		var full = !!sheet && sheet.max > 0 && sheet.count >= sheet.max;
@@ -1674,21 +1749,25 @@ export const APP_JS_VIEWS = String.raw`
 				);
 			})
 			.join('');
-		panels.factories.innerHTML =
-			'<div class="screen-head"><div><h1>کارخانه‌ها</h1><p>هر کارخانه روزانه مواد اولیه می‌خورد و کالا می‌دهد. نرخ را روی بسته در روز تنظیم کن.</p></div></div>' +
+		return (
 			catalogueCard(state.factoryTypes, full, poor) +
 			(rows
 				? '<div class="rows">' + rows + '</div>'
-				: '<div class="empty"><h3>کارخانه‌ای در کشور تو نیست</h3><p>از فهرست بالا یکی بساز؛ کارخانه بخشی از مراکز مهم کشور می‌شود.</p></div>');
+				: '<div class="empty"><h3>کارخانه‌ای در کشور تو نیست</h3><p>از فهرست بالا یکی بساز؛ کارخانه بخشی از مراکز مهم کشور می‌شود.</p></div>')
+		);
+	}
+
+	function renderFactories() {
+		renderIndustry();
 	}
 
 	function renderTab(tab) {
+		if (tab === 'factories') tab = 'industry';
 		if (tab === 'command') renderCommand();
 		else if (tab === 'map') renderMap();
 		else if (tab === 'shop') renderShop();
 		else if (tab === 'store') renderStore();
 		else if (tab === 'log') renderLog();
-		else if (tab === 'factories') renderFactories();
 		else if (tab === 'state') renderState();
 		else if (tab === 'industry') renderIndustry();
 		else if (tab === 'war') renderWar();
@@ -1703,7 +1782,6 @@ export const APP_JS_VIEWS = String.raw`
 		if (tab === 'shop') return !!state.shop;
 		if (tab === 'store') return !!state.me && !!state.shop;
 		if (tab === 'log') return !!state.log;
-		if (tab === 'factories') return !!state.factoryRows;
 		if (tab === 'state') return !!state.parliament || !!state.blocs;
 		if (tab === 'industry') return !!state.market;
 		if (tab === 'war') return !!state.war;
@@ -1814,6 +1892,7 @@ export const APP_JS_VIEWS = String.raw`
 	}
 
 	function loadTab(tab, force) {
+		if (tab === 'factories') tab = 'industry';
 		if (!force && hasData(tab)) {
 			renderTab(tab);
 			return Promise.resolve();
@@ -1821,15 +1900,15 @@ export const APP_JS_VIEWS = String.raw`
 		panels[tab].innerHTML = skeletonPanel(tab);
 		state.err[tab] = null;
 		var job;
-		if (tab === 'command') job = Promise.all([fetchMe(), fetchCountries().catch(function () {})]);
+		if (tab === 'command')
+			job = Promise.all([fetchMe(), fetchCountries().catch(function () {}), fetchTaxPreview().catch(function () { state.taxPreview = null; })]);
 		else if (tab === 'map') job = fetchCountries();
 		else if (tab === 'shop') job = fetchShop();
 		else if (tab === 'store') job = Promise.all([fetchMe(), fetchShop()]);
 		else if (tab === 'log') job = fetchLog();
-		else if (tab === 'factories') job = Promise.all([fetchFactories(), fetchIndustry().catch(function () {})]);
 		else if (tab === 'state') job = fetchState();
-		else if (tab === 'industry') job = fetchIndustry();
-		else if (tab === 'war') job = fetchWar();
+		else if (tab === 'industry') job = Promise.all([fetchIndustry(), fetchFactories()]);
+		else if (tab === 'war') job = Promise.all([fetchWar(), fetchDeclarations().catch(function () {})]);
 		else if (tab === 'events') job = fetchEvents();
 		else if (tab === 'battles') job = fetchBattles();
 		else job = fetchBoard();

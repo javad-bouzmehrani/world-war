@@ -14,16 +14,19 @@ import {
 	getItem,
 } from '../config';
 import { findCountry, findPlayer, listInventory, type CountryRow, type MissileLaunch, type PlayerRow } from '../db';
-import { allyInterceptors, allianceMates, betrayAlliance } from './alliance';
+import { allyInterceptors, allianceMates, betrayAlliance, sameAlliance } from './alliance';
 import { badRequest, forbidden, notFound, tooManyRequests } from '../http/errors';
 import {
 	ATTACK_STANDING_COST,
 	DECLARED_WAR_STANDING_COST,
 	SURPRISE_ATTACK_STANDING_COST,
+	SURPRISE_TRUST_COST,
+	WAR_DECLARATION_NOTICE_SECONDS,
 	TRUST_HOSTILE_THRESHOLD,
 } from '../config';
 import { NEUTRAL_EFFECTS, applyPct } from './country-effects';
 import { changeWorldStanding, relationOf, setAtWar, setTrust } from './diplomacy';
+import { declarationFor } from './declarations';
 import { accrueIncome, projectedIntegrity } from './economy';
 import { countryPoint, greatCircleKm, type GeoPoint } from './logistics';
 import { activeNews, newsEffectsFor, spawnNews } from './news';
@@ -135,7 +138,14 @@ async function isSurpriseAttack(db: D1Database, attackerCountryId: string, targe
 }
 
 /** Declaring war makes the state of war official before the first missile flies. */
-export async function declareWar(db: D1Database, player: PlayerRow, attackerCountryId: string, targetId: string, now: number): Promise<void> {
+export async function declareWar(
+	db: D1Database,
+	player: PlayerRow,
+	attackerCountryId: string,
+	targetId: string,
+	now: number,
+	options: { penaliseTrust?: boolean } = {},
+): Promise<void> {
 	await relationOf(db, attackerCountryId, targetId, now);
 	await setAtWar(db, attackerCountryId, targetId, true, now);
 	await db.prepare('UPDATE countries SET war_with = ? WHERE id = ?').bind(targetId, attackerCountryId).run();
@@ -145,7 +155,17 @@ export async function declareWar(db: D1Database, player: PlayerRow, attackerCoun
 		.prepare("UPDATE diplomacy_treaties SET status = 'broken', broken_at = ?, broken_by = ? WHERE status = 'active' AND ((a_id = ? AND b_id = ?) OR (a_id = ? AND b_id = ?))")
 		.bind(now, attackerCountryId, attackerCountryId, targetId, targetId, attackerCountryId)
 		.run();
-	await setTrust(db, attackerCountryId, targetId, TRUST_HOSTILE_THRESHOLD, now);
+	// A formal declaration is honest: it costs no trust. Only a sneak attack does.
+	if (options.penaliseTrust !== false) await setTrust(db, attackerCountryId, targetId, TRUST_HOSTILE_THRESHOLD, now);
+}
+
+/** Takes trust away from a relation, never below the floor. */
+export async function shrinkTrust(db: D1Database, aId: string, bId: string, points: number, now: number): Promise<void> {
+	const row = await db
+		.prepare('SELECT trust FROM diplomacy_relations WHERE observer_id = ? AND subject_id = ?')
+		.bind(aId, bId)
+		.first<{ trust: number }>();
+	await setTrust(db, aId, bId, (row?.trust ?? 0) - Math.abs(points), now);
 }
 
 export interface BattleOutcome {
@@ -255,20 +275,39 @@ export async function launchAttack(
 	if (country.owner_id === attacker.id) throw forbidden('You cannot attack a country you own');
 	const defenderId = country.owner_id;
 
-	// Diplomacy decides how the world reads this strike. An attack on a country
-	// at war with you is war; a strike on a neutral with no declaration is a
-	// surprise attack, and the world remembers it.
+	// A formal declaration starts a one-day clock; until it runs out nobody may
+	// fire. Firing without a declaration is a surprise attack.
 	const attackerCountry = attacker.capital_country_id;
 	if (!attackerCountry) throw badRequest('Choose a country before launching missiles');
-	const surprise = request.declared === true ? false : await isSurpriseAttack(db, attackerCountry, country.id);
+	const declaration = await declarationFor(db, attackerCountry, country.id, now);
+	if (!declaration && request.declared === true) {
+		throw badRequest('اول اعلام جنگ رسمی بفرست؛ حمله ۲۴ ساعت بعد از اعلام آزاد می‌شود.', {
+			field: 'declared',
+			noticeSeconds: WAR_DECLARATION_NOTICE_SECONDS,
+		});
+	}
+	if (declaration && !declaration.ready) {
+		throw badRequest(`اعلام جنگ ثبت شده؛ ${declaration.secondsLeft} ثانیه تا پایان مهلت ۲۴ ساعته مانده.`, {
+			field: 'declared',
+			secondsLeft: declaration.secondsLeft,
+			readyAt: declaration.readyAt,
+		});
+	}
+	const surprise = !declaration && (await isSurpriseAttack(db, attackerCountry, country.id));
 
 	if (defenderId) {
-		if (request.declared === true) {
-			await declareWar(db, attacker, attackerCountry, country.id, now);
+		if (declaration) {
+			// Honest war: the declaration already made it official and free.
+			await declareWar(db, attacker, attackerCountry, country.id, now, { penaliseTrust: false });
 			await changeWorldStanding(db, attacker.id, -DECLARED_WAR_STANDING_COST, now);
 		} else if (surprise) {
-			// The world remembers a sneak attack longer than the war itself.
+			// The world remembers a sneak attack longer than the war itself, and so
+			// does the country that was hit — unless it was an ally, which is billed
+			// as betrayal instead.
 			await changeWorldStanding(db, attacker.id, -SURPRISE_ATTACK_STANDING_COST, now);
+			if (!(await sameAlliance(db, attackerCountry, country.id))) {
+				await shrinkTrust(db, attackerCountry, country.id, SURPRISE_TRUST_COST, now);
+			}
 		} else {
 			await changeWorldStanding(db, attacker.id, -ATTACK_STANDING_COST, now);
 		}

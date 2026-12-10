@@ -124,7 +124,6 @@ ${style}
 		<section id="panel-board" class="screen" role="tabpanel" aria-labelledby="tab-board" tabindex="0" hidden></section>
 		<section id="panel-store" class="screen" role="tabpanel" aria-labelledby="tab-store" tabindex="0" hidden></section>
 		<section id="panel-log" class="screen" role="tabpanel" aria-labelledby="tab-log" tabindex="0" hidden></section>
-		<section id="panel-factories" class="screen" role="tabpanel" aria-labelledby="tab-factories" tabindex="0" hidden></section>
 	</div>
 </main>
 
@@ -142,7 +141,7 @@ ${style}
 	</button>
 	<button class="dock__item" id="tab-war" type="button" role="tab" aria-selected="false" aria-controls="panel-war" data-tab="war" tabindex="-1">
 		<span class="dock__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 5 13.5h5.5L9 21l8-10.5h-5.5z"/></svg></span>
-		<span class="dock__label">جنگ</span>
+		<span class="dock__label">حمله زمینی</span>
 	</button>
 	<button class="dock__item dock__item--strike" id="tab-map" type="button" role="tab" aria-selected="false" aria-controls="panel-map" data-tab="map" tabindex="-1">
 		<span class="dock__strike" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/><circle cx="12" cy="12" r="2.2"/></svg></span>
@@ -176,10 +175,10 @@ ${style}
 			<b>انبار</b>
 			<span>موشک، سیلو و تجهیزات</span>
 		</button>
-		<button class="more__tile" id="tab-factories" type="button" data-go="factories" aria-controls="panel-factories">
-			<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20V10l5 3V9l5 3V8l5 3v9z"/><path d="M3 20h18M7 16h2M12 16h2M17 16h2"/></svg>
-			<b>کارخانه‌ها</b>
-			<span>مواد اولیه، تولید روزانه و نرخ</span>
+		<button class="more__tile" id="tab-industry" type="button" data-go="industry" aria-controls="panel-industry">
+			<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 20.5V11l5 3V9.5l5 3V7l6.5 4v9.5z"/><path d="M3.5 20.5h17"/></svg>
+			<b>کارخانه و معدن</b>
+			<span>ساخت کارخانه، مواد اولیه و خط تولید</span>
 		</button>
 		<button class="more__tile" id="tab-log" type="button" data-go="log" aria-controls="panel-log">
 			<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.5h11l3.5 3.5v13.5H5z"/><path d="M9 9h6M9 12.5h6M9 16h4"/></svg>
@@ -189,12 +188,7 @@ ${style}
 		<button class="more__tile" id="tab-state" type="button" data-go="state" aria-controls="panel-state">
 			<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 9.5 12 4l8.5 5.5"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20.5h18"/></svg>
 			<b>دولت</b>
-			<span>مجلس، قوانین، اتحاد و جبهه‌ها</span>
-		</button>
-		<button class="more__tile" id="tab-industry" type="button" data-go="industry" aria-controls="panel-industry">
-			<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 20.5V11l5 3V9.5l5 3V7l6.5 4v9.5z"/><path d="M3.5 20.5h17"/></svg>
-			<b>صنعت</b>
-			<span>معدن، کارخانه و خط تولید</span>
+			<span>اتحاد و پیمان‌ها</span>
 		</button>
 		<button class="more__tile" id="tab-events" type="button" data-go="events" aria-controls="panel-events">
 			<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5.5h15v13h-15z"/><path d="M7.5 9.5h9M7.5 13h9M7.5 16.5h5"/></svg>
