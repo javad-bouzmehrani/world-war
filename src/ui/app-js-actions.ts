@@ -505,6 +505,24 @@ export const APP_JS_ACTIONS = String.raw`
 		if (hint) hint.textContent = KIND_HINTS[kind] || '';
 	}
 
+	document.addEventListener('input', function (event) {
+		var node = event.target;
+		if (!node || node.id !== 'tax-rate') return;
+		var cents = Number(node.value);
+		if (!Number.isFinite(cents)) return;
+		state.taxDraft = cents;
+		var readout = document.getElementById('tax-readout');
+		if (readout) readout.textContent = fmt.format(cents) + '٪';
+		if (state.taxTimer) clearTimeout(state.taxTimer);
+		state.taxTimer = setTimeout(function () {
+			fetchTaxPreview(cents)
+				.then(function () {
+					if (state.tab === 'state') renderState();
+				})
+				.catch(function () {});
+		}, 220);
+	});
+
 	document.addEventListener('click', function (event) {
 		var node = event.target && event.target.closest
 			? event.target.closest('[data-action], [data-go], [role="tab"], [data-dock], [data-more-close]')
@@ -913,9 +931,22 @@ export const APP_JS_ACTIONS = String.raw`
 		if (action === 'tax-save') {
 			var rate = document.getElementById('tax-rate');
 			if (!rate) return;
-			mutate('/policy/tax', { cents: Number(rate.value) }, 'نرخ مالیات ذخیره شد')
-				.then(function () { return Promise.all([fetchMe(), fetchState()]); })
+			var savedCents = Number(rate.value);
+			mutate('/policy/tax', { cents: savedCents }, 'نرخ مالیات ثبت شد')
+				.then(function () {
+					state.taxDraft = null;
+					return Promise.all([fetchMe(), fetchState(), fetchTaxPreview(savedCents)]);
+				})
 				.then(renderState);
+			return;
+		}
+		if (action === 'tax-pick') {
+			var pick = Number(node.getAttribute('data-cents'));
+			if (!Number.isFinite(pick)) return;
+			state.taxDraft = pick;
+			fetchTaxPreview(pick)
+				.then(renderState)
+				.catch(function () { renderState(); });
 			return;
 		}
 		if (action === 'ground-launch') {

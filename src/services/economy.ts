@@ -22,6 +22,31 @@ import { capitalProfile, type CountryProfile } from './profiles';
 import { lawBonus, payTributes, tickStatecraft, type LawBonus, type TributeRun } from './statecraft';
 import { NO_WAR_EFFECTS, tributeOf, warEffectsFor, type WarEffects } from './war';
 
+/**
+ * What the collector takes in one day at a given rate. Pure on purpose: the tax
+ * screen asks the same question for a rate that is not saved yet, and the answer
+ * has to be the arithmetic the treasury will run tomorrow, not an estimate.
+ */
+export function dailyTaxTake(input: {
+	population: number;
+	cents: number;
+	/** Null when the country keeps no people sheet: the mood does not scale the take. */
+	happiness: number | null;
+	effectsTaxPct: number;
+	newsTaxPct: number;
+	sanctionsTaxPct: number;
+	warTaxPct: number;
+	lawsTaxPct: number;
+}): number {
+	const base = Math.round((input.population * input.cents) / 100);
+	const taxed = applyPct(applyPct(base, input.effectsTaxPct), input.newsTaxPct);
+	if (input.happiness === null) return applyPct(taxed, input.lawsTaxPct);
+	return Math.round(
+		(applyPct(applyPct(applyPct(taxed, input.sanctionsTaxPct), input.warTaxPct), input.lawsTaxPct) * input.happiness) /
+			HAPPINESS_START,
+	);
+}
+
 export interface ConsumptionLine {
 	commodity: string;
 	nameFa: string;
@@ -173,14 +198,18 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 		),
 		laws.incomePct,
 	);
-	const taxBase = profile ? Math.round((population * player.tax_rate_cents) / 100) : 0;
-	const taxed = applyPct(applyPct(taxBase, effects.taxPct), news.taxPct ?? 0);
-	const taxPerDay = people
-		? Math.round(
-				(applyPct(applyPct(applyPct(taxed, sanctions.taxPct), war.taxPct), laws.taxPct) * people.happiness) /
-					HAPPINESS_START,
-			)
-		: applyPct(taxed, laws.taxPct);
+	const taxPerDay = profile
+		? dailyTaxTake({
+				population,
+				cents: player.tax_rate_cents,
+				happiness: people ? people.happiness : null,
+				effectsTaxPct: effects.taxPct,
+				newsTaxPct: news.taxPct ?? 0,
+				sanctionsTaxPct: sanctions.taxPct,
+				warTaxPct: war.taxPct,
+				lawsTaxPct: laws.taxPct,
+			})
+		: 0;
 	// The ground itself pays: oil, gas, wheat, gold and rare earths go abroad.
 	const exportPerDay = profile && population > 0 ? await exportIncomePerDay(db, profile, population) : 0;
 	const upkeepPerDay = applyPct(

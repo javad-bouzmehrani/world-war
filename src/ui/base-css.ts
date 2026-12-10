@@ -272,6 +272,11 @@ select.input { appearance: none; padding-inline-end: var(--s6); }
 .chip--ok { background: var(--ok-soft); border-color: rgba(61, 220, 151, 0.35); color: var(--ok); }
 .chip--warn { background: var(--warn-soft); border-color: rgba(255, 194, 75, 0.35); color: var(--warn); }
 .chip--danger { background: var(--danger-soft); border-color: rgba(255, 92, 122, 0.35); color: var(--danger); }
+.chip--active { background: var(--accent-soft); border-color: rgba(255, 107, 44, 0.5); color: var(--accent-strong); }
+.chiprow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--s3); }
+.chiprow .chip { cursor: pointer; font-family: inherit; }
+.stat__note { display: block; font-size: 11px; color: var(--faint); margin-top: 2px; }
+.stats--stack { grid-template-columns: minmax(0, 1fr); }
 
 .bar {
 	position: relative;

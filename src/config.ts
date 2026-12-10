@@ -449,7 +449,12 @@ export const HAPPINESS_START = 50;
 export const HAPPINESS_DRIFT_PER_DAY = 6;
 export const HAPPINESS_REVOLT_AT = 15;
 export const REVOLT_INTEGRITY_PER_DAY = 60;
-export const TAX_UNHAPPINESS_PER_CENT = 6;
+/**
+ * Mood points the people lose for every cent of tax above the base rate. At 0.6
+ * the whole slider is a real choice: a light rate costs a few points, the top of
+ * the range costs a country its patience, and nothing is free or instantly fatal.
+ */
+export const TAX_UNHAPPINESS_PER_CENT = 0.6;
 export const INFLATION_UNHAPPINESS_PER_100BP = 3;
 /** Share of the population killed per full integrity bar of damage. */
 export const CIVILIAN_CASUALTY_SHARE = 0.004;

@@ -1174,6 +1174,14 @@ export const APP_JS_VIEWS = String.raw`
 	var RESOLUTION_STATUS = { voting: 'در رأی‌گیری', passed: 'تصویب شد', vetoed: 'وتو شد', failed: 'رد شد', expired: 'منقضی' };
 
 	// -------------------------------------------------------------- economy
+	function fetchTaxPreview(cents) {
+		var query = Number.isFinite(Number(cents)) ? '?cents=' + encodeURIComponent(Number(cents)) : '';
+		return api('/policy/tax' + query).then(function (data) {
+			state.taxPreview = data;
+			return data;
+		});
+	}
+
 	function economyBody() {
 		var data = state.economy;
 		if (!data) return skeletonRows(3);
@@ -1181,6 +1189,40 @@ export const APP_JS_VIEWS = String.raw`
 		var market = data.market || { inflationBp: 0, items: [] };
 		var people = data.people || null;
 		var taxCents = state.me ? state.me.taxRateCents : 0;
+		var taxDraft = state.taxDraft === null || state.taxDraft === undefined ? taxCents : state.taxDraft;
+		var taxView = state.taxPreview || null;
+		var taxBracket = taxView ? taxView.bracket : null;
+		var taxDelta = taxView ? taxView.deltaPerDay : 0;
+		var taxDrop = taxView ? taxView.moodDrop : 0;
+		var brackets = (taxView && taxView.brackets) || [];
+		var bracketChips = brackets
+			.map(function (bracket) {
+				var active = taxView && taxView.bracket && taxView.bracket.id === bracket.id;
+				return (
+					'<button class="chip' + (active ? ' chip--active' : '') + '" type="button" data-action="tax-pick" data-cents="' +
+					Math.round((bracket.fromCents + bracket.toCents) / 2) + '" title="' + esc(bracket.noteFa) + '">' + esc(bracket.labelFa) + '</button>'
+				);
+			})
+			.join('');
+		var taxCard =
+			'<section class="card" id="tax-card"><div class="card__head"><h2>مالیات</h2>' +
+			badge(taxBracket ? esc(taxBracket.labelFa) : 'نرخ فعلی', taxDrop > 0 ? 'warn' : null) +
+			'</div>' +
+			'<p class="muted">مالیات از هر نفر در روز گرفته می‌شود. هر پله بالاتر خزانه را پرتر و رضایت مردم را پایین‌تر می‌برد؛ هزینه‌اش را قبل از ثبت ببین.</p>' +
+			'<label class="label" for="tax-rate">نرخ مالیات: <strong id="tax-readout">' + fmt.format(taxDraft) + '٪</strong></label>' +
+			'<input class="range" id="tax-rate" type="range" min="0" max="' + (taxView ? taxView.maxCents : 100) + '" step="1" value="' + taxDraft + '" data-tax-range />' +
+			'<div class="chiprow">' + bracketChips + '</div>' +
+			'<div class="stats stats--stack">' +
+			'<div class="stat"><span class="stat__label">درآمد مالیات روزانه</span><strong>' + money(taxView ? taxView.taxPerDay : state.me ? state.me.taxPerDay : 0) + '</strong>' +
+			(taxDelta === 0 ? '' : '<span class="stat__note">' + (taxDelta > 0 ? '+' : '') + money(taxDelta) + ' نسبت به نرخ فعلی</span>') + '</div>' +
+			'<div class="stat"><span class="stat__label">رضایت هدف (متعادل می‌شود)</span><strong>' + fmt.format(taxView ? taxView.moodNow : 0) + ' → ' + fmt.format(taxView ? taxView.moodAfter : 0) + '</strong></div>' +
+			'<div class="stat"><span class="stat__label">افت رضایت</span><strong class="' + (taxDrop > 0 ? 'warn' : '') + '">' + (taxDrop > 0 ? '−' + fmt.format(taxDrop) : 'بدون افت') + '</strong></div>' +
+			'</div>' +
+			'<div class="row__meta">هر ۱٪ مالیات حدود ' + fmt.format(taxView ? taxView.moodPerCent : 6) + ' واحد رضایت می‌گیرد' +
+			(taxView && taxView.moodAfter <= 0 && taxView.cents > 0 ? ' · رضایت به کف صفر رسیده؛ نرخ بالاتر فقط مردم را می‌رنجاند' : '') +
+			(taxBracket ? ' · ' + esc(taxBracket.noteFa) : '') + '</div>' +
+			'<div class="form-row"><button class="btn btn--primary" type="button" data-action="tax-save">ثبت نرخ</button>' +
+			'<button class="btn btn--ghost" type="button" data-action="tax-pick" data-cents="2">نرخ پایه</button></div></section>';
 		var quotes = (market.items || []).slice(0, 8).map(function (row) {
 			var item = null;
 			var shop = state.shop || [];
@@ -1227,11 +1269,7 @@ export const APP_JS_VIEWS = String.raw`
 			'<div class="form-row"><input class="input" id="loan-amount" type="number" min="1" step="1000000" placeholder="مبلغ به دلار" aria-label="مبلغ وام" />' +
 			'<button class="btn btn--primary" type="button" data-action="loan-borrow">وام</button>' +
 			'<button class="btn btn--ghost" type="button" data-action="loan-repay">بازپرداخت</button></div></section>' +
-			'<section class="card"><div class="card__head"><h2>مالیات</h2>' + badge(fmt.format(taxCents / 100) + ' سنت به ازای هر نفر', null) + '</div>' +
-			'<label class="label" for="tax-rate">نرخ مالیات روزانه هر نفر</label>' +
-			'<input class="range" id="tax-rate" type="range" min="0" max="200" step="5" value="' + taxCents + '" data-tax-range />' +
-			'<div class="row__meta">درآمد مالیات روزانه: ' + money(state.me ? state.me.taxPerDay : 0) + '</div>' +
-			'<button class="btn btn--primary btn--block" type="button" data-action="tax-save">ذخیره نرخ</button></section>' +
+			taxCard +
 			basketCard +
 			peopleCard +
 			'<section class="card"><div class="card__head"><h2>تورم و بازار</h2>' + badge('تورم ' + fmt.format((market.inflationBp || 0) / 100) + '٪', 'warn') + '</div>' +
@@ -1722,7 +1760,8 @@ export const APP_JS_VIEWS = String.raw`
 			api('/diplomacy').then(function (data) { state.diplomacy = data; }).catch(function () { state.diplomacy = null; }),
 			api('/bank').then(function (data) { state.bank = data; }).catch(function () { state.bank = null; }),
 			api('/market').then(function (data) { state.marketQuotes = data; }).catch(function () { state.marketQuotes = null; }),
-			api('/people').then(function (data) { state.people = data; }).catch(function () { state.people = null; })
+			api('/people').then(function (data) { state.people = data; }).catch(function () { state.people = null; }),
+			fetchTaxPreview().catch(function () { state.taxPreview = null; })
 		]).then(function () {
 			if (!state.economy) state.economy = {};
 			state.economy.bank = state.bank || {};

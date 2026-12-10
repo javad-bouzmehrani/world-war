@@ -219,7 +219,7 @@ export const APP_CSS = String.raw`
 
 .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); margin-top: var(--s4); }
 .stat { padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-sm); background: rgba(255, 255, 255, 0.02); }
-.stat__label { font-size: 11px; color: var(--faint); }
+.stat__label { display: block; font-size: 11px; color: var(--faint); }
 .stat__value { font-family: var(--font-data); font-size: var(--fs-lg); font-weight: 700; line-height: 1.3; }
 
 @media (min-width: 720px) {

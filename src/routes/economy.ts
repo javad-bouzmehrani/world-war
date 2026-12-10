@@ -12,6 +12,7 @@ import { loanStatus, repayLoan, takeLoan } from '../services/bank';
 import { accrueIncome } from '../services/economy';
 import { marketQuotes } from '../services/market';
 import { buildPlayerView } from '../services/players';
+import { taxPreview } from '../services/taxes';
 
 export function registerEconomyRoutes(router: Router): void {
 	router.get('/api/market', async (c) => json(await marketQuotes(c.env.DB, Math.floor(Date.now() / 1000))));
@@ -44,6 +45,17 @@ export function registerEconomyRoutes(router: Router): void {
 		return json(result);
 	});
 
+	// What a rate would do before it is saved: the take per day and the mood the
+	// people settle at, so the slider can show the cost of every step.
+	router.get('/api/policy/tax', async (c) => {
+		const player = await requirePlayer(c);
+		const now = Math.floor(Date.now() / 1000);
+		const raw = c.url.searchParams.get('cents');
+		const asked = raw === null ? NaN : Number(raw);
+		const cents = Number.isFinite(asked) ? asked : player.tax_rate_cents;
+		return json(await taxPreview(c.env.DB, player, cents, now));
+	});
+
 	router.post('/api/policy/tax', async (c) => {
 		const player = await requirePlayer(c);
 		const body = requireObject(c.body);
@@ -52,6 +64,11 @@ export function registerEconomyRoutes(router: Router): void {
 
 		await c.env.DB.prepare('UPDATE players SET tax_rate_cents = ? WHERE id = ?').bind(cents, player.id).run();
 		const view = await buildPlayerView(c.env.DB, { ...player, tax_rate_cents: cents }, now);
-		return json({ taxRateCents: view.taxRateCents, taxPerDay: view.taxPerDay, incomePerDay: view.incomePerDay });
+		return json({
+			taxRateCents: view.taxRateCents,
+			taxPerDay: view.taxPerDay,
+			incomePerDay: view.incomePerDay,
+			preview: await taxPreview(c.env.DB, { ...player, tax_rate_cents: cents }, cents, now),
+		});
 	});
 }
