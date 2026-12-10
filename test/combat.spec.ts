@@ -251,16 +251,46 @@ describe('missiles in the air', () => {
 		expect(hypersonic.body.flightSeconds).toBeLessThan(cruise.body.flightSeconds);
 	});
 
-	it('flies fast enough to watch: an intercontinental salvo lands in minutes', async () => {
+	it('flies at its airframe speed: a salvo lands within minutes', async () => {
 		const { attacker } = await twoPlayers();
 		await buy(attacker.token, 'missile_2', 1);
 		const shot = await fire(attacker.token, 'japan', 'missile_2', 1);
 		expect(shot.status).toBe(201);
 		expect(shot.body.distanceKm).toBeGreaterThan(2_000);
-		// The airframe table says 135 km/s; the flight clock runs three times faster.
+		// The airframe table decides the flight: 135 km/s carries this salvo in under a minute.
 		expect(shot.body.flightSeconds).toBeLessThanOrEqual(300);
 		expect(shot.body.flightSeconds).toBeGreaterThanOrEqual(4);
 		expect(shot.body.arriveAt - shot.body.launchedAt).toBe(shot.body.flightSeconds);
+	});
+
+	it('takes at least half a minute from America to China', async () => {
+		const american = await join('American', 'united-states');
+		await buy(american.token, 'missile_3', 1); // Fattah-2: the fastest bird on the shelf
+		const shot = await fire(american.token, 'china', 'missile_3', 1);
+		expect(shot.body.distanceKm).toBeGreaterThan(9_000);
+		expect(shot.body.flightSeconds).toBeGreaterThanOrEqual(30);
+	});
+
+	it('aims a strike at the site it was fired at, not at the country middle', async () => {
+		const { attacker } = await twoPlayers();
+		await buy(attacker.token, 'missile_1', 1);
+		const site = await env.DB.prepare(
+			'SELECT id, lat, lon FROM country_assets WHERE country_id = ? AND lat IS NOT NULL ORDER BY id LIMIT 1',
+		)
+			.bind('japan')
+			.first<{ id: string; lat: number; lon: number }>();
+		expect(site).toBeTruthy();
+
+		const launch = await api('/api/attacks', {
+			method: 'POST',
+			token: attacker.token,
+			body: { countryId: 'japan', missiles: [{ itemId: 'missile_1', quantity: 1 }], targets: [{ assetId: site!.id }] },
+		});
+		expect(launch.status).toBe(201);
+
+		const view = await api('/api/attacks', { token: attacker.token });
+		expect(view.body.missiles[0].toLat).toBeCloseTo(site!.lat, 5);
+		expect(view.body.missiles[0].toLon).toBeCloseTo(site!.lon, 5);
 	});
 
 	it('does not let an old salvo bomb the country it now owns', async () => {

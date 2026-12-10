@@ -520,6 +520,8 @@ export const APP_JS_GLOBE = String.raw`
 	var GLOBE_LAYER_REFRESH_MS = 20000;
 	/** Missiles fly in seconds: their list is small and polled this often. */
 	var GLOBE_MISSILE_REFRESH_MS = 4000;
+	/** How long the fireball of a landing stays on the map, then the salvo is gone. */
+	var GLOBE_BLAST_SECONDS = 2.2;
 
 	var layer = {
 		data: null,
@@ -894,43 +896,49 @@ export const APP_JS_GLOBE = String.raw`
 		ctx.lineJoin = 'round';
 		ctx.lineCap = 'round';
 		if (kind === 'missile') {
-			// A warhead in flight: sharp nose, dark body, two fins and a flame
-			// that burns in the colour of whoever launched it.
+			// A warhead in flight: a slim dart with swept fins, a white-hot nose and
+			// a short flame, lit by a soft glow so it reads on both map colours.
 			var flame = tint || '#fbbf24';
 			ctx.beginPath();
-			ctx.moveTo(6.6, 0);
-			ctx.lineTo(1.4, 2.1);
-			ctx.lineTo(-3.4, 2.1);
-			ctx.lineTo(-3.4, -2.1);
-			ctx.lineTo(1.4, -2.1);
-			ctx.closePath();
-			ctx.fillStyle = '#1c1208';
-			ctx.fill();
-			ctx.strokeStyle = flame;
-			ctx.lineWidth = 0.8;
-			ctx.stroke();
-			ctx.beginPath();
-			ctx.moveTo(-1.4, 2.1);
-			ctx.lineTo(-3.8, 4.1);
-			ctx.lineTo(-3.8, 2.1);
-			ctx.moveTo(-1.4, -2.1);
-			ctx.lineTo(-3.8, -4.1);
-			ctx.lineTo(-3.8, -2.1);
-			ctx.closePath();
-			ctx.fillStyle = flame;
-			ctx.fill();
-			ctx.beginPath();
-			ctx.moveTo(-3.4, -1.1);
-			ctx.lineTo(-8.4, 0);
-			ctx.lineTo(-3.4, 1.1);
-			ctx.closePath();
-			ctx.globalAlpha = 0.75;
+			ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
+			ctx.globalAlpha = 0.18;
 			ctx.fillStyle = flame;
 			ctx.fill();
 			ctx.globalAlpha = 1;
 			ctx.beginPath();
-			ctx.arc(5.4, 0, 0.7, 0, Math.PI * 2);
+			ctx.moveTo(-2.1, -0.65);
+			ctx.lineTo(-4.6, 0);
+			ctx.lineTo(-2.1, 0.65);
+			ctx.closePath();
+			ctx.globalAlpha = 0.8;
 			ctx.fillStyle = flame;
+			ctx.fill();
+			ctx.globalAlpha = 1;
+			ctx.beginPath();
+			ctx.moveTo(3.4, 0);
+			ctx.lineTo(0.5, 1.05);
+			ctx.lineTo(-2.1, 1.05);
+			ctx.lineTo(-2.1, -1.05);
+			ctx.lineTo(0.5, -1.05);
+			ctx.closePath();
+			ctx.fillStyle = '#221607';
+			ctx.fill();
+			ctx.strokeStyle = flame;
+			ctx.lineWidth = 0.6;
+			ctx.stroke();
+			ctx.beginPath();
+			ctx.moveTo(-1.2, 1.05);
+			ctx.lineTo(-2.3, 2.0);
+			ctx.lineTo(-2.3, 1.05);
+			ctx.moveTo(-1.2, -1.05);
+			ctx.lineTo(-2.3, -2.0);
+			ctx.lineTo(-2.3, -1.05);
+			ctx.closePath();
+			ctx.fillStyle = flame;
+			ctx.fill();
+			ctx.beginPath();
+			ctx.arc(2.7, 0, 0.55, 0, Math.PI * 2);
+			ctx.fillStyle = '#fff7d6';
 			ctx.fill();
 		} else if (kind === 'sea') {
 			ctx.beginPath();
@@ -1099,24 +1107,60 @@ export const APP_JS_GLOBE = String.raw`
 		}
 	}
 
+	/** Where a salvo is aimed: the site the server named, else the country's middle. */
+	function globeStrikeTarget(strike) {
+		if (typeof strike.toLat === 'number' && typeof strike.toLon === 'number') {
+			return [(strike.toLon * Math.PI) / 180, (strike.toLat * Math.PI) / 180];
+		}
+		return globeAnchorOf(strike.to.id);
+	}
+
+	/** A landing: a hot core, an expanding ring and a puff that fades away. */
+	function globeBlast(ctx, x, y, age, size, color) {
+		var life = Math.max(0, Math.min(1, age / GLOBE_BLAST_SECONDS));
+		var grow = 0.35 + life * 0.85;
+		ctx.save();
+		ctx.globalAlpha = 1 - life * life;
+		ctx.beginPath();
+		ctx.arc(x, y, size * grow, 0, Math.PI * 2);
+		ctx.fillStyle = 'rgba(255, 241, 200, 0.85)';
+		ctx.fill();
+		ctx.beginPath();
+		ctx.arc(x, y, size * (grow + 0.4), 0, Math.PI * 2);
+		ctx.strokeStyle = color;
+		ctx.lineWidth = Math.max(1, size * 0.2 * (1 - life));
+		ctx.stroke();
+		ctx.restore();
+	}
+
 	/**
 	 * Missiles on the map: a dashed great-circle from the silo to the target,
 	 * with the warhead where it is right now and a short smoke tail behind it.
+	 * A warhead that has arrived is gone; only its fireball stays for a moment.
 	 */
 	function globeMissiles(ctx, cx, cy, radius, nowSec) {
 		if (!layer.filters.missiles) return;
 		var list = (layer.data && layer.data.missiles) || [];
+		var icon = Math.max(0.9, radius / 200);
+		var blast = Math.max(9, radius * 0.045);
 		for (var i = 0; i < list.length; i++) {
 			var strike = list[i];
 			var from = globeAnchorOf(strike.from.id);
-			var to = globeAnchorOf(strike.to.id);
+			var to = globeStrikeTarget(strike);
 			if (!from || !to) continue;
 			var lane = globeLaneOf({}, from, to);
+			var color = strike.incoming && !strike.own ? '#f87171' : '#fbbf24';
+			if (strike.resolved || nowSec >= strike.arriveAt) {
+				var age = Math.max(0, nowSec - strike.arriveAt);
+				if (age > GLOBE_BLAST_SECONDS) continue;
+				var hit = globeLaneXY(lane, 1, radius, cx, cy);
+				if (hit) globeBlast(ctx, hit[0], hit[1], age, blast, color);
+				continue;
+			}
 			var span = strike.arriveAt - strike.launchedAt;
 			var t = span > 0 ? (nowSec - strike.launchedAt) / span : 1;
 			t = Math.max(0, Math.min(1, t));
-			var color = strike.incoming && !strike.own ? '#f87171' : '#fbbf24';
-			globePathLane(ctx, lane, t, radius, cx, cy, 1.4, color, [2, 3], 0.8);
+			globePathLane(ctx, lane, t, radius, cx, cy, 1.2, color, [2, 3], 0.7);
 			var point = globeLaneXY(lane, t, radius, cx, cy);
 			if (!point) continue;
 			var ahead = globeLaneXY(lane, Math.min(1, t + 0.01), radius, cx, cy);
@@ -1133,7 +1177,7 @@ export const APP_JS_GLOBE = String.raw`
 				ctx.stroke();
 			}
 			ctx.restore();
-			globeSprite(ctx, 'missile', point[0], point[1], heading, Math.max(0.85, radius / 155), color);
+			globeSprite(ctx, 'missile', point[0], point[1], heading, icon, color);
 		}
 	}
 

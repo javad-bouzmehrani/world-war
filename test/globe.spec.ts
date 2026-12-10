@@ -455,4 +455,14 @@ describe('globe geometry', () => {
 		expect(APP_JS_GLOBE).toContain("globeSprite(ctx, 'missile'");
 		expect(APP_JS_GLOBE).toContain('GLOBE_MISSILE_REFRESH_MS = 4000');
 	});
+
+	it('lands the missile on its aim point and leaves a fireball, not a parked rocket', () => {
+		expect(APP_JS_GLOBE).toContain('function globeBlast(');
+		expect(APP_JS_GLOBE).toContain('GLOBE_BLAST_SECONDS');
+		expect(APP_JS_GLOBE).toContain('if (strike.resolved || nowSec >= strike.arriveAt)');
+		expect(APP_JS_GLOBE).toContain('globeStrikeTarget(strike)');
+		expect(APP_JS_GLOBE).toContain('typeof strike.toLat === ');
+		// The warhead stays small on both a phone and a wide screen.
+		expect(APP_JS_GLOBE).toContain('Math.max(0.9, radius / 200)');
+	});
 });

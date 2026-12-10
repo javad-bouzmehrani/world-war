@@ -11,9 +11,9 @@ export const ATTACK_COOLDOWN_SECONDS = 30;
 /** A strike flies: distance / missile speed, clamped so nothing lands instantly. */
 export const MISSILE_MIN_FLIGHT_SECONDS = 4;
 export const MISSILE_MAX_FLIGHT_SECONDS = 300;
-/** Missiles fly three times faster than their airframe table says: the war is
- * meant to be watchable, so an intercontinental salvo lands in minutes, not a quarter hour. */
-export const MISSILE_FLIGHT_SPEEDUP = 3;
+/** Missiles fly at the speed of their real airframe: the fastest one needs about
+ * 45 seconds to cross America to China, and a slow cruise missile takes minutes. */
+export const MISSILE_FLIGHT_SPEEDUP = 1;
 /** Used when a missile type carries no speed of its own. */
 export const DEFAULT_MISSILE_SPEED_KMPS = 120;
 export const MAX_MISSILES_PER_ATTACK = 50;

@@ -47,12 +47,26 @@ export const APP_JS_ACTIONS = String.raw`
 				: '') +
 			'</div>';
 		if (!missiles.length) {
+			var flying = 0;
+			var air = state.missiles || [];
+			for (var s = 0; s < air.length; s++) {
+				if (!air[s].own || air[s].resolved) continue;
+				for (var m = 0; m < (air[s].missiles || []).length; m++) flying += air[s].missiles[m].quantity || 0;
+			}
+			var known = !!state.shop;
+			var head = known ? 'موشکی در انبار نداری' : 'در حال خواندن انبار…';
+			var body = known
+				? '<p>بدون موشک نمی‌شود حمله کرد. از بازار موشک M1 بخر؛ ارزان‌ترین راه برای شروع.</p>'
+				: '<p>فهرست موشک‌ها و موجودی انبار در حال به‌روز شدن است.</p>';
+			if (flying > 0) {
+				body += '<p class="small muted">' + fmt.format(flying) + ' موشک تو همین حالا در پرواز است و از انبار کم شده؛ بعد از برخورد نتیجه‌اش را می‌بینی.</p>';
+			}
 			return (
 				'<div class="sheet__body">' +
 				integrityRow(country) +
 				focusButton +
-				'<div class="empty"><h3>موشکی در انبار نداری</h3>' +
-				'<p>بدون موشک نمی‌شود حمله کرد. از بازار موشک M1 بخر؛ ارزان‌ترین راه برای شروع.</p>' +
+				'<div class="empty"><h3>' + head + '</h3>' +
+				body +
 				'<button class="btn btn--primary" type="button" data-action="go-shop-from-sheet">رفتن به بازار</button></div>' +
 				'</div>'
 			);
@@ -211,12 +225,16 @@ export const APP_JS_ACTIONS = String.raw`
 		renderSheet(true);
 		// The warehouse can change a moment before this sheet opens (a purchase,
 		// a battle): re-read it, so a fresh salvo is never shown as an empty one.
-		fetchMe()
+		var catalogue = state.shop
+			? Promise.resolve()
+			: fetchShop().catch(function () {
+					state.shop = [];
+			  });
+		Promise.all([fetchMe().catch(function () {}), catalogue])
 			.then(function () {
 				if (!state.attack.country || state.attack.result) return;
 				var fresh = ownedMissiles();
-				if (!fresh.length) return;
-				state.attack.itemId = fresh[0].item.id;
+				state.attack.itemId = fresh.length ? fresh[0].item.id : null;
 				renderSheet(false);
 			})
 			.catch(function () {});

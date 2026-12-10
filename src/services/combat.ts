@@ -610,6 +610,9 @@ export interface StrikeView {
 	incoming: boolean;
 	from: { id: string; name: string; nameFa: string };
 	to: { id: string; name: string; nameFa: string };
+	/** Where the salvo is aimed on the map, in degrees: the named site when there is one. */
+	toLat: number | null;
+	toLon: number | null;
 	launchedAt: number;
 	arriveAt: number;
 	secondsLeft: number;
@@ -650,6 +653,41 @@ export async function resolveDueStrikes(db: D1Database, now: number, limit = 20)
 }
 
 /**
+ * Where a salvo is aimed: the point of the first named target that still exists,
+ * so a strike on a port lands on that port and not on the country's middle.
+ */
+async function strikeAimPoint(
+	db: D1Database,
+	targets: StrikeTargetInput[],
+	countryId: string,
+): Promise<{ lat: number; lon: number } | null> {
+	type Point = { lat: number | null; lon: number | null };
+	for (const target of targets) {
+		let row: Point | null = null;
+		if (target.assetId) {
+			row = await db
+				.prepare('SELECT lat, lon FROM country_assets WHERE id = ? AND country_id = ?')
+				.bind(target.assetId, countryId)
+				.first<Point>();
+		} else if (target.provinceId) {
+			row = await db
+				.prepare('SELECT lat, lon FROM country_provinces WHERE id = ? AND country_id = ?')
+				.bind(target.provinceId, countryId)
+				.first<Point>();
+		} else if (target.kind) {
+			row = await db
+				.prepare('SELECT lat, lon FROM country_assets WHERE country_id = ? AND kind = ? AND health > 0 ORDER BY id LIMIT 1')
+				.bind(countryId, target.kind)
+				.first<Point>();
+		}
+		if (row && typeof row.lat === 'number' && typeof row.lon === 'number') {
+			return { lat: row.lat, lon: row.lon };
+		}
+	}
+	return null;
+}
+
+/**
  * The missiles the player is allowed to see: their own salvoes, the ones
  * heading at them, and — with the reconnaissance satellite — every strike in
  * the air. Landings stay on the map for five minutes.
@@ -672,16 +710,25 @@ export async function listStrikes(db: D1Database, player: PlayerRow, now: number
 		.bind(now - 300, player.id, player.capital_country_id ?? '', seeAll ? 1 : 0)
 		.all<StrikeRow & { attacker_name: string; attacker_capital: string; from_name: string; from_name_fa: string; to_name: string; to_name_fa: string }>();
 
-	return results.map((row) => {
+	const aims = await Promise.all(
+		results.map((row) =>
+			strikeAimPoint(db, row.targets_json ? (JSON.parse(row.targets_json) as StrikeTargetInput[]) : [], row.target_country),
+		),
+	);
+
+	return results.map((row, index) => {
 		const payload = JSON.parse(row.missiles_json) as StrikePayload;
 		const names = new Map<string, number>();
 		for (const launch of payload.launches) names.set(launch.itemId, (names.get(launch.itemId) ?? 0) + launch.quantity);
+		const aim = aims[index];
 		return {
 			id: row.id,
 			own: row.attacker_id === player.id,
 			incoming: row.target_country === player.capital_country_id,
 			from: { id: row.attacker_country, name: row.from_name ?? row.attacker_country, nameFa: row.from_name_fa ?? row.attacker_country },
 			to: { id: row.target_country, name: row.to_name, nameFa: row.to_name_fa },
+			toLat: aim?.lat ?? null,
+			toLon: aim?.lon ?? null,
 			launchedAt: row.launched_at,
 			arriveAt: row.arrive_at,
 			secondsLeft: Math.max(0, row.arrive_at - now),
