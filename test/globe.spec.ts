@@ -449,4 +449,10 @@ describe('globe geometry', () => {
 		}
 		expect(map.siteAt(4, 4)).toBeNull();
 	});
+
+	it('draws an in-flight missile as a rocket with its own fast poll', () => {
+		expect(APP_JS_GLOBE).toContain("if (kind === 'missile')");
+		expect(APP_JS_GLOBE).toContain("globeSprite(ctx, 'missile'");
+		expect(APP_JS_GLOBE).toContain('GLOBE_MISSILE_REFRESH_MS = 4000');
+	});
 });

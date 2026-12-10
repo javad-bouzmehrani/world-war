@@ -518,6 +518,8 @@ export const APP_JS_GLOBE = String.raw`
 	var GLOBE_PROVINCE_MINE = '#ffd0aa';
 	var GLOBE_OCCUPIED = '#ef4444';
 	var GLOBE_LAYER_REFRESH_MS = 20000;
+	/** Missiles fly in seconds: their list is small and polled this often. */
+	var GLOBE_MISSILE_REFRESH_MS = 4000;
 
 	var layer = {
 		data: null,
@@ -557,8 +559,23 @@ export const APP_JS_GLOBE = String.raw`
 			});
 	}
 
-	function globeLayerChrome() {
-		var sat = document.getElementById('globe-sat');
+	/** Only the missiles in flight, refreshed far more often than the freight map. */
+	function globeMissileLoad() {
+		var layer = state.globeLayer;
+		if (!layer || !layer.data) return;
+		layer.missilesLoading = true;
+		api('/attacks?limit=20')
+			.then(function (war) {
+				layer.data.missiles = (war && war.missiles) || [];
+			})
+			.catch(function () {})
+			.then(function () {
+				layer.missilesAt = Date.now();
+				layer.missilesLoading = false;
+			});
+	}
+
+	function globeLayerChrome() {	var sat = document.getElementById('globe-sat');
 		var data = layer.data;
 		if (!sat) return;
 		if (!data) {
@@ -869,14 +886,53 @@ export const APP_JS_GLOBE = String.raw`
 	}
 
 	/** Small three-quarter-view sprites so a convoy reads as an object, not a dot. */
-	function globeSprite(ctx, kind, x, y, heading, scale) {
+	function globeSprite(ctx, kind, x, y, heading, scale, tint) {
 		ctx.save();
 		ctx.translate(x, y);
 		ctx.rotate(heading);
 		ctx.scale(scale, scale);
 		ctx.lineJoin = 'round';
 		ctx.lineCap = 'round';
-		if (kind === 'sea') {
+		if (kind === 'missile') {
+			// A warhead in flight: sharp nose, dark body, two fins and a flame
+			// that burns in the colour of whoever launched it.
+			var flame = tint || '#fbbf24';
+			ctx.beginPath();
+			ctx.moveTo(6.6, 0);
+			ctx.lineTo(1.4, 2.1);
+			ctx.lineTo(-3.4, 2.1);
+			ctx.lineTo(-3.4, -2.1);
+			ctx.lineTo(1.4, -2.1);
+			ctx.closePath();
+			ctx.fillStyle = '#1c1208';
+			ctx.fill();
+			ctx.strokeStyle = flame;
+			ctx.lineWidth = 0.8;
+			ctx.stroke();
+			ctx.beginPath();
+			ctx.moveTo(-1.4, 2.1);
+			ctx.lineTo(-3.8, 4.1);
+			ctx.lineTo(-3.8, 2.1);
+			ctx.moveTo(-1.4, -2.1);
+			ctx.lineTo(-3.8, -4.1);
+			ctx.lineTo(-3.8, -2.1);
+			ctx.closePath();
+			ctx.fillStyle = flame;
+			ctx.fill();
+			ctx.beginPath();
+			ctx.moveTo(-3.4, -1.1);
+			ctx.lineTo(-8.4, 0);
+			ctx.lineTo(-3.4, 1.1);
+			ctx.closePath();
+			ctx.globalAlpha = 0.75;
+			ctx.fillStyle = flame;
+			ctx.fill();
+			ctx.globalAlpha = 1;
+			ctx.beginPath();
+			ctx.arc(5.4, 0, 0.7, 0, Math.PI * 2);
+			ctx.fillStyle = flame;
+			ctx.fill();
+		} else if (kind === 'sea') {
 			ctx.beginPath();
 			ctx.moveTo(5, 0);
 			ctx.lineTo(1.8, 2.5);
@@ -1063,23 +1119,21 @@ export const APP_JS_GLOBE = String.raw`
 			globePathLane(ctx, lane, t, radius, cx, cy, 1.4, color, [2, 3], 0.8);
 			var point = globeLaneXY(lane, t, radius, cx, cy);
 			if (!point) continue;
+			var ahead = globeLaneXY(lane, Math.min(1, t + 0.01), radius, cx, cy);
+			var heading = ahead ? Math.atan2(ahead[1] - point[1], ahead[0] - point[0]) : 0;
 			var tail = globeLaneXY(lane, Math.max(0, t - 0.05), radius, cx, cy);
 			ctx.save();
 			if (tail) {
 				ctx.strokeStyle = color;
-				ctx.globalAlpha = 0.4;
-				ctx.lineWidth = Math.max(1, radius / 160);
+				ctx.globalAlpha = 0.3;
+				ctx.lineWidth = Math.max(1, radius / 190);
 				ctx.beginPath();
 				ctx.moveTo(tail[0], tail[1]);
 				ctx.lineTo(point[0], point[1]);
 				ctx.stroke();
 			}
-			ctx.globalAlpha = 0.95;
-			ctx.fillStyle = color;
-			ctx.beginPath();
-			ctx.arc(point[0], point[1], Math.max(2, radius / 95), 0, Math.PI * 2);
-			ctx.fill();
 			ctx.restore();
+			globeSprite(ctx, 'missile', point[0], point[1], heading, Math.max(0.85, radius / 155), color);
 		}
 	}
 
@@ -1537,6 +1591,9 @@ export const APP_JS_GLOBE = String.raw`
 		}
 		if (!globe.drag && !globe.pinch && globe.zoom < 1.05) globe.yaw += globe.spin * delta;
 		if (!layer.loading && (!layer.loadedAt || Date.now() - layer.loadedAt > GLOBE_LAYER_REFRESH_MS)) globeLayerLoad(false);
+		// Missiles fly for seconds, so they get their own quick poll; the heavy
+		// freight snapshot above can stay slow.
+		if (!layer.missilesLoading && (!layer.missilesAt || Date.now() - layer.missilesAt > GLOBE_MISSILE_REFRESH_MS)) globeMissileLoad();
 
 		ctx.clearRect(0, 0, globe.width, globe.height);
 		var view = globeView();

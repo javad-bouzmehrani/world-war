@@ -251,6 +251,18 @@ describe('missiles in the air', () => {
 		expect(hypersonic.body.flightSeconds).toBeLessThan(cruise.body.flightSeconds);
 	});
 
+	it('flies fast enough to watch: an intercontinental salvo lands in minutes', async () => {
+		const { attacker } = await twoPlayers();
+		await buy(attacker.token, 'missile_2', 1);
+		const shot = await fire(attacker.token, 'japan', 'missile_2', 1);
+		expect(shot.status).toBe(201);
+		expect(shot.body.distanceKm).toBeGreaterThan(2_000);
+		// The airframe table says 135 km/s; the flight clock runs three times faster.
+		expect(shot.body.flightSeconds).toBeLessThanOrEqual(300);
+		expect(shot.body.flightSeconds).toBeGreaterThanOrEqual(4);
+		expect(shot.body.arriveAt - shot.body.launchedAt).toBe(shot.body.flightSeconds);
+	});
+
 	it('does not let an old salvo bomb the country it now owns', async () => {
 		const { attacker } = await twoPlayers();
 		await buy(attacker.token, 'missile_1', 1);

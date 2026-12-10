@@ -7,6 +7,7 @@ import {
 	MOOD_PER_WRECKED_ASSET,
 	MAX_MISSILES_PER_ATTACK,
 	MISSILE_MAX_FLIGHT_SECONDS,
+	MISSILE_FLIGHT_SPEEDUP,
 	MISSILE_MIN_FLIGHT_SECONDS,
 	getItem,
 } from '../config';
@@ -295,7 +296,7 @@ export async function launchAttack(
 	const distanceKm = from && to ? Math.max(1, greatCircleKm(from, to)) : 6_000;
 	const flightSeconds = Math.min(
 		MISSILE_MAX_FLIGHT_SECONDS,
-		Math.max(MISSILE_MIN_FLIGHT_SECONDS, Math.round(distanceKm / speedKmPerSec)),
+		Math.max(MISSILE_MIN_FLIGHT_SECONDS, Math.round(distanceKm / (speedKmPerSec * MISSILE_FLIGHT_SPEEDUP))),
 	);
 	const arriveAt = now + flightSeconds;
 	const id = crypto.randomUUID();
