@@ -747,12 +747,41 @@ export const APP_JS_GLOBE = String.raw`
 		var source = layer.provinceSource;
 		if (!source) return null;
 		var shapes = [];
+		var ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-';
+		// Decodes the varint ring the server sent: signed deltas of hundredths of a
+		// degree, back to the same flat [lon, lat, ...] chain the shapes want.
+		function decodeRing(text) {
+			var flat = [];
+			var prevLon = 0;
+			var prevLat = 0;
+			var i = 0;
+			while (i < text.length) {
+				var values = [];
+				for (var k = 0; k < 2; k++) {
+					var v = 0;
+					var scale = 1;
+					for (;;) {
+						var nibble = ALPHA.indexOf(text.charAt(i++));
+						v += (nibble & 31) * scale;
+						if (nibble & 32) scale *= 32;
+						else break;
+					}
+					var magnitude = Math.floor(v / 2);
+					values.push(v % 2 === 1 ? -magnitude : magnitude);
+				}
+				prevLon += values[0];
+				prevLat += values[1];
+				flat.push(prevLon / 100, prevLat / 100);
+			}
+			return flat;
+		}
+
 		Object.keys(source).forEach(function (id) {
 			var list = source[id] || [];
 			for (var p = 0; p < list.length; p++) {
 				var rings = [];
 				for (var r = 0; r < list[p].rings.length; r++) {
-					var flat = list[p].rings[r];
+					var flat = decodeRing(list[p].rings[r]);
 					var ring = new Float64Array(flat.length);
 					for (var i = 0; i < flat.length; i += 2) {
 						ring[i] = (flat[i] * Math.PI) / 180;

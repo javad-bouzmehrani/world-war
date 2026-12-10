@@ -1,6 +1,7 @@
 import { env, SELF } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { APP_JS_GLOBE } from '../src/ui/app-js-globe';
+import { decodeRing } from '../src/ui/ring-codec';
 import { useFreshDatabase } from './helpers';
 
 useFreshDatabase();
@@ -180,7 +181,9 @@ describe('globe data', () => {
 			for (const shape of shapes) {
 				expect(shape.name.length).toBeGreaterThan(0);
 				expect(shape.rings.length).toBeGreaterThan(0);
-				for (const flat of shape.rings) {
+				for (const wire of shape.rings) {
+					// Rings travel delta+varint encoded; decode before checking the degrees.
+					const flat = decodeRing(wire);
 					expect(flat.length % 2, `${id}/${shape.name} has an odd coordinate count`).toBe(0);
 					expect(flat.length / 2, `${id}/${shape.name} ring is too small`).toBeGreaterThanOrEqual(3);
 					for (let i = 0; i < flat.length; i += 2) {
