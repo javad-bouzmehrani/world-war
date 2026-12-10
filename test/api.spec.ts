@@ -25,7 +25,21 @@ describe('health and catalog', () => {
 	it('lists the real missiles and the seeded map', async () => {
 		const shop = await api('/api/shop');
 		expect(shop.status).toBe(200);
-		expect(shop.body.items).toHaveLength(14);
+		expect(shop.body.items).toHaveLength(19);
+		const mines = shop.body.items.filter((item: { kind: string }) => item.kind === 'mine');
+		expect(mines.map((item: { nameFa: string }) => item.nameFa)).toEqual([
+			'معدن طلا',
+			'میدان نفت',
+			'معدن الماس',
+			'معدن آهن',
+			'معدن زغال‌سنگ',
+		]);
+		const farms = shop.body.items.filter((item: { kind: string }) => item.kind === 'farm');
+		expect(farms.map((item: { nameFa: string }) => item.nameFa)).toEqual([
+			'مزرعه گندم',
+			'مزرعه برنج',
+			'مزرعه جو',
+		]);
 		const missiles = shop.body.items.filter((item: { kind: string }) => item.kind === 'missile');
 		expect(missiles.map((item: { name: string }) => item.name)).toEqual([
 			'Fateh-110',

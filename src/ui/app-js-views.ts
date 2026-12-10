@@ -126,7 +126,7 @@ export const APP_JS_VIEWS = String.raw`
 			'<button class="btn btn--ghost" type="button" data-go="shop">خرید معدن و موشک</button>' +
 			'</div>' +
 			'<div class="stats">' +
-			statCell('معدن', fmt.format(countOfKind(inv, 'mine'))) +
+			statCell('معدن و مزرعه', fmt.format(countOfKind(inv, 'mine') + countOfKind(inv, 'farm'))) +
 			statCell('موشک آماده', fmt.format(countOfKind(inv, 'missile'))) +
 			statCell('پدافند', fmt.format(countOfKind(inv, 'defense'))) +
 			statCell('نبرد برده', fmt.format(me.attacksWon || 0)) +
@@ -292,7 +292,7 @@ export const APP_JS_VIEWS = String.raw`
 	}
 
 	function itemStatLine(item) {
-		if (item.kind === 'mine') {
+		if (item.kind === 'mine' || item.kind === 'farm') {
 			var roi = item.dailyIncome ? Math.ceil(item.price / item.dailyIncome) : 0;
 			return 'در روز <b>' + esc(money(item.dailyIncome)) + '</b> · بازگشت سرمایه در <b>' + fmt.format(roi) + '</b> روز';
 		}
@@ -344,7 +344,7 @@ export const APP_JS_VIEWS = String.raw`
 	}
 
 	function renderShop() {
-		var kinds = ['mine', 'missile', 'defense', 'tank'];
+		var kinds = ['mine', 'farm', 'missile', 'defense', 'tank'];
 		var html =
 			'<div class="screen-head"><div><h1>بازار</h1><p>قیمت‌ها از سرور می‌آید. معدن پول می‌سازد، موشک می‌جنگد، پدافند جلوی موشک را می‌گیرد.</p></div></div>' +
 			'<div class="segmented" role="group" aria-label="دسته‌بندی بازار">' +
@@ -1332,6 +1332,7 @@ export const APP_JS_VIEWS = String.raw`
 			return 'سرعت ' + fmt.format(item.speedKmPerSec || 0) + ' کیلومتر بر ثانیه · آسیب ' + fmt.format(item.damage || 0);
 		}
 		if (item.kind === 'mine') return 'درآمد روزانه ' + money(item.dailyIncome || 0);
+		if (item.kind === 'farm') return 'درآمد روزانه ' + money(item.dailyIncome || 0) + ' — بی‌نیاز به مواد اولیه';
 		if (item.kind === 'defense') {
 			var capacity = item.capacity || 0;
 			return 'پدافند ردیف ' + fmt.format(item.tier || 1) +

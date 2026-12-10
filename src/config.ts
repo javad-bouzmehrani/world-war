@@ -129,7 +129,7 @@ export const NEWS_MAX_ACTIVE_COUNTRY = 6;
 export const NEWS_HISTORY_SECONDS = 24 * 60 * 60;
 export const NEWS_SEVERITY_SCALE: Record<number, number> = { 1: 0.6, 2: 1, 3: 1.5 };
 
-export type ItemKind = 'mine' | 'missile' | 'defense' | 'tank';
+export type ItemKind = 'mine' | 'farm' | 'missile' | 'defense' | 'tank';
 
 export interface GameItem {
 	id: string;
@@ -175,6 +175,48 @@ export const CATALOG: GameItem[] = [
 		nameFa: 'معدن الماس',
 		price: 600_000_000,
 		dailyIncome: 75_000_000,
+	},
+	{
+		id: 'mine_iron',
+		kind: 'mine',
+		name: 'Iron ore mine',
+		nameFa: 'معدن آهن',
+		price: 80_000_000,
+		dailyIncome: 8_000_000,
+	},
+	{
+		id: 'mine_coal',
+		kind: 'mine',
+		name: 'Coal mine',
+		nameFa: 'معدن زغال‌سنگ',
+		price: 120_000_000,
+		dailyIncome: 12_000_000,
+	},
+	// Farms sit beside the mines: the same daily money, out of the ground rather
+	// than the soil of a field.
+	{
+		id: 'farm_wheat',
+		kind: 'farm',
+		name: 'Wheat farm',
+		nameFa: 'مزرعه گندم',
+		price: 30_000_000,
+		dailyIncome: 3_000_000,
+	},
+	{
+		id: 'farm_rice',
+		kind: 'farm',
+		name: 'Rice paddy',
+		nameFa: 'مزرعه برنج',
+		price: 45_000_000,
+		dailyIncome: 4_500_000,
+	},
+	{
+		id: 'farm_barley',
+		kind: 'farm',
+		name: 'Barley farm',
+		nameFa: 'مزرعه جو',
+		price: 35_000_000,
+		dailyIncome: 3_500_000,
 	},
 	// Missiles are real airframes: each carries its own warhead, its own price
 	// and its own speed, so a hypersonic salvo lands long before a cruise one.

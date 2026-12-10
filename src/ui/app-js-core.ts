@@ -11,9 +11,10 @@ export const APP_JS_CORE = String.raw`
 	var REF_PATTERN = /^[A-Z0-9-]{4,32}$/;
 	var NAME_PATTERN = /^[\p{L}\p{N} ._-]{2,24}$/u;
 
-	var KIND_LABELS = { mine: 'معادن', missile: 'موشک‌ها', defense: 'پدافند', tank: 'تانک' };
+	var KIND_LABELS = { mine: 'معادن', farm: 'مزرعه‌ها', missile: 'موشک‌ها', defense: 'پدافند', tank: 'تانک' };
 	var KIND_HINTS = {
 		mine: 'معدن، هر ۲۴ ساعت پول می‌سازد؛ حتی وقتی آفلاینی.',
+		farm: 'مزرعه، هر ۲۴ ساعت پول می‌سازد؛ مثل معدن، حتی وقتی آفلاینی.',
 		missile: 'هر موشک در حمله یک‌بار مصرف می‌شود.',
 		defense: 'پدافند فقط موشک هم‌رده یا پایین‌تر را رهگیری می‌کند.',
 		tank: 'تانک، آسیب ورودی را جذب می‌کند و بعد نابود می‌شود.'
