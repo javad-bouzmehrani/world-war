@@ -6,7 +6,7 @@ export const APP_JS_ACTIONS = String.raw`
 	var cooldownTimer = 0;
 
 	function missileFallback(id) {
-		return { id: id, kind: 'missile', name: id, nameFa: 'موشک', damage: 0, tier: 1, speedKmPerSec: 0 };
+		return { id: id, kind: 'missile', name: id, nameFa: 'موشک', damage: 0, tier: 0, speedKmPerSec: 0, unknown: true };
 	}
 
 	function ownedMissiles() {

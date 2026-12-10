@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { appShell } from '../src/ui/app-html';
+import { APP_JS_ACTIONS } from '../src/ui/app-js-actions';
 import { APP_JS_VIEWS } from '../src/ui/app-js-views';
 
 describe('the warehouse panel', () => {
@@ -14,5 +15,10 @@ describe('the warehouse panel', () => {
 		// bare "موشک" row, so a returning player must trigger the fetch.
 		expect(APP_JS_VIEWS).toContain("if (tab === 'store') return !!state.me && !!state.shop;");
 		expect(APP_JS_VIEWS).toContain("else if (tab === 'store') job = Promise.all([fetchMe(), fetchShop()]);");
+	});
+
+	it('says so when a warhead in the inventory is not in the catalogue', () => {
+		expect(APP_JS_ACTIONS).toContain('unknown: true');
+		expect(APP_JS_VIEWS).toContain('این موشک در فهرست فعلی بازی نیست');
 	});
 });

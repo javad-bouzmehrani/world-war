@@ -1325,6 +1325,9 @@ export const APP_JS_VIEWS = String.raw`
 
 
 	function storeNote(item) {
+		if (item.unknown) {
+			return 'این موشک در فهرست فعلی بازی نیست؛ شناسه‌اش ' + item.id + ' است و آمارش خوانده نشد.';
+		}
 		if (item.kind === 'missile') {
 			return 'سرعت ' + fmt.format(item.speedKmPerSec || 0) + ' کیلومتر بر ثانیه · آسیب ' + fmt.format(item.damage || 0);
 		}
