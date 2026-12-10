@@ -293,8 +293,10 @@ export const APP_JS_VIEWS = String.raw`
 
 	function itemStatLine(item) {
 		if (item.kind === 'mine' || item.kind === 'farm') {
-			var roi = item.dailyIncome ? Math.ceil(item.price / item.dailyIncome) : 0;
-			return 'در روز <b>' + esc(money(item.dailyIncome)) + '</b> · بازگشت سرمایه در <b>' + fmt.format(roi) + '</b> روز';
+			var goods = { gold: 'طلا', oil: 'نفت', diamond: 'الماس', ore: 'سنگ‌آهن', coal: 'زغال‌سنگ', wheat: 'گندم', rice: 'برنج', barley: 'جو' };
+			var line = 'تولید روزانه <b>' + fmt.format(item.yieldUnits || 0) + '</b> واحد ' + (goods[item.yieldCommodity] || '') + ' — به انبار مواد اولیه می‌رود';
+			if (item.yieldCommodity === 'rice') line += '؛ درآمدش از مصرف مردم است و به جمعیت بستگی دارد';
+			return line;
 		}
 		if (item.kind === 'missile') {
 			return 'آسیب هر موشک <b>' + fmt.format(item.damage) + '</b> · رده <b>' + fmt.format(item.tier) + '</b> · سرعت <b>' + fmt.format(item.speedKmPerSec || 0) + '</b> km/s';
@@ -1331,8 +1333,11 @@ export const APP_JS_VIEWS = String.raw`
 		if (item.kind === 'missile') {
 			return 'سرعت ' + fmt.format(item.speedKmPerSec || 0) + ' کیلومتر بر ثانیه · آسیب ' + fmt.format(item.damage || 0);
 		}
-		if (item.kind === 'mine') return 'درآمد روزانه ' + money(item.dailyIncome || 0);
-		if (item.kind === 'farm') return 'درآمد روزانه ' + money(item.dailyIncome || 0) + ' — بی‌نیاز به مواد اولیه';
+		if (item.kind === 'mine' || item.kind === 'farm') {
+			var note = 'تولید روزانه ' + fmt.format(item.yieldUnits || 0) + ' واحد به انبار';
+			if (item.yieldCommodity === 'rice') note += ' — درآمد از سفرهٔ مردم، بسته به جمعیت';
+			return note;
+		}
 		if (item.kind === 'defense') {
 			var capacity = item.capacity || 0;
 			return 'پدافند ردیف ' + fmt.format(item.tier || 1) +

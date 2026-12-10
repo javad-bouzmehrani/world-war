@@ -82,6 +82,27 @@ export const COMMODITIES: CommodityDefinition[] = [
 		producers: ['china', 'usa', 'brazil', 'india', 'russia', 'australia', 'south-africa', 'vietnam', 'malaysia'],
 		climate: {},
 	},
+	{
+		id: 'rice',
+		nameFa: 'برنج',
+		basePrice: 400,
+		producers: ['china', 'india', 'indonesia', 'vietnam', 'brazil', 'usa'],
+		climate: { monsoon: 1.6, tropical: 1.3, temperate: 0.9, continental: 0.6, arid: 0.3, desert: 0.1, polar: 0.05 },
+	},
+	{
+		id: 'barley',
+		nameFa: 'جو',
+		basePrice: 280,
+		producers: ['russia', 'canada', 'australia', 'turkey', 'iran', 'argentina'],
+		climate: { temperate: 1.4, continental: 1.3, arid: 0.9, monsoon: 0.8, tropical: 0.6, desert: 0.2, polar: 0.05 },
+	},
+	{
+		id: 'diamond',
+		nameFa: 'الماس',
+		basePrice: 4_000,
+		producers: ['russia', 'south-africa', 'australia', 'canada', 'brazil'],
+		climate: {},
+	},
 	// The raw materials and the goods of the twenty factories, so the world
 	// market prices them the same way it prices crude and grain.
 	...FACTORY_COMMODITIES.map((commodity) => ({
@@ -405,6 +426,17 @@ export async function tickExtraction(db: D1Database, player: PlayerRow, now: num
 	if (!profile) return;
 	const people = await peopleOf(db, profile, now);
 	const output = productionOf(profile, people.population);
+	// What the player's own mines and farms dig up on top of the country's
+	// ground: each unit of a mine or farm adds its daily yield to the warehouse.
+	const { results: works } = await db
+		.prepare('SELECT item_id, quantity FROM inventory WHERE player_id = ? AND quantity > 0')
+		.bind(player.id)
+		.all<{ item_id: string; quantity: number }>();
+	for (const row of works) {
+		const item = getItem(row.item_id);
+		if (!item?.yieldCommodity || !item.yieldUnits) continue;
+		output[item.yieldCommodity] = (output[item.yieldCommodity] ?? 0) + item.yieldUnits * row.quantity;
+	}
 	// Without a standing refinery the crude stays in the ground: oil is only
 	// stored once it has been refined, and a bombed refinery halves the flow.
 	const refinery = (await servicesFor(db, profile.countryId)).oil;

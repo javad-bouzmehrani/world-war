@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { spawnNews } from '../src/services/news';
-import { api, buy, join, landStrikes, useFreshDatabase } from './helpers';
+import { api, buy, join, landStrikes, stock, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
 
@@ -14,7 +14,7 @@ async function me(token: string) {
 describe('world news', () => {
 	it('shaves a slice off every mine owner when the world slips into recession', async () => {
 		const player = await join('Ali', 'iran');
-		await buy(player.token, 'mine_gold', 1);
+		await stock(player.id, 'rice', 100_000);
 		const before = (await me(player.token)).body;
 		expect(before.mineIncomePerDay).toBeGreaterThan(0);
 

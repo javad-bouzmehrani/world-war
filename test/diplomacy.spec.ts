@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { SANCTION_COST_PER_LEVEL, SURPRISE_ATTACK_STANDING_COST } from '../src/config';
-import { api, buy, freezeIncome, join, useFreshDatabase } from './helpers';
+import { api, buy, freezeIncome, join, stock, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
 
@@ -73,9 +73,10 @@ describe('sanctions', () => {
 	it('squeezes the target with every severity level and costs the sender', async () => {
 		const iran = await join('Ali', 'iran');
 		const japan = await join('Sara', 'japan');
-		await buy(japan.token, 'mine_gold', 1);
 		await freezeIncome(iran.id, japan.id);
+		await stock(japan.id, 'rice', 100_000);
 		const before = (await api('/api/me', { token: japan.token })).body;
+		expect(before.mineIncomePerDay).toBeGreaterThan(0);
 
 		const sanction = await api('/api/diplomacy/sanctions', {
 			method: 'POST',
@@ -85,8 +86,10 @@ describe('sanctions', () => {
 
 		expect(sanction.status).toBe(201);
 		expect(sanction.body.severity).toBe(2);
-		// 2 levels × -6% income on a $10M-a-day mine, and the sender pays 2 × $50M.
-		expect((await api('/api/me', { token: japan.token })).body.mineIncomePerDay).toBe(10_000_000 - 2 * 600_000);
+		// 2 levels × -6% on the income of the rice-fed people, and the sender pays 2 × $50M.
+		expect((await api('/api/me', { token: japan.token })).body.mineIncomePerDay).toBe(
+			Math.round(before.mineIncomePerDay * 0.88),
+		);
 		const iranMoney = (await api('/api/me', { token: iran.token })).body.money;
 		expect(iranMoney).toBe(500_000_000 - 2 * SANCTION_COST_PER_LEVEL);
 	});

@@ -2,9 +2,11 @@ import {
 	COUNTRY_REGEN_PER_DAY,
 	HAPPINESS_START,
 	INCOME_OFFLINE_CAP_SECONDS,
+	RICE_RETAIL_PRICE,
+	RICE_UNITS_PER_PERSON_DAY,
 	SECONDS_PER_DAY,
 	UPKEEP_PER_DAY,
-	dailyIncomeOf,
+	getItem,
 } from '../config';
 import type { CountryRow, PlayerRow } from '../db';
 import { creditLimitFor, loanRateBp } from './bank';
@@ -62,10 +64,10 @@ export interface AccruedPlayer {
 }
 
 /**
- * Mines pay continuously, so money is credited the moment it is read instead of
- * by a cron. On top of the mines, the people of the player's capital pay tax; the
- * country's traits move both numbers. Offline time is capped, and a country with
- * strategic depth keeps that cap higher.
+ * The people's bowls and the tax office pay continuously, so money is credited
+ * the moment it is read instead of by a cron. On top of the rice, the people of
+ * the player's capital pay tax; the country's traits move both numbers. Offline
+ * time is capped, and a country with strategic depth keeps that cap higher.
  *
  * From that income the army is paid every day (crews, fuel, parts) and the World
  * Bank takes its interest; if the balance cannot cover both, the shortfall
@@ -111,14 +113,30 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 			})
 		: null;
 
+	// The mines no longer pay the treasury: their ore is sold raw or worked into
+	// goods. The one earner among the works is the rice the people eat — so the
+	// takings follow the population that is left, and only as long as the
+	// warehouse holds grain, today's harvest included.
+	// Every living person pays the same cents a day, so the tax takings follow the
+	// population that is left — and a people who hate their government pay less.
+	const population = people?.population ?? profile?.population ?? 0;
+	const riceHeld =
+		(
+			await db
+				.prepare('SELECT quantity FROM commodity_holdings WHERE player_id = ? AND commodity_id = ?')
+				.bind(player.id, 'rice')
+				.first<{ quantity: number }>()
+		)?.quantity ?? 0;
+	const farmYieldPerDay = results.reduce((sum, row) => {
+		const item = getItem(row.item_id);
+		return item?.yieldCommodity === 'rice' && item.yieldUnits ? sum + item.yieldUnits * row.quantity : sum;
+	}, 0);
+	const riceEatenPerDay = Math.min(population * RICE_UNITS_PER_PERSON_DAY, riceHeld + farmYieldPerDay);
 	const mineIncomePerDay = applyPct(
 		applyPct(
 			applyPct(
 				applyPct(
-					applyPct(
-						dailyIncomeOf(results.map((row) => [row.item_id, row.quantity] as [string, number])),
-						effects.incomePct,
-					),
+					applyPct(riceEatenPerDay * RICE_RETAIL_PRICE, effects.incomePct),
 					(news.incomePct ?? 0) + (news.minePct ?? 0),
 				),
 				sanctions.incomePct,
@@ -127,9 +145,6 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 		),
 		laws.incomePct,
 	);
-	// Every living person pays the same cents a day, so the takings follow the
-	// population that is left — and a people who hate their government pay less.
-	const population = people?.population ?? profile?.population ?? 0;
 	const taxBase = profile ? Math.round((population * player.tax_rate_cents) / 100) : 0;
 	const taxed = applyPct(applyPct(taxBase, effects.taxPct), news.taxPct ?? 0);
 	const taxPerDay = people
@@ -164,6 +179,14 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 	let produced: ProductionRun = { produced: [], cost: 0 };
 	if (elapsed >= 1) {
 		await tickExtraction(db, wallet, now);
+		// The people eat from the warehouse: the bowls of today leave it.
+		const want = population * RICE_UNITS_PER_PERSON_DAY * (elapsed / SECONDS_PER_DAY);
+		if (want > 0) {
+			await db
+				.prepare('UPDATE commodity_holdings SET quantity = MAX(0, quantity - ?) WHERE player_id = ? AND commodity_id = ?')
+				.bind(want, player.id, 'rice')
+				.run();
+		}
 		await tickFactories(db, wallet, now);
 		produced = (await tickIndustry(db, wallet, elapsed, now)).production;
 	}

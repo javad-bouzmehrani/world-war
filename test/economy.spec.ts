@@ -212,16 +212,20 @@ describe('inflation', () => {
 });
 
 describe('farms', () => {
-	it('pay their daily income exactly like the mines do', async () => {
+	it('feed the people: rice eaten pays the treasury, other crops do not', async () => {
 		const player = await join('Farmer', 'iran');
 		await freezeIncome(player.id);
-		const before = await me(player.token);
+		const before = (await api('/api/me', { token: player.token })).body;
 
-		await buy(player.token, 'farm_wheat', 2);
-		const after = await me(player.token);
+		await buy(player.token, 'farm_rice', 1);
+		const after = (await api('/api/me', { token: player.token })).body;
+		// One paddy feeds part of the population, so the country earns from the
+		// bowls it fills, scaled by the country's standing.
+		expect(after.mineIncomePerDay).toBeGreaterThan(before.mineIncomePerDay);
 
-		// Income is scaled by the country's standing, so two farms must bring in
-		// at least their two base incomes of three million a day.
-		expect(after.body.mineIncomePerDay - before.body.mineIncomePerDay).toBeGreaterThanOrEqual(6_000_000);
+		await buy(player.token, 'farm_wheat', 1);
+		const wheat = (await api('/api/me', { token: player.token })).body;
+		// Wheat is sold raw or worked into goods: it pays no daily money.
+		expect(wheat.mineIncomePerDay).toBe(after.mineIncomePerDay);
 	});
 });

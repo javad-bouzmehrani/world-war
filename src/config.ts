@@ -141,6 +141,9 @@ export interface GameItem {
 	tier?: number;
 	/** Mines: money produced per 24 hours. */
 	dailyIncome?: number;
+	/** Mines and farms: the raw material one unit digs up per day, into the warehouse. */
+	yieldCommodity?: string;
+	yieldUnits?: number;
 	/** Missiles: damage dealt to a country when the missile gets through. */
 	damage?: number;
 	/** Missiles: map kilometres per second. A strike's flight time is distance / this. */
@@ -158,7 +161,8 @@ export const CATALOG: GameItem[] = [
 		name: 'Gold mine',
 		nameFa: 'معدن طلا',
 		price: 100_000_000,
-		dailyIncome: 10_000_000,
+		yieldCommodity: 'gold',
+		yieldUnits: 250,
 	},
 	{
 		id: 'mine_oil',
@@ -166,7 +170,8 @@ export const CATALOG: GameItem[] = [
 		name: 'Oil field',
 		nameFa: 'میدان نفت',
 		price: 250_000_000,
-		dailyIncome: 28_000_000,
+		yieldCommodity: 'oil',
+		yieldUnits: 800,
 	},
 	{
 		id: 'mine_diamond',
@@ -174,7 +179,8 @@ export const CATALOG: GameItem[] = [
 		name: 'Diamond mine',
 		nameFa: 'معدن الماس',
 		price: 600_000_000,
-		dailyIncome: 75_000_000,
+		yieldCommodity: 'diamond',
+		yieldUnits: 150,
 	},
 	{
 		id: 'mine_iron',
@@ -182,7 +188,8 @@ export const CATALOG: GameItem[] = [
 		name: 'Iron ore mine',
 		nameFa: 'معدن آهن',
 		price: 80_000_000,
-		dailyIncome: 8_000_000,
+		yieldCommodity: 'ore',
+		yieldUnits: 1_200,
 	},
 	{
 		id: 'mine_coal',
@@ -190,17 +197,19 @@ export const CATALOG: GameItem[] = [
 		name: 'Coal mine',
 		nameFa: 'معدن زغال‌سنگ',
 		price: 120_000_000,
-		dailyIncome: 12_000_000,
+		yieldCommodity: 'coal',
+		yieldUnits: 1_200,
 	},
-	// Farms sit beside the mines: the same daily money, out of the ground rather
-	// than the soil of a field.
+	// Farms are mines of the field: they fill the warehouse with a crop, and only
+	// the rice the people eat turns into money, at a rate the population sets.
 	{
 		id: 'farm_wheat',
 		kind: 'farm',
 		name: 'Wheat farm',
 		nameFa: 'مزرعه گندم',
 		price: 30_000_000,
-		dailyIncome: 3_000_000,
+		yieldCommodity: 'wheat',
+		yieldUnits: 1_000,
 	},
 	{
 		id: 'farm_rice',
@@ -208,7 +217,8 @@ export const CATALOG: GameItem[] = [
 		name: 'Rice paddy',
 		nameFa: 'مزرعه برنج',
 		price: 45_000_000,
-		dailyIncome: 4_500_000,
+		yieldCommodity: 'rice',
+		yieldUnits: 1_200,
 	},
 	{
 		id: 'farm_barley',
@@ -216,7 +226,8 @@ export const CATALOG: GameItem[] = [
 		name: 'Barley farm',
 		nameFa: 'مزرعه جو',
 		price: 35_000_000,
-		dailyIncome: 3_500_000,
+		yieldCommodity: 'barley',
+		yieldUnits: 1_100,
 	},
 	// Missiles are real airframes: each carries its own warhead, its own price
 	// and its own speed, so a hypersonic salvo lands long before a cruise one.
@@ -333,12 +344,17 @@ export function getItem(itemId: string): GameItem | undefined {
 	return ITEMS_BY_ID.get(itemId);
 }
 
+/** How much rice one person eats a day, in warehouse units. */
+export const RICE_UNITS_PER_PERSON_DAY = 0.00005;
+/** What a unit of rice from the bowl of the people is worth to the treasury. */
+export const RICE_RETAIL_PRICE = 1_500;
+
 /** Daily income of one inventory, in dollars. */
 export function dailyIncomeOf(quantities: Iterable<[string, number]>): number {
 	let total = 0;
 	for (const [itemId, quantity] of quantities) {
 		const item = getItem(itemId);
-		if ((item?.kind === 'mine' || item?.kind === 'farm') && item.dailyIncome) total += item.dailyIncome * quantity;
+		if (item?.dailyIncome) total += item.dailyIncome * quantity;
 	}
 	return total;
 }

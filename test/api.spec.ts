@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { api, buy, join, useFreshDatabase } from './helpers';
+import { api, buy, freezeIncome, join, stock, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
 
@@ -116,21 +116,31 @@ describe('joining with a referral code', () => {
 });
 
 describe('economy', () => {
-	it('buys a gold mine and starts earning 10M a day', async () => {
+	it('keeps the treasury on rice the people eat, not on the mines', async () => {
 		const player = await join('Alireza', 'iran');
+		await freezeIncome(player.id);
+		await stock(player.id, 'rice', 100_000);
+		const fed = (await api('/api/me', { token: player.token })).body;
+		// Iran's people eat from the warehouse, so the country earns a living
+		// without a single mine.
+		expect(fed.mineIncomePerDay).toBeGreaterThan(0);
 
 		const purchase = await buy(player.token, 'mine_gold', 1);
 		expect(purchase.status).toBe(201);
 		expect(purchase.body.cost).toBe(100_000_000);
 		expect(purchase.body.player.money).toBe(400_000_000);
-		// Iran's trade trait adds 6% to mine income: 10M -> 10.6M.
-		expect(purchase.body.player.mineIncomePerDay).toBe(10_600_000);
-		expect(purchase.body.player.incomePerDay).toBe(
-			10_600_000 + purchase.body.player.taxPerDay + purchase.body.player.siteIncomePerDay,
-		);
+		// The mine pays no more: it digs gold into the warehouse instead.
+		expect(purchase.body.player.mineIncomePerDay).toBe(fed.mineIncomePerDay);
+
+		await buy(player.token, 'farm_wheat', 1);
+		const wheat = (await api('/api/me', { token: player.token })).body;
+		expect(wheat.mineIncomePerDay).toBe(fed.mineIncomePerDay);
 
 		const me = await api('/api/me', { token: player.token });
-		expect(me.body.inventory).toEqual([{ itemId: 'mine_gold', quantity: 1 }]);
+		expect(me.body.inventory).toEqual([
+			{ itemId: 'farm_wheat', quantity: 1 },
+			{ itemId: 'mine_gold', quantity: 1 },
+		]);
 	});
 
 	it('shows the warehouse: the missiles a player owns and the silos hiding them', async () => {
