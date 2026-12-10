@@ -233,8 +233,11 @@ async function priceRows(db: D1Database): Promise<CommodityRow[]> {
 
 export async function commodityMarket(db: D1Database, player: PlayerRow, now: number): Promise<CommodityView[]> {
 	let rows = await priceRows(db);
-	if (rows.length === 0) {
-		await tickCommodities(db, now);
+	// A commodity added to the world after the books were opened must reach the
+	// board at once, or nobody can trade the crop they just harvested.
+	const missing = COMMODITIES.some((commodity) => !rows.some((row) => row.id === commodity.id));
+	if (rows.length === 0 || missing) {
+		await tickCommodities(db, now, true);
 		rows = await priceRows(db);
 	}
 	const { results: holdings } = await db

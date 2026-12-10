@@ -107,6 +107,28 @@ describe('factories', () => {
 		expect(again.blocked).toContain(input.nameFa);
 	});
 
+	it('turns barley into feed and malt on the two new works', async () => {
+		const player = await join('Barley', 'iran');
+		const factory = await onlyFactory(player);
+		for (const [typeId, output, inputs] of [
+			['feed', 'feed', ['barley', 'wheat']],
+			['malt', 'malt', ['barley', 'gas']],
+		] as const) {
+			await env.DB.prepare('UPDATE country_assets SET factory_type = ?, factory_batches = 2, factory_progress = 0 WHERE id = ?')
+				.bind(typeId, factory.id)
+				.run();
+			for (const commodity of inputs) await setHolding(player.id, commodity, 1_000);
+			await setHolding(player.id, output, 0);
+
+			const now = Math.floor(Date.now() / 1_000) + DAY;
+			await env.DB.prepare('UPDATE players SET factory_ticked_at = ? WHERE id = ?').bind(now - DAY, player.id).run();
+			const run = await tickFactories(env.DB, await playerRow(player.id), now);
+
+			expect(run.consumed.barley).toBeGreaterThan(0);
+			expect(run.produced[output]).toBeGreaterThan(0);
+		}
+	});
+
 	it('stops when its warehouse is full instead of eating raw materials', async () => {
 		const player = await join('Overflow', 'iran');
 		const factory = await onlyFactory(player);

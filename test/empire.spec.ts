@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import { COMMODITIES } from '../src/services/industry';
 import { api, buy, freezeIncome, join, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
@@ -193,7 +194,12 @@ describe('commodities and industry', () => {
 		const response = await api('/api/trade', { token: player.token });
 
 		expect(response.status).toBe(200);
-		expect(response.body.commodities).toHaveLength(5);
+		// Every commodity in the world reaches the board, including the crops and
+		// the goods the factories make.
+		expect(response.body.commodities).toHaveLength(COMMODITIES.length);
+		expect(response.body.commodities.map((row: any) => row.id)).toEqual(
+			expect.arrayContaining(['oil', 'rice', 'barley', 'feed', 'malt']),
+		);
 		const oil = response.body.commodities.find((row: any) => row.id === 'oil');
 		expect(oil.worldPrice).toBeGreaterThan(0);
 		expect(oil.production).toBeGreaterThan(0);

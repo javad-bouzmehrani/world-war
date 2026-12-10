@@ -222,6 +222,28 @@ export const FACTORY_TYPES: FactoryType[] = [
 		output: { commodity: 'aircraft', units: 3 },
 		maxBatchesPerDay: 6,
 	},
+	{
+		id: 'feed',
+		nameFa: 'کارخانه خوراک دام',
+		summaryFa: 'جو و گندم را به خوراک دام تبدیل می‌کند.',
+		inputs: [
+			{ commodity: 'barley', units: 16 },
+			{ commodity: 'wheat', units: 8 },
+		],
+		output: { commodity: 'feed', units: 60 },
+		maxBatchesPerDay: 20,
+	},
+	{
+		id: 'malt',
+		nameFa: 'مالت‌خانه',
+		summaryFa: 'جو را با گاز خشک می‌کند و مالت می‌سازد.',
+		inputs: [
+			{ commodity: 'barley', units: 24 },
+			{ commodity: 'gas', units: 6 },
+		],
+		output: { commodity: 'malt', units: 70 },
+		maxBatchesPerDay: 20,
+	},
 ];
 
 export const FACTORY_TYPE_BY_ID = new Map(FACTORY_TYPES.map((type) => [type.id, type]));
@@ -255,6 +277,8 @@ export const FACTORY_COMMODITIES: { id: string; nameFa: string; basePrice: numbe
 	{ id: 'tyres', nameFa: 'لاستیک', basePrice: 350 },
 	{ id: 'gold_bar', nameFa: 'شمش طلا', basePrice: 8_200 },
 	{ id: 'chemicals', nameFa: 'مواد شیمیایی', basePrice: 320 },
+	{ id: 'feed', nameFa: 'خوراک دام', basePrice: 520 },
+	{ id: 'malt', nameFa: 'مالت', basePrice: 700 },
 	{ id: 'vehicles', nameFa: 'خودرو', basePrice: 3_000 },
 	{ id: 'aircraft', nameFa: 'هواپیما', basePrice: 12_000 },
 ];
