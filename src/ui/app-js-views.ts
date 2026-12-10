@@ -1405,7 +1405,7 @@ export const APP_JS_VIEWS = String.raw`
 		if (tab === 'command') return !!state.me;
 		if (tab === 'map') return !!state.countries;
 		if (tab === 'shop') return !!state.shop;
-		if (tab === 'store') return !!state.me;
+		if (tab === 'store') return !!state.me && !!state.shop;
 		if (tab === 'state') return !!state.parliament || !!state.blocs;
 		if (tab === 'industry') return !!state.market;
 		if (tab === 'war') return !!state.war;
