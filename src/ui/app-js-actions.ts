@@ -1057,6 +1057,16 @@ export const APP_JS_ACTIONS = String.raw`
 	document.addEventListener('change', function (event) {
 		var node = event.target;
 		if (!node || !node.id) return;
+		if (node.id === 'factory-type') {
+			var option = node.options[node.selectedIndex];
+			var price = Number(option && option.getAttribute('data-price')) || 0;
+			var readout = document.getElementById('factory-price');
+			if (readout) readout.textContent = money(price);
+			var buildBtn = document.querySelector('[data-action="factory-build"]');
+			if (buildBtn) buildBtn.disabled = price > 0 && ((state.me && state.me.money) || 0) < price;
+			return;
+		}
+
 		if (node.id === 'invade-country' && node.value) {
 			state.warForm.country = node.value;
 			fetchProvinces(node.value)

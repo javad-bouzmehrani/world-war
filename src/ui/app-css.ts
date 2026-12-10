@@ -672,6 +672,16 @@ export const APP_CSS = String.raw`
 .factory-list { display: grid; gap: 6px; margin-top: var(--s2); }
 .row--tight .row__main { flex: 1 1 auto; }
 .row--tight .row__meta { flex: 1 1 auto; }
+/* The price tag on a factory row: the number is the thing being decided. */
+.price { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 0; }
+.price__num { font-family: var(--font-data); font-size: var(--fs-sm); font-weight: 700; color: var(--text); white-space: nowrap; }
+.price__hint { font-size: 10px; color: var(--muted); white-space: nowrap; }
+.row__title .badge { margin-inline-start: 6px; }
+@media (max-width: 480px) {
+	.row--tight { flex-wrap: wrap; }
+	.row--tight .row__end { width: 100%; justify-content: space-between; margin-top: 6px; }
+	.price { align-items: flex-start; }
+}
 
 .form-row { display: flex; gap: var(--s2); align-items: center; margin-top: var(--s2); flex-wrap: wrap; }
 .form-row > .input { flex: 1 1 140px; min-width: 0; }

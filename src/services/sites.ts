@@ -1,5 +1,5 @@
 import { ASSET_HEALTH_MAX, FACTORY_BUILD_COST, FACTORY_MAX_PER_COUNTRY, FACTORY_NAMES } from '../config';
-import { factoryTypeOf } from '../factories';
+import { CHEAPEST_FACTORY_PRICE, factoryTypeOf } from '../factories';
 import { DEFAULT_BATCHES } from './factories';
 import type { PlayerRow } from '../db';
 import { randomPointInCountry } from '../geo';
@@ -113,7 +113,7 @@ export async function factorySheet(db: D1Database, countryId: string | null): Pr
 	const sites = countryId ? await sitesOf(db, countryId) : [];
 	const factories = sites.filter((site) => site.kind === 'factory');
 	return {
-		price: FACTORY_BUILD_COST,
+		price: CHEAPEST_FACTORY_PRICE,
 		max: FACTORY_MAX_PER_COUNTRY,
 		count: factories.length,
 		standing: factories.filter((site) => !site.destroyed && site.health > 0).length,
@@ -151,15 +151,16 @@ export async function buildFactory(
 	if (!countryId) throw badRequest('کشور شما پیدا نشد.');
 	const chosen = typeId ? factoryTypeOf(typeId) : null;
 	if (typeId && !chosen) throw badRequest('این نوع کارخانه وجود ندارد.', { field: 'typeId' });
+	const price = chosen ? chosen.price : FACTORY_BUILD_COST;
 	const { player } = await accrueIncome(db, playerInput, now);
 	const sites = await sitesOf(db, countryId);
 	const factories = sites.filter((site) => site.kind === 'factory');
 	if (factories.length >= FACTORY_MAX_PER_COUNTRY) {
 		throw conflict(`این کشور به سقف ${FACTORY_MAX_PER_COUNTRY} کارخانه رسیده است`, { field: 'factory' });
 	}
-	if (player.money < FACTORY_BUILD_COST) {
+	if (player.money < price) {
 		throw insufficientFunds(
-			`ساخت کارخانه $${FACTORY_BUILD_COST.toLocaleString('en-US')} است و خزانه $${player.money.toLocaleString('en-US')} دارد`,
+			`ساخت این کارخانه $${price.toLocaleString('en-US')} است و خزانه $${player.money.toLocaleString('en-US')} دارد`,
 		);
 	}
 
@@ -216,7 +217,7 @@ export async function buildFactory(
 	};
 
 	const results = await db.batch([
-		db.prepare('UPDATE players SET money = money - ? WHERE id = ? AND money >= ?').bind(FACTORY_BUILD_COST, player.id, FACTORY_BUILD_COST),
+		db.prepare('UPDATE players SET money = money - ? WHERE id = ? AND money >= ?').bind(price, player.id, price),
 		db
 			.prepare(
 				`INSERT INTO country_assets (country_id, id, province_id, kind, name_fa, health, lat, lon, factory_type, factory_batches)
@@ -229,7 +230,7 @@ export async function buildFactory(
 	return {
 		factory: asFactory(site),
 		sheet: await factorySheet(db, countryId),
-		spent: FACTORY_BUILD_COST,
+		spent: price,
 		centers: summariseSites([...sites, site]).centers,
 	};
 }

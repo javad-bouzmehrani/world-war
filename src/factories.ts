@@ -6,6 +6,8 @@
  * oil and gets 1,000 litres of petrol back.
  */
 
+import { FACTORY_BUILD_COST } from './config';
+
 export interface RecipeLine {
 	commodity: string;
 	units: number;
@@ -20,9 +22,29 @@ export interface FactoryType {
 	output: RecipeLine;
 	/** How far the daily dial turns at most for one factory. */
 	maxBatchesPerDay: number;
+	/**
+	 * What this line costs to build. A second raw material means another feed
+	 * line and tanks to hold it, and a bigger daily dial means bigger vessels,
+	 * so the price follows the recipe instead of being one flat number.
+	 */
+	price: number;
 }
 
-export const FACTORY_TYPES: FactoryType[] = [
+type FactoryRecipe = Omit<FactoryType, 'price'>;
+
+/**
+ * Build cost from the recipe: a base for the shed and the machinery, a share for
+ * every extra raw material that needs its own feed line, and a share for the size
+ * of the daily dial. Rounded to a clean hundred thousand.
+ */
+export function factoryPrice(recipe: FactoryRecipe): number {
+	const feeds = 1 + Math.max(0, recipe.inputs.length - 1) * 0.45;
+	const size = recipe.maxBatchesPerDay / 20;
+	const raw = FACTORY_BUILD_COST * feeds * (0.75 + 0.25 * size);
+	return Math.round(raw / 100_000) * 100_000;
+}
+
+const FACTORY_RECIPES: FactoryRecipe[] = [
 	{
 		id: 'refinery_petrol',
 		nameFa: 'پالایشگاه بنزین',
@@ -246,7 +268,15 @@ export const FACTORY_TYPES: FactoryType[] = [
 	},
 ];
 
+export const FACTORY_TYPES: FactoryType[] = FACTORY_RECIPES.map((recipe) => ({
+	...recipe,
+	price: factoryPrice(recipe),
+}));
+
 export const FACTORY_TYPE_BY_ID = new Map(FACTORY_TYPES.map((type) => [type.id, type]));
+
+/** What the cheapest line costs: the floor the panel quotes before a type is picked. */
+export const CHEAPEST_FACTORY_PRICE = FACTORY_TYPES.reduce((min, type) => Math.min(min, type.price), Infinity);
 
 export function factoryTypeOf(id: string): FactoryType | undefined {
 	return FACTORY_TYPE_BY_ID.get(id);

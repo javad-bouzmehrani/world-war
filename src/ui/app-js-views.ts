@@ -906,26 +906,43 @@ export const APP_JS_VIEWS = String.raw`
 	}
 
 	function catalogueCard(types, full, poor) {
-		var rows = (types || []).map(function (type) {
+		var purse = (state.me && state.me.money) || 0;
+		var list = types || [];
+		var rows = list.map(function (type) {
 			var eats = (type.inputs || []).map(function (input) {
 				return esc(input.nameFa) + ' ' + fmt.format(input.units);
 			}).join(' + ');
+			var price = Number(type.price) || 0;
+			var canPay = purse >= price;
 			return (
 				'<div class="row row--tight">' +
 				'<div class="row__main">' +
-				'<div class="row__title"><span class="row__name">' + esc(type.nameFa) + '</span></div>' +
-				'<div class="row__meta"><span>' + eats + ' ← ' + esc(type.output.nameFa) + ' ' + fmt.format(type.output.units) + '</span></div>' +
+				'<div class="row__title"><span class="row__name">' + esc(type.nameFa) + '</span>' +
+				(!canPay ? badge('پولش نیست', 'warn') : '') + '</div>' +
+				'<div class="row__meta"><span class="num">' + eats + ' → ' + esc(type.output.nameFa) + ' ' + fmt.format(type.output.units) + '</span></div>' +
 				'<div class="row__meta"><span>' + esc(type.summaryFa) + ' · تا ' + fmt.format(type.maxBatchesPerDay) + ' بسته در روز</span></div>' +
 				'</div>' +
-				'<div class="row__end"><button class="btn btn--ghost btn--sm" type="button" data-action="factory-build" data-type="' + esc(type.id) + '"' +
-				(full || poor ? ' disabled' : '') + '>بساز</button></div>' +
+				'<div class="row__end">' +
+				'<div class="price">' +
+				'<span class="price__num num">' + esc(money(price)) + '</span>' +
+				'<span class="price__hint">' + (canPay ? 'قابل ساخت' : 'کم دارد ' + esc(money(price - purse))) + '</span>' +
+				'</div>' +
+				'<button class="btn btn--primary btn--sm" type="button" data-action="factory-build" data-type="' + esc(type.id) + '"' +
+				(full || !canPay ? ' disabled' : '') + ' aria-label="' + esc('ساخت ' + type.nameFa + ' با ' + money(price)) + '">بساز</button>' +
+				'</div>' +
 				'</div>'
 			);
 		}).join('');
+		var cheapest = list.reduce(function (min, type) {
+			var price = Number(type.price) || 0;
+			return min && min <= price ? min : price;
+		}, 0);
+		var affordable = list.filter(function (type) { return purse >= (Number(type.price) || 0); }).length;
 		return (
 			'<section class="card">' +
-			'<div class="card__head"><h2>فهرست کارخانه‌ها</h2>' + badge(fmt.format((types || []).length) + ' نوع', null) + '</div>' +
-			'<p class="muted">هر نوع کارخانه مواد اولیه می‌خورد و کالای دیگری می‌دهد؛ هر کدام را که بخواهی می‌سازی و کارخانه در نقطه‌ای تصادفی از خاک کشورت بالا می‌آید.</p>' +
+			'<div class="card__head"><h2>فهرست کارخانه‌ها</h2>' +
+			badge(fmt.format(affordable) + ' از ' + fmt.format(list.length) + ' قابل ساخت', affordable ? 'ok' : null) + '</div>' +
+			'<p class="muted">قیمت هر نوع از دستورش می‌آید: هر مادهٔ اولیهٔ بیشتر و هر بستهٔ روزانهٔ بیشتر، گران‌ترش می‌کند. ارزان‌ترین ' + esc(money(cheapest)) + ' است. کارخانه در نقطه‌ای تصادفی از خاک کشورت بالا می‌آید.</p>' +
 			(rows ? '<div class="factory-list">' + rows + '</div>' : '<p class="muted">فهرست کارخانه‌ها در دسترس نیست.</p>') +
 			'</section>'
 		);
@@ -937,19 +954,22 @@ export const APP_JS_VIEWS = String.raw`
 		var sites = sheet.sites || [];
 		var purse = (state.me && state.me.money) || 0;
 		var full = sheet.count >= sheet.max;
-		var poor = purse < sheet.price;
 		var types = state.factoryTypes || [];
 		var typeOptions = types.map(function (type) {
-			return '<option value="' + esc(type.id) + '">' + esc(type.nameFa) + ' — ' + esc(type.summaryFa) + '</option>';
+			return '<option value="' + esc(type.id) + '" data-price="' + (Number(type.price) || 0) + '">' +
+				esc(type.nameFa) + ' — ' + esc(money(type.price)) + '</option>';
 		}).join('');
+		var firstPrice = types.length ? Number(types[0].price) || 0 : 0;
+		var poor = purse < firstPrice;
 		var build = full
 			? '<p class="muted">سقف ' + fmt.format(sheet.max) + ' کارخانه پر است.</p>'
 			: '<div class="form-row">' +
 				(typeOptions ? '<select class="input" id="factory-type" aria-label="نوع کارخانه">' + typeOptions + '</select>' : '') +
-				'<button class="btn btn--primary" type="button" data-action="factory-build"' + (poor ? ' disabled' : '') + '>' +
-				'ساخت · ' + money(sheet.price) + '</button>' +
+				'<div class="price"><span class="price__num num" id="factory-price">' + esc(money(firstPrice)) + '</span>' +
+				'<span class="price__hint">قیمت نوع انتخاب‌شده</span></div>' +
+				'<button class="btn btn--primary" type="button" data-action="factory-build"' + (purse < firstPrice ? ' disabled' : '') + '>بساز</button>' +
 				'</div>' +
-				(poor ? '<p class="muted">خزانه برای این کارخانه کم است؛ درآمد روزانه‌ات را جمع کن.</p>' : '');
+				(poor ? '<p class="muted">خزانه برای ارزان‌ترین کارخانه هم کم است؛ درآمد روزانه‌ات را جمع کن.</p>' : '');
 		var siteRows = sites.map(function (site) {
 			var down = site.destroyed || site.health <= 0;
 			return (

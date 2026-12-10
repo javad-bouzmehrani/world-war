@@ -45,6 +45,7 @@ export interface CatalogueEntry {
 	inputs: CatalogueLine[];
 	output: CatalogueLine;
 	maxBatchesPerDay: number;
+	price: number;
 }
 
 function catalogueLine(line: RecipeLine): CatalogueLine {
@@ -63,6 +64,7 @@ export function factoryCatalogue(): CatalogueEntry[] {
 		inputs: type.inputs.map(catalogueLine),
 		output: catalogueLine(type.output),
 		maxBatchesPerDay: type.maxBatchesPerDay,
+		price: type.price,
 	}));
 }
 

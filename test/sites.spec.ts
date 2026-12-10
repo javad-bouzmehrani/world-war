@@ -208,6 +208,25 @@ describe('building a factory', () => {
 		expect(unknown.status).toBe(400);
 	});
 
+	it('quotes each type its own price and charges exactly that', async () => {
+		const player = await join('Gheymat', 'iran');
+		await freezeIncome(player.id);
+		const sheet = await api('/api/industry', { token: player.token });
+		const types = sheet.body.types as { id: string; price: number; inputs: { id: string }[] }[];
+		const prices = types.map((type) => type.price);
+		expect(prices.every((price) => Number.isFinite(price) && price > 0)).toBe(true);
+		expect(new Set(prices).size).toBeGreaterThan(1);
+
+		const dear = types.filter((type) => type.inputs.length > 1).sort((a, b) => a.price - b.price)[0];
+		expect(dear.price).toBeGreaterThan(Math.min(...prices));
+
+		const before = (await api('/api/me', { token: player.token })).body.money;
+		const built = await api('/api/factories', { method: 'POST', token: player.token, body: { typeId: dear.id } });
+		expect(built.status).toBe(201);
+		expect(built.body.spent).toBe(dear.price);
+		expect((await api('/api/me', { token: player.token })).body.money).toBe(before - dear.price);
+	});
+
 	it('raises a centre inside the border, charges for it and puts it on the map', async () => {
 		const player = await join('Sazande', 'iran');
 		await freezeIncome(player.id);
