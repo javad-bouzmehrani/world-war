@@ -829,7 +829,7 @@ export const RADAR_SATELLITE_TECH = 'orbital-imaging';
  * enough that it is a decision.
  */
 export const RADAR_PRICE = 80_000_000;
-export const RADAR_RANGE_KM = 1_500;
+export const RADAR_RANGE_KM = 2_500;
 /** One station answers a salvo by buying batteries for at most this many missiles. */
 export const RADAR_AUTO_MISSILES = 100;
 /** A country runs at most this many stations before the next one needs a new site. */

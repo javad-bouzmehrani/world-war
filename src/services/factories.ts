@@ -25,10 +25,46 @@ import { COMMODITY_BY_ID } from './industry';
 const STARTER_STOCK = 400;
 
 /** A factory with no dial of its own starts at this many batches a day. */
-const DEFAULT_BATCHES = 2;
+export const DEFAULT_BATCHES = 2;
 
 /** How many factories one player's account runs in a single accrual. */
 const FACTORY_LIMIT = 60;
+
+/** One line of the build catalogue: a raw good and how much a batch eats. */
+export interface CatalogueLine {
+	id: string;
+	nameFa: string;
+	units: number;
+}
+
+/** Everything a player needs to choose which works to raise, before paying. */
+export interface CatalogueEntry {
+	id: string;
+	nameFa: string;
+	summaryFa: string;
+	inputs: CatalogueLine[];
+	output: CatalogueLine;
+	maxBatchesPerDay: number;
+}
+
+function catalogueLine(line: RecipeLine): CatalogueLine {
+	return {
+		id: line.commodity,
+		nameFa: COMMODITY_BY_ID.get(line.commodity)?.nameFa ?? line.commodity,
+		units: line.units,
+	};
+}
+
+export function factoryCatalogue(): CatalogueEntry[] {
+	return FACTORY_TYPES.map((type) => ({
+		id: type.id,
+		nameFa: type.nameFa,
+		summaryFa: type.summaryFa,
+		inputs: type.inputs.map(catalogueLine),
+		output: catalogueLine(type.output),
+		maxBatchesPerDay: type.maxBatchesPerDay,
+	}));
+}
 
 export interface FactoryInputView extends RecipeLine {
 	nameFa: string;

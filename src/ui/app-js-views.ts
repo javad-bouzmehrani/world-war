@@ -259,10 +259,10 @@ export const APP_JS_VIEWS = String.raw`
 			'<button type="button" class="globe__arrow is-s" data-radar-move="s" aria-label="رادار را جنوب ببر">▼</button>' +
 			'<button type="button" class="globe__arrow is-w" data-radar-move="w" aria-label="رادار را غرب ببر">◀</button>' +
 			'</div>' +
-			'<div class="globe__radaract">' +
+			'</div>' +
+			'<div class="globe__radaract" id="globe-radaract" hidden>' +
 			'<button type="button" class="globe__radarbtn is-ok" data-radar="ok" aria-label="تأیید و خرید رادار">✓</button>' +
 			'<button type="button" class="globe__radarbtn is-no" data-radar="cancel" aria-label="انصراف">✗</button>' +
-			'</div>' +
 			'</div>' +
 			'<div class="globe__focusbar" id="globe-focusbar" hidden></div>' +
 			'<div class="globe__legend" id="globe-legend"></div>' +
@@ -918,6 +918,32 @@ export const APP_JS_VIEWS = String.raw`
 		);
 	}
 
+	function catalogueCard(types, full, poor) {
+		var rows = (types || []).map(function (type) {
+			var eats = (type.inputs || []).map(function (input) {
+				return esc(input.nameFa) + ' ' + fmt.format(input.units);
+			}).join(' + ');
+			return (
+				'<div class="row row--tight">' +
+				'<div class="row__main">' +
+				'<div class="row__title"><span class="row__name">' + esc(type.nameFa) + '</span></div>' +
+				'<div class="row__meta"><span>' + eats + ' ← ' + esc(type.output.nameFa) + ' ' + fmt.format(type.output.units) + '</span></div>' +
+				'<div class="row__meta"><span>' + esc(type.summaryFa) + ' · تا ' + fmt.format(type.maxBatchesPerDay) + ' بسته در روز</span></div>' +
+				'</div>' +
+				'<div class="row__end"><button class="btn btn--ghost btn--sm" type="button" data-action="factory-build" data-type="' + esc(type.id) + '"' +
+				(full || poor ? ' disabled' : '') + '>بساز</button></div>' +
+				'</div>'
+			);
+		}).join('');
+		return (
+			'<section class="card">' +
+			'<div class="card__head"><h2>فهرست کارخانه‌ها</h2>' + badge(fmt.format((types || []).length) + ' نوع', null) + '</div>' +
+			'<p class="muted">هر نوع کارخانه مواد اولیه می‌خورد و کالای دیگری می‌دهد؛ هر کدام را که بخواهی می‌سازی و کارخانه در نقطه‌ای تصادفی از خاک کشورت بالا می‌آید.</p>' +
+			(rows ? '<div class="factory-list">' + rows + '</div>' : '<p class="muted">فهرست کارخانه‌ها در دسترس نیست.</p>') +
+			'</section>'
+		);
+	}
+
 	function linesBody() {
 		var lines = state.lines || [];
 		var sheet = state.factories || { price: 0, max: 0, count: 0, standing: 0, sites: [] };
@@ -925,10 +951,17 @@ export const APP_JS_VIEWS = String.raw`
 		var purse = (state.me && state.me.money) || 0;
 		var full = sheet.count >= sheet.max;
 		var poor = purse < sheet.price;
+		var types = state.factoryTypes || [];
+		var typeOptions = types.map(function (type) {
+			return '<option value="' + esc(type.id) + '">' + esc(type.nameFa) + ' — ' + esc(type.summaryFa) + '</option>';
+		}).join('');
 		var build = full
 			? '<p class="muted">سقف ' + fmt.format(sheet.max) + ' کارخانه پر است.</p>'
-			: '<button class="btn btn--primary btn--block" type="button" data-action="factory-build"' + (poor ? ' disabled' : '') + '>' +
-				'ساخت کارخانه · ' + money(sheet.price) + '</button>' +
+			: '<div class="form-row">' +
+				(typeOptions ? '<select class="input" id="factory-type" aria-label="نوع کارخانه">' + typeOptions + '</select>' : '') +
+				'<button class="btn btn--primary" type="button" data-action="factory-build"' + (poor ? ' disabled' : '') + '>' +
+				'ساخت · ' + money(sheet.price) + '</button>' +
+				'</div>' +
 				(poor ? '<p class="muted">خزانه برای این کارخانه کم است؛ درآمد روزانه‌ات را جمع کن.</p>' : '');
 		var siteRows = sites.map(function (site) {
 			var down = site.destroyed || site.health <= 0;
@@ -968,6 +1001,7 @@ export const APP_JS_VIEWS = String.raw`
 		}).join('');
 		return (
 			factoryCard +
+			catalogueCard(types, full, poor) +
 			'<section class="card">' +
 			'<div class="card__head"><h2>خط تولید تازه</h2></div>' +
 			'<p class="muted">خط تولید، پول و مواد انبار را در طول روز به جنگ‌افزار تبدیل می‌کند. حداکثر ۶ خط.</p>' +
@@ -1559,7 +1593,7 @@ export const APP_JS_VIEWS = String.raw`
 	function fetchFactories() {
 		state.err.factories = null;
 		return api('/factories').then(function (data) {
-			state.factories = data.factories || [];
+			state.factoryRows = data.factories || [];
 		});
 	}
 
@@ -1573,7 +1607,10 @@ export const APP_JS_VIEWS = String.raw`
 	}
 
 	function renderFactories() {
-		var list = state.factories || [];
+		var list = state.factoryRows || [];
+		var sheet = state.factories || null;
+		var full = !!sheet && sheet.max > 0 && sheet.count >= sheet.max;
+		var poor = !!sheet && sheet.price > 0 && ((state.me && state.me.money) || 0) < sheet.price;
 		var rows = list
 			.map(function (factory) {
 				var badge = factory.destroyed
@@ -1601,9 +1638,10 @@ export const APP_JS_VIEWS = String.raw`
 			.join('');
 		panels.factories.innerHTML =
 			'<div class="screen-head"><div><h1>کارخانه‌ها</h1><p>هر کارخانه روزانه مواد اولیه می‌خورد و کالا می‌دهد. نرخ را روی بسته در روز تنظیم کن.</p></div></div>' +
+			catalogueCard(state.factoryTypes, full, poor) +
 			(rows
 				? '<div class="rows">' + rows + '</div>'
-				: '<div class="empty"><h3>کارخانه‌ای در کشور تو نیست</h3><p>کارخانه‌ها بخشی از مراکز مهم کشورند و با بازسازی مراکز برمی‌گردند.</p></div>');
+				: '<div class="empty"><h3>کارخانه‌ای در کشور تو نیست</h3><p>از فهرست بالا یکی بساز؛ کارخانه بخشی از مراکز مهم کشور می‌شود.</p></div>');
 	}
 
 	function renderTab(tab) {
@@ -1627,7 +1665,7 @@ export const APP_JS_VIEWS = String.raw`
 		if (tab === 'shop') return !!state.shop;
 		if (tab === 'store') return !!state.me && !!state.shop;
 		if (tab === 'log') return !!state.log;
-		if (tab === 'factories') return !!state.factories;
+		if (tab === 'factories') return !!state.factoryRows;
 		if (tab === 'state') return !!state.parliament || !!state.blocs;
 		if (tab === 'industry') return !!state.market;
 		if (tab === 'war') return !!state.war;
@@ -1697,7 +1735,11 @@ export const APP_JS_VIEWS = String.raw`
 		state.err.industry = null;
 		return Promise.all([
 			api('/trade').then(function (data) { state.market = data; }),
-			api('/industry').then(function (data) { state.lines = data.lines || []; state.factories = data.factories || null; }),
+			api('/industry').then(function (data) {
+				state.lines = data.lines || [];
+				state.factories = data.factories || null;
+				state.factoryTypes = data.types || [];
+			}),
 			api('/research').then(function (data) { state.techs = data.techs || []; }),
 			api('/shop').then(function (data) { state.shop = data.items || data.shop || []; }).catch(function () {})
 		]);
@@ -1745,7 +1787,7 @@ export const APP_JS_VIEWS = String.raw`
 		else if (tab === 'shop') job = fetchShop();
 		else if (tab === 'store') job = Promise.all([fetchMe(), fetchShop()]);
 		else if (tab === 'log') job = fetchLog();
-		else if (tab === 'factories') job = fetchFactories();
+		else if (tab === 'factories') job = Promise.all([fetchFactories(), fetchIndustry().catch(function () {})]);
 		else if (tab === 'state') job = fetchState();
 		else if (tab === 'industry') job = fetchIndustry();
 		else if (tab === 'war') job = fetchWar();

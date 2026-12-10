@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import { FACTORY_TYPES } from '../src/factories';
 import { GLOBE_COUNTRIES } from '../src/ui/globe-data';
 import { api, buy, freezeIncome, join, landStrikes, useFreshDatabase } from './helpers';
 
@@ -188,6 +189,25 @@ describe('strategic sites', () => {
 });
 
 describe('building a factory', () => {
+	it('raises the kind the player picked, dial already open', async () => {
+		const player = await join('Entekhab', 'iran');
+		await freezeIncome(player.id);
+		const types = await api('/api/industry', { token: player.token });
+		expect(types.body.types).toHaveLength(FACTORY_TYPES.length);
+		expect(FACTORY_TYPES.length).toBeGreaterThanOrEqual(20);
+
+		const built = await api('/api/factories', { method: 'POST', token: player.token, body: { typeId: 'steel' } });
+		expect(built.status).toBe(201);
+		const row = await env.DB.prepare('SELECT factory_type, factory_batches FROM country_assets WHERE id = ?')
+			.bind(built.body.factory.id)
+			.first<{ factory_type: string; factory_batches: number }>();
+		expect(row?.factory_type).toBe('steel');
+		expect(row?.factory_batches).toBe(2);
+
+		const unknown = await api('/api/factories', { method: 'POST', token: player.token, body: { typeId: 'no-such-works' } });
+		expect(unknown.status).toBe(400);
+	});
+
 	it('raises a centre inside the border, charges for it and puts it on the map', async () => {
 		const player = await join('Sazande', 'iran');
 		await freezeIncome(player.id);

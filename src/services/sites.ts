@@ -1,4 +1,6 @@
 import { ASSET_HEALTH_MAX, FACTORY_BUILD_COST, FACTORY_MAX_PER_COUNTRY, FACTORY_NAMES } from '../config';
+import { factoryTypeOf } from '../factories';
+import { DEFAULT_BATCHES } from './factories';
 import type { PlayerRow } from '../db';
 import { randomPointInCountry } from '../geo';
 import { badRequest, conflict, insufficientFunds } from '../http/errors';
@@ -139,9 +141,16 @@ interface ProvincePoint {
  * as one of the country's important centres from that moment on, so it both
  * earns and can be hit.
  */
-export async function buildFactory(db: D1Database, playerInput: PlayerRow, now: number): Promise<BuiltFactory> {
+export async function buildFactory(
+	db: D1Database,
+	playerInput: PlayerRow,
+	now: number,
+	typeId?: string | null,
+): Promise<BuiltFactory> {
 	const countryId = playerInput.capital_country_id;
 	if (!countryId) throw badRequest('کشور شما پیدا نشد.');
+	const chosen = typeId ? factoryTypeOf(typeId) : null;
+	if (typeId && !chosen) throw badRequest('این نوع کارخانه وجود ندارد.', { field: 'typeId' });
 	const { player } = await accrueIncome(db, playerInput, now);
 	const sites = await sitesOf(db, countryId);
 	const factories = sites.filter((site) => site.kind === 'factory');
@@ -191,7 +200,8 @@ export async function buildFactory(db: D1Database, playerInput: PlayerRow, now: 
 	if (!homeId) throw conflict('برای این کشور استانی ثبت نشده است', { field: 'factory' });
 
 	const provinceFa = names.get(homeId) ?? homeId;
-	const nameFa = `${FACTORY_NAMES[factories.length % FACTORY_NAMES.length]} ${provinceFa}`;
+	const kindFa = chosen ? chosen.nameFa : FACTORY_NAMES[factories.length % FACTORY_NAMES.length];
+	const nameFa = `${kindFa} ${provinceFa}`;
 	const id = `${countryId}-factory-${now.toString(36)}${(factories.length + 1).toString(36)}`;
 	const site: SiteView = {
 		id,
@@ -209,10 +219,10 @@ export async function buildFactory(db: D1Database, playerInput: PlayerRow, now: 
 		db.prepare('UPDATE players SET money = money - ? WHERE id = ? AND money >= ?').bind(FACTORY_BUILD_COST, player.id, FACTORY_BUILD_COST),
 		db
 			.prepare(
-				`INSERT INTO country_assets (country_id, id, province_id, kind, name_fa, health, lat, lon)
-				 VALUES (?, ?, ?, 'factory', ?, ?, ?, ?)`,
+				`INSERT INTO country_assets (country_id, id, province_id, kind, name_fa, health, lat, lon, factory_type, factory_batches)
+				 VALUES (?, ?, ?, 'factory', ?, ?, ?, ?, ?, ?)`,
 			)
-			.bind(countryId, id, homeId, nameFa, ASSET_HEALTH_MAX, point.lat, point.lon),
+			.bind(countryId, id, homeId, nameFa, ASSET_HEALTH_MAX, point.lat, point.lon, chosen?.id ?? null, chosen ? DEFAULT_BATCHES : 0),
 	]);
 	if (results[0].meta.changes === 0) throw insufficientFunds('خزانه در همین لحظه تغییر کرد، دوباره تلاش کنید');
 

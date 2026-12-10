@@ -1696,16 +1696,29 @@ export const APP_JS_GLOBE = String.raw`
 		radar.ok = !!radarSpotAt(radar.lon, radar.lat);
 		var okBtn = document.querySelector('[data-radar="ok"]');
 		if (okBtn) okBtn.disabled = !radar.ok || radar.busy;
-		radarNote(radar.ok ? 'جای مجاز — تیک را بزن تا رادار ساخته شود' : 'اینجا مجاز نیست؛ محدودهٔ سبز را ببین');
+		radarNote(
+			radar.ok
+				? 'رادار را بکش یا فلش‌ها را بزن · تیک برای ساخت'
+				: 'اینجا مجاز نیست؛ رادار را روی ناحیهٔ سبز بکش',
+		);
 	}
 
 	function radarPad(x, y) {
 		var pad = document.getElementById('globe-radar');
+		var act = document.getElementById('globe-radaract');
 		if (!pad) return;
 		pad.hidden = !radar.on;
+		if (act) act.hidden = !radar.on;
 		if (!radar.on) return;
 		pad.style.left = x + 'px';
 		pad.style.top = y + 'px';
+		if (!act) return;
+		// The two buttons ride just under the dish, kept inside the map so they
+		// are never cut off by the edge of the globe or the bottom bar.
+		var width = globe.canvas ? globe.canvas.clientWidth : 360;
+		var height = globe.canvas ? globe.canvas.clientHeight : 320;
+		act.style.left = Math.max(58, Math.min(x, width - 58)) + 'px';
+		act.style.top = Math.max(44, Math.min(y + 78, height - 58)) + 'px';
 	}
 
 	function radarStart() {
@@ -1726,9 +1739,10 @@ export const APP_JS_GLOBE = String.raw`
 		globe.panX = 0;
 		globe.panY = 0;
 		if (globe.zoom < 2) globe.zoom = 2;
+		if (globe.canvas) globe.canvas.style.cursor = 'grab';
 		radarValidate();
 		var card = document.getElementById('globe-card');
-		if (card && card.scrollIntoView) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+		if (card && card.scrollIntoView) card.scrollIntoView({ block: 'center', behavior: 'smooth' });
 	}
 
 	function radarCancel() {
@@ -1736,6 +1750,8 @@ export const APP_JS_GLOBE = String.raw`
 		radar.busy = false;
 		var pad = document.getElementById('globe-radar');
 		if (pad) pad.hidden = true;
+		var act = document.getElementById('globe-radaract');
+		if (act) act.hidden = true;
 		radarNote('با دو انگشت بزرگ کن · بکش تا بچرخد · روی کشور بزن');
 	}
 
@@ -1765,7 +1781,7 @@ export const APP_JS_GLOBE = String.raw`
 	}
 
 	function radarNudge(how) {
-		var step = 1.1 / Math.max(1, globe.zoom);
+		var step = 0.25 / Math.max(1, globe.zoom);
 		var rad = Math.PI / 180;
 		if (how === 'n') radar.lat += step * rad;
 		if (how === 's') radar.lat -= step * rad;
@@ -2169,6 +2185,14 @@ export const APP_JS_GLOBE = String.raw`
 			var dx = event.clientX - globe.drag.x;
 			var dy = event.clientY - globe.drag.y;
 			globe.drag.moved = Math.max(globe.drag.moved, Math.abs(dx) + Math.abs(dy));
+			if (radar.on) {
+				// Placing a dish, the drag is the dish: it follows the pointer across
+				// the map instead of spinning the globe under it.
+				if (globe.drag.moved < 2) return;
+				globe.canvas.style.cursor = 'grabbing';
+				radarPlaceAt(px, py);
+				return;
+			}
 			if (globe.drag.moved < globe.drag.slop) return;
 			var slack = globe.drag.slop;
 			globe.yaw = globe.drag.yaw + (dx - (dx > 0 ? slack : -slack)) * 0.007;

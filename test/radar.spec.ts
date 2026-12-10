@@ -57,7 +57,7 @@ describe('planting a dish', () => {
 
 		const setup = await api('/api/radars', { token: player.token });
 		expect(setup.body.radars).toHaveLength(1);
-		expect(setup.body.rangeKm).toBe(1_500);
+		expect(setup.body.rangeKm).toBe(2_500);
 		expect(setup.body.autoMissiles).toBe(100);
 	});
 

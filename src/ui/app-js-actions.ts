@@ -596,7 +596,7 @@ export const APP_JS_ACTIONS = String.raw`
 		if (action === 'factory-batches') {
 			var factoryId = node.getAttribute('data-asset');
 			var step = Number(node.getAttribute('data-delta'));
-			var factory = (state.factories || []).filter(function (entry) {
+			var factory = (state.factoryRows || []).filter(function (entry) {
 				return entry.id === factoryId;
 			})[0];
 			if (!factory || factory.busy) return;
@@ -607,7 +607,7 @@ export const APP_JS_ACTIONS = String.raw`
 			renderFactories();
 			api('/factories/' + encodeURIComponent(factoryId), { method: 'PATCH', body: { batches: next } })
 				.then(function (data) {
-					state.factories = (state.factories || []).map(function (entry) {
+					state.factoryRows = (state.factoryRows || []).map(function (entry) {
 						return entry.id === factoryId ? data.factory : entry;
 					});
 					renderFactories();
@@ -798,12 +798,20 @@ export const APP_JS_ACTIONS = String.raw`
 		}
 		if (action === 'factory-build') {
 			node.disabled = true;
-			api('/factories', { method: 'POST', body: {}, idempotency: newKey() })
+			var typeId = node.getAttribute('data-type');
+			if (!typeId) {
+				var picker = document.getElementById('factory-type');
+				typeId = picker ? picker.value : null;
+			}
+			api('/factories', { method: 'POST', body: typeId ? { typeId: typeId } : {}, idempotency: newKey() })
 				.then(function (result) {
 					toast(result.factory.nameFa + ' در ' + result.factory.provinceFa + ' ساخته شد؛ روی نقشه پیداست.', 'ok');
-					return Promise.all([fetchIndustry(), fetchMe().catch(function () {})]);
+					return Promise.all([fetchIndustry(), fetchFactories(), fetchMe().catch(function () {})]);
 				})
-				.then(renderIndustry)
+				.then(function () {
+					renderIndustry();
+					renderFactories();
+				})
 				.catch(function (err) {
 					node.disabled = false;
 					toast(errText(err), 'error');
