@@ -229,3 +229,37 @@ describe('farms', () => {
 		expect(wheat.mineIncomePerDay).toBe(after.mineIncomePerDay);
 	});
 });
+
+describe('the shops', () => {
+	it('sell a factory good to the people and empty the shelf for it', async () => {
+		const player = await join('Bazaar', 'iran');
+		await env.DB.prepare(
+			'INSERT INTO commodity_holdings (player_id, commodity_id, quantity, avg_price) VALUES (?, ?, ?, 100)',
+		)
+			.bind(player.id, 'cement', 20_000)
+			.run();
+		const before = (await api('/api/me', { token: player.token })).body;
+		const line = before.consumption.find((row: { commodity: string }) => row.commodity === 'cement');
+		expect(line.soldPerDay).toBeGreaterThan(0);
+		expect(line.incomePerDay).toBeGreaterThan(0);
+		expect(line.shortfall).toBe(0);
+
+		// One day later the people have eaten into the shelf.
+		const dayAgo = Math.floor(Date.now() / 1000) - DAY;
+		await env.DB.prepare('UPDATE players SET last_income_at = ? WHERE id = ?').bind(dayAgo, player.id).run();
+		await api('/api/me', { token: player.token });
+		const left = await env.DB.prepare("SELECT quantity FROM commodity_holdings WHERE player_id = ? AND commodity_id = 'cement'")
+			.bind(player.id)
+			.first<{ quantity: number }>();
+		expect(left?.quantity ?? 0).toBeLessThan(20_000);
+	});
+
+	it('pay nothing for a good the warehouse does not hold', async () => {
+		const player = await join('Empty', 'iran');
+		const state = (await api('/api/me', { token: player.token })).body;
+		const line = state.consumption.find((row: { commodity: string }) => row.commodity === 'cement');
+		expect(line.soldPerDay).toBe(0);
+		expect(line.incomePerDay).toBe(0);
+		expect(line.shortfall).toBeGreaterThan(0);
+	});
+});

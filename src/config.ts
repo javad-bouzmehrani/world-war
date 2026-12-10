@@ -349,6 +349,73 @@ export const RICE_UNITS_PER_PERSON_DAY = 0.00005;
 /** What a unit of rice from the bowl of the people is worth to the treasury. */
 export const RICE_RETAIL_PRICE = 1_500;
 
+/**
+ * What the people buy over the counter. Each good is eaten at a rate the
+ * population sets, and the treasury takes the retail price for every unit sold;
+ * whatever the shops cannot fill is simply not sold, so a workshop that feeds
+ * the shops earns, and an empty warehouse earns nothing.
+ */
+export interface ConsumerGood {
+	commodity: string;
+	/** Units one thousand people buy in a day. */
+	perThousandPerDay: number;
+	/** What the treasury takes for one unit sold over the counter. */
+	retail: number;
+}
+
+export const CONSUMER_BASKET: ConsumerGood[] = [
+	{ commodity: 'rice', perThousandPerDay: RICE_UNITS_PER_PERSON_DAY * 1_000, retail: RICE_RETAIL_PRICE },
+	{ commodity: 'flour', perThousandPerDay: 0.04, retail: 260 },
+	{ commodity: 'feed', perThousandPerDay: 0.012, retail: 900 },
+	{ commodity: 'petrol', perThousandPerDay: 0.03, retail: 220 },
+	{ commodity: 'diesel', perThousandPerDay: 0.02, retail: 200 },
+	{ commodity: 'cloth', perThousandPerDay: 0.012, retail: 520 },
+	{ commodity: 'paper', perThousandPerDay: 0.008, retail: 420 },
+	{ commodity: 'glass', perThousandPerDay: 0.006, retail: 320 },
+	{ commodity: 'cement', perThousandPerDay: 0.02, retail: 160 },
+	{ commodity: 'plastic', perThousandPerDay: 0.01, retail: 300 },
+	{ commodity: 'tyres', perThousandPerDay: 0.002, retail: 800 },
+	{ commodity: 'chemicals', perThousandPerDay: 0.004, retail: 640 },
+	{ commodity: 'electronics', perThousandPerDay: 0.001, retail: 2_600 },
+	{ commodity: 'malt', perThousandPerDay: 0.02, retail: 1_400 },
+	{ commodity: 'vehicles', perThousandPerDay: 0.0002, retail: 6_500 },
+];
+
+/**
+ * What one unit of hardware eats besides money. The lines cannot build a
+ * missile out of an empty warehouse: steel, explosives and parts come first.
+ */
+export const PRODUCTION_UNIT_INPUTS: Record<string, { commodity: string; units: number }[]> = {
+	missile_1: [
+		{ commodity: 'steel', units: 6 },
+		{ commodity: 'explosives', units: 4 },
+		{ commodity: 'ammo', units: 8 },
+	],
+	missile_2: [
+		{ commodity: 'steel', units: 10 },
+		{ commodity: 'explosives', units: 8 },
+		{ commodity: 'ammo', units: 14 },
+		{ commodity: 'electronics', units: 2 },
+	],
+	missile_3: [
+		{ commodity: 'steel', units: 16 },
+		{ commodity: 'explosives', units: 12 },
+		{ commodity: 'electronics', units: 6 },
+		{ commodity: 'chemicals', units: 4 },
+	],
+	defense_2: [
+		{ commodity: 'steel', units: 14 },
+		{ commodity: 'aluminium', units: 8 },
+		{ commodity: 'electronics', units: 10 },
+	],
+	tank_1: [
+		{ commodity: 'steel', units: 20 },
+		{ commodity: 'ammo', units: 12 },
+		{ commodity: 'machinery', units: 4 },
+		{ commodity: 'electronics', units: 3 },
+	],
+};
+
 /** Daily income of one inventory, in dollars. */
 export function dailyIncomeOf(quantities: Iterable<[string, number]>): number {
 	let total = 0;

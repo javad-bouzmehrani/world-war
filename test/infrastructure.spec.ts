@@ -197,14 +197,50 @@ describe('the factory gates production', () => {
 		)
 			.bind('line-test', player.id, 1_800_000_000)
 			.run();
+		// A missile eats steel, explosives and ammunition, so the warehouse starts full.
+		for (const [commodity, quantity] of [
+			['steel', 400],
+			['explosives', 400],
+			['ammo', 400],
+		]) {
+			await env.DB.prepare(
+				'INSERT INTO commodity_holdings (player_id, commodity_id, quantity, avg_price) VALUES (?, ?, ?, 100)',
+			)
+				.bind(player.id, commodity, quantity)
+				.run();
+		}
 
 		const running = await tickProduction(env.DB, row!, 86_400, 1_800_000_000);
 		expect(running.produced.length).toBeGreaterThan(0);
+		const steel = await env.DB.prepare("SELECT quantity FROM commodity_holdings WHERE player_id = ? AND commodity_id = 'steel'")
+			.bind(player.id)
+			.first<{ quantity: number }>();
+		expect(steel?.quantity ?? 0).toBeLessThan(400);
 
 		await env.DB.prepare("UPDATE country_assets SET health = 0 WHERE country_id = 'iran' AND kind = 'factory'").run();
 		await env.DB.prepare("UPDATE production_lines SET progress_bp = 0 WHERE id = 'line-test'").run();
 		const stopped = await tickProduction(env.DB, row!, 86_400, 1_800_086_400);
 		expect(stopped.produced).toHaveLength(0);
 		expect(stopped.cost).toBe(0);
+	});
+
+	it('builds no missile without steel in the warehouse', async () => {
+		const player = await join('Foulad', 'iran');
+		const row = await findPlayer(env.DB, player.id);
+		await env.DB.prepare(
+			"INSERT INTO production_lines (id, player_id, item_id, rate_per_day, progress_bp, active, created_at) VALUES (?, ?, 'missile_1', 4, 0, 1, ?)",
+		)
+			.bind('line-steel', player.id, 1_800_000_000)
+			.run();
+
+		const run = await tickProduction(env.DB, row!, 86_400, 1_800_000_000);
+		expect(run.produced).toHaveLength(0);
+		expect(run.cost).toBe(0);
+
+		const line = await env.DB.prepare("SELECT progress_bp FROM production_lines WHERE id = 'line-steel'").first<{
+			progress_bp: number;
+		}>();
+		// The finished missile waits on the dock instead of piling up unbuilt.
+		expect(line?.progress_bp).toBe(10000);
 	});
 });

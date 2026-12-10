@@ -607,6 +607,12 @@ export const APP_CSS = String.raw`
 .badge--warn { background: rgba(255, 180, 84, 0.14); color: #FFB454; }
 .badge--danger { background: rgba(255, 107, 107, 0.14); color: #FF6B6B; }
 .chip--danger { color: #FF6B6B; border-color: rgba(255, 107, 107, 0.3); }
+/* What one unit of hardware eats from the warehouse, in one wrapped row. */
+.line-needs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--s2); }
+/* Keep the tight card rows padded at the edges, whichever child they are. */
+.row--tight:first-child, .row--tight:last-child { padding: var(--s3); }
+.row--tight .row__main { flex: 1 1 auto; }
+.row--tight .row__meta { flex: 1 1 auto; }
 
 .form-row { display: flex; gap: var(--s2); align-items: center; margin-top: var(--s2); flex-wrap: wrap; }
 .form-row > .input { flex: 1 1 140px; min-width: 0; }

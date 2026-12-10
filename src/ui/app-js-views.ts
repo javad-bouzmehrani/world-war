@@ -897,11 +897,16 @@ export const APP_JS_VIEWS = String.raw`
 		var items = (state.shop || []).filter(function (item) { return BUILDABLE.indexOf(item.id) >= 0; });
 		var options = items.map(function (item) { return '<option value="' + esc(item.id) + '">' + esc(item.nameFa) + '</option>'; }).join('');
 		var cards = lines.map(function (line) {
+			var needs = (line.inputs || []).map(function (input) {
+				var short = input.have < input.units;
+				return badge(input.nameFa + ' ' + fmt.format(Math.floor(input.have)) + '/' + fmt.format(input.units), short ? 'danger' : 'ok');
+			}).join('');
 			return (
 				'<article class="card card--compact">' +
 				'<div class="card__head"><h3>' + esc(line.nameFa) + '</h3>' + badge('روزی ' + fmt.format(line.ratePerDay), null) + '</div>' +
 				barRow(line.progressPct) +
 				'<div class="row__meta">پیشرفت واحد بعدی ' + fmt.format(line.progressPct) + '٪ · هزینه هر واحد ' + money(line.unitCost) + '</div>' +
+				(needs ? '<div class="line-needs">' + needs + '</div>' : '') +
 				'</article>'
 			);
 		}).join('');
@@ -1104,6 +1109,23 @@ export const APP_JS_VIEWS = String.raw`
 				'<div class="stat"><span class="stat__label">نیروی نظامی</span><strong>' + fmt.format(people.manpower || 0) + '</strong></div>' +
 				'</div></section>'
 			: '';
+		var basket = (state.me && state.me.consumption) || [];
+		var basketRows = basket.map(function (row) {
+			var short = (row.shortfall || 0) > 0.5;
+			return (
+				'<div class="row row--tight"><div class="row__main">' +
+				'<div class="row__title">' + esc(row.nameFa) + '</div>' +
+				'<div class="row__meta">فروش روزانه ' + fmt.format(Math.round(row.soldPerDay || 0)) + ' · درآمد ' + money(row.incomePerDay || 0) + '</div></div>' +
+				'<div class="row__end">' + badge(short ? 'کمبود ' + fmt.format(Math.round(row.shortfall)) : 'تأمین', short ? 'danger' : 'ok') + '</div>' +
+				'</div>'
+			);
+		}).join('');
+		var basketCard = basket.length
+			? '<section class="card"><div class="card__head"><h2>سفرهٔ مردم</h2>' +
+				badge('درآمد ' + money(basket.reduce(function (sum, row) { return sum + (row.incomePerDay || 0); }, 0)), 'ok') + '</div>' +
+				'<p class="muted">آنچه مردم هر روز می‌خرند از انبار کم می‌شود؛ کمبود یعنی درآمد کمتر.</p>' +
+				basketRows + '</section>'
+			: '';
 		return (
 			'<section class="card"><div class="card__head"><h2>بانک جهانی</h2>' + badge('سود روزانه ' + fmt.format((bank.rateBpPerDay || 0) / 100) + '٪', null) + '</div>' +
 			'<div class="stats">' +
@@ -1119,6 +1141,7 @@ export const APP_JS_VIEWS = String.raw`
 			'<input class="range" id="tax-rate" type="range" min="0" max="200" step="5" value="' + taxCents + '" data-tax-range />' +
 			'<div class="row__meta">درآمد مالیات روزانه: ' + money(state.me ? state.me.taxPerDay : 0) + '</div>' +
 			'<button class="btn btn--primary btn--block" type="button" data-action="tax-save">ذخیره نرخ</button></section>' +
+			basketCard +
 			peopleCard +
 			'<section class="card"><div class="card__head"><h2>تورم و بازار</h2>' + badge('تورم ' + fmt.format((market.inflationBp || 0) / 100) + '٪', 'warn') + '</div>' +
 			(quotes || '<p class="muted">بازار خالی است.</p>') + '</section>'

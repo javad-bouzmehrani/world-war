@@ -1,9 +1,8 @@
 import {
+	CONSUMER_BASKET,
 	COUNTRY_REGEN_PER_DAY,
 	HAPPINESS_START,
 	INCOME_OFFLINE_CAP_SECONDS,
-	RICE_RETAIL_PRICE,
-	RICE_UNITS_PER_PERSON_DAY,
 	SECONDS_PER_DAY,
 	UPKEEP_PER_DAY,
 	getItem,
@@ -16,12 +15,34 @@ import { tickMarket } from './market';
 import { newsEffectsFor, tickNews, type NewsEffects } from './news';
 import { tickEvents } from './events';
 import { servicesFor, type SiteServices } from './infrastructure';
-import { exportIncomePerDay, tickCommodities, tickExtraction, tickIndustry, type ProductionRun } from './industry';
+import { exportIncomePerDay, COMMODITIES, tickCommodities, tickExtraction, tickIndustry, type ProductionRun } from './industry';
 import { tickFactories } from './factories';
 import { tickPeople, type PeopleSnapshot } from './people';
 import { capitalProfile, type CountryProfile } from './profiles';
 import { lawBonus, payTributes, tickStatecraft, type LawBonus, type TributeRun } from './statecraft';
 import { NO_WAR_EFFECTS, tributeOf, warEffectsFor, type WarEffects } from './war';
+
+export interface ConsumptionLine {
+	commodity: string;
+	nameFa: string;
+	/** Units the shops sold in a day. */
+	soldPerDay: number;
+	/** What those units put in the treasury in a day. */
+	incomePerDay: number;
+	/** Units the people wanted and did not get. */
+	shortfall: number;
+}
+
+const COMMODITY_NAMES = new Map(COMMODITIES.map((commodity) => [commodity.id, commodity.nameFa]));
+
+/** Everything on the player's warehouse shelves, by commodity. */
+async function commodityShelf(db: D1Database, playerId: string): Promise<Map<string, number>> {
+	const { results } = await db
+		.prepare('SELECT commodity_id, quantity FROM commodity_holdings WHERE player_id = ?')
+		.bind(playerId)
+		.all<{ commodity_id: string; quantity: number }>();
+	return new Map(results.map((row) => [row.commodity_id, row.quantity]));
+}
 
 export interface AccruedPlayer {
 	player: PlayerRow;
@@ -57,6 +78,8 @@ export interface AccruedPlayer {
 	exportPerDay: number;
 	/** What the laws on the books do to tax, output, manpower and research. */
 	laws: LawBonus;
+	/** What the shops sold to the people and what it paid. */
+	consumption: ConsumptionLine[];
 	/** Lines and labs that ran during the offline window. */
 	production: ProductionRun;
 	/** Tribute that left or arrived with this tick. */
@@ -113,32 +136,37 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 			})
 		: null;
 
-	// The mines no longer pay the treasury: their ore is sold raw or worked into
-	// goods. The one earner among the works is the rice the people eat — so the
-	// takings follow the population that is left, and only as long as the
-	// warehouse holds grain, today's harvest included.
+	// The works no longer pay the treasury: their goods go on the shelves. What
+	// the people buy over the counter pays, at a rate the population sets, so a
+	// country earns from what its farms and factories actually put on the shelf.
 	// Every living person pays the same cents a day, so the tax takings follow the
 	// population that is left — and a people who hate their government pay less.
 	const population = people?.population ?? profile?.population ?? 0;
-	const riceHeld =
-		(
-			await db
-				.prepare('SELECT quantity FROM commodity_holdings WHERE player_id = ? AND commodity_id = ?')
-				.bind(player.id, 'rice')
-				.first<{ quantity: number }>()
-		)?.quantity ?? 0;
-	const farmYieldPerDay = results.reduce((sum, row) => {
+	const shelf = await commodityShelf(db, player.id);
+	const holds = (commodity: string) => shelf.get(commodity) ?? 0;
+	const yieldPerDay = new Map<string, number>();
+	for (const row of results) {
 		const item = getItem(row.item_id);
-		return item?.yieldCommodity === 'rice' && item.yieldUnits ? sum + item.yieldUnits * row.quantity : sum;
-	}, 0);
-	const riceEatenPerDay = Math.min(population * RICE_UNITS_PER_PERSON_DAY, riceHeld + farmYieldPerDay);
+		if (!item?.yieldCommodity || !item.yieldUnits) continue;
+		yieldPerDay.set(item.yieldCommodity, (yieldPerDay.get(item.yieldCommodity) ?? 0) + item.yieldUnits * row.quantity);
+	}
+	const consumptionPerDay: ConsumptionLine[] = CONSUMER_BASKET.map((good) => {
+		const want = (population * good.perThousandPerDay) / 1_000;
+		const supply = holds(good.commodity) + (yieldPerDay.get(good.commodity) ?? 0);
+		const sold = Math.min(want, supply);
+		return {
+			commodity: good.commodity,
+			nameFa: COMMODITY_NAMES.get(good.commodity) ?? good.commodity,
+			soldPerDay: Math.round(sold),
+			incomePerDay: Math.round(sold * good.retail),
+			shortfall: Math.round(Math.max(0, want - sold)),
+		};
+	});
+	const consumptionIncomePerDay = consumptionPerDay.reduce((sum, line) => sum + line.incomePerDay, 0);
 	const mineIncomePerDay = applyPct(
 		applyPct(
 			applyPct(
-				applyPct(
-					applyPct(riceEatenPerDay * RICE_RETAIL_PRICE, effects.incomePct),
-					(news.incomePct ?? 0) + (news.minePct ?? 0),
-				),
+				applyPct(applyPct(consumptionIncomePerDay, effects.incomePct), (news.incomePct ?? 0) + (news.minePct ?? 0)),
 				sanctions.incomePct,
 			),
 			war.mineIncomePct,
@@ -179,14 +207,18 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 	let produced: ProductionRun = { produced: [], cost: 0 };
 	if (elapsed >= 1) {
 		await tickExtraction(db, wallet, now);
-		// The people eat from the warehouse: the bowls of today leave it.
-		const want = population * RICE_UNITS_PER_PERSON_DAY * (elapsed / SECONDS_PER_DAY);
-		if (want > 0) {
-			await db
-				.prepare('UPDATE commodity_holdings SET quantity = MAX(0, quantity - ?) WHERE player_id = ? AND commodity_id = ?')
-				.bind(want, player.id, 'rice')
-				.run();
+		// The shops sell to the people: today's basket leaves the warehouse.
+		const stale: D1PreparedStatement[] = [];
+		for (const good of CONSUMER_BASKET) {
+			const want = ((population * good.perThousandPerDay) / 1_000) * (elapsed / SECONDS_PER_DAY);
+			if (want <= 0) continue;
+			stale.push(
+				db
+					.prepare('UPDATE commodity_holdings SET quantity = MAX(0, quantity - ?) WHERE player_id = ? AND commodity_id = ?')
+					.bind(want, player.id, good.commodity),
+			);
 		}
+		if (stale.length > 0) await db.batch(stale);
 		await tickFactories(db, wallet, now);
 		produced = (await tickIndustry(db, wallet, elapsed, now)).production;
 	}
@@ -225,6 +257,7 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 		interestPerDay: Math.round((debt * rateBp) / 10_000),
 		netPerDay: netPerDay - Math.round((debt * rateBp) / 10_000),
 		offlineCapSeconds,
+		consumption: consumptionPerDay,
 		earned: earned - upkeep - interest,
 		debt,
 		creditLimit,

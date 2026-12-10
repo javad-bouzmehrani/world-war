@@ -18,6 +18,7 @@ import {
 	PRODUCTION_LINE_MAX,
 	PRODUCTION_LINE_RATE_PER_DAY,
 	PRODUCTION_UNIT_COST,
+	PRODUCTION_UNIT_INPUTS,
 	RADAR_SATELLITE_TECH,
 	RESEARCH_TECH_COST_PER_DAY,
 	RESEARCH_TECH_DAYS,
@@ -474,6 +475,15 @@ export async function tickExtraction(db: D1Database, player: PlayerRow, now: num
 
 // -------------------------------------------------------------- production
 
+export interface LineInput {
+	commodity: string;
+	nameFa: string;
+	/** Units of the commodity one unit of hardware eats. */
+	units: number;
+	/** What the warehouse holds right now. */
+	have: number;
+}
+
 export interface LineView {
 	id: string;
 	itemId: string;
@@ -482,6 +492,31 @@ export interface LineView {
 	progressPct: number;
 	active: boolean;
 	unitCost: number;
+	inputs: LineInput[];
+}
+
+const COMMODITY_NAME_FA = new Map(COMMODITIES.map((commodity) => [commodity.id, commodity.nameFa]));
+
+/** The warehouse stock of the given commodities, missing ones counting as none. */
+async function stockOf(db: D1Database, playerId: string, ids: string[]): Promise<Map<string, number>> {
+	const stock = new Map<string, number>();
+	if (ids.length === 0) return stock;
+	const holes = ids.map(() => '?').join(', ');
+	const { results } = await db
+		.prepare(`SELECT commodity_id, quantity FROM commodity_holdings WHERE player_id = ? AND commodity_id IN (${holes})`)
+		.bind(playerId, ...ids)
+		.all<{ commodity_id: string; quantity: number }>();
+	for (const row of results) stock.set(row.commodity_id, row.quantity ?? 0);
+	return stock;
+}
+
+function inputView(itemId: string, stock: Map<string, number>): LineInput[] {
+	return (PRODUCTION_UNIT_INPUTS[itemId] ?? []).map((need) => ({
+		commodity: need.commodity,
+		nameFa: COMMODITY_NAME_FA.get(need.commodity) ?? need.commodity,
+		units: need.units,
+		have: stock.get(need.commodity) ?? 0,
+	}));
 }
 
 export async function buildLine(
@@ -509,6 +544,8 @@ export async function buildLine(
 		)
 		.bind(id, player.id, itemId, rate, now)
 		.run();
+	const needs = (PRODUCTION_UNIT_INPUTS[itemId] ?? []).map((need) => need.commodity);
+	const stock = await stockOf(db, player.id, needs);
 	return {
 		id,
 		itemId,
@@ -517,6 +554,7 @@ export async function buildLine(
 		progressPct: 0,
 		active: true,
 		unitCost: PRODUCTION_UNIT_COST[itemId] ?? 0,
+		inputs: inputView(itemId, stock),
 	};
 }
 
@@ -525,6 +563,8 @@ export async function productionView(db: D1Database, player: PlayerRow): Promise
 		.prepare('SELECT * FROM production_lines WHERE player_id = ? ORDER BY created_at ASC')
 		.bind(player.id)
 		.all<{ id: string; item_id: string; rate_per_day: number; progress_bp: number; active: number }>();
+	const needs = [...new Set(results.flatMap((row) => (PRODUCTION_UNIT_INPUTS[row.item_id] ?? []).map((need) => need.commodity)))];
+	const stock = await stockOf(db, player.id, needs);
 	return results.map((row) => ({
 		id: row.id,
 		itemId: row.item_id,
@@ -533,6 +573,7 @@ export async function productionView(db: D1Database, player: PlayerRow): Promise
 		progressPct: Math.round((row.progress_bp ?? 0) / 100),
 		active: row.active === 1,
 		unitCost: PRODUCTION_UNIT_COST[row.item_id] ?? 0,
+		inputs: inputView(row.item_id, stock),
 	}));
 }
 
@@ -543,8 +584,9 @@ export interface ProductionRun {
 
 /**
  * The lines run while the player is away. Each line fills up by its daily rate;
- * every time a whole unit is ready, money leaves the treasury and hardware
- * lands in the inventory. An empty treasury simply pauses the line.
+ * every time a whole unit is ready, money leaves the treasury and the steel,
+ * explosives and parts leave the warehouse, and hardware lands in the inventory.
+ * An empty treasury or a short warehouse simply pauses the line.
  */
 export async function tickProduction(db: D1Database, player: PlayerRow, seconds: number, now: number): Promise<ProductionRun> {
 	const run: ProductionRun = { produced: [], cost: 0 };
@@ -557,6 +599,8 @@ export async function tickProduction(db: D1Database, player: PlayerRow, seconds:
 	// The lines run on factory floors: no factory standing, no goods made.
 	const factory = player.capital_country_id ? (await servicesFor(db, player.capital_country_id)).goods : 0;
 	if (factory <= 0) return run;
+	const needs = [...new Set(results.flatMap((line) => (PRODUCTION_UNIT_INPUTS[line.item_id] ?? []).map((need) => need.commodity)))];
+	const stock = await stockOf(db, player.id, needs);
 
 	for (const line of results) {
 		const gain = Math.round((line.rate_per_day * secondsClamped * 10000 * factory) / SECONDS_PER_DAY);
@@ -568,27 +612,43 @@ export async function tickProduction(db: D1Database, player: PlayerRow, seconds:
 		}
 		const unitCost = PRODUCTION_UNIT_COST[line.item_id] ?? 0;
 		const affordable = unitCost > 0 ? Math.floor(player.money / unitCost) : made;
-		const quantity = Math.min(made, Math.max(0, affordable), 50);
+		// No steel, no missile: the warehouse caps the line just as the treasury does.
+		const inputs = PRODUCTION_UNIT_INPUTS[line.item_id] ?? [];
+		let buildable = made;
+		for (const need of inputs) {
+			buildable = Math.min(buildable, Math.floor((stock.get(need.commodity) ?? 0) / need.units));
+		}
+		const quantity = Math.min(made, Math.max(0, affordable), Math.max(0, buildable), 50);
 		if (quantity < 1) {
 			await db.prepare('UPDATE production_lines SET progress_bp = 10000 WHERE id = ?').bind(line.id).run();
 			continue;
 		}
 		progress -= quantity * 10000;
 		const cost = quantity * unitCost;
-		await db.prepare('UPDATE players SET money = MAX(0, money - ?) WHERE id = ?').bind(cost, player.id).run();
-		await db
-			.prepare(
-				`INSERT INTO inventory (player_id, item_id, quantity) VALUES (?, ?, ?)
-				 ON CONFLICT (player_id, item_id) DO UPDATE SET quantity = quantity + excluded.quantity`,
-			)
-			.bind(player.id, line.item_id, quantity)
-			.run();
-		await db.prepare('UPDATE production_lines SET progress_bp = ? WHERE id = ?').bind(progress, line.id).run();
+		const statements = [
+			db.prepare('UPDATE players SET money = MAX(0, money - ?) WHERE id = ?').bind(cost, player.id),
+			db
+				.prepare(
+					`INSERT INTO inventory (player_id, item_id, quantity) VALUES (?, ?, ?)
+					 ON CONFLICT (player_id, item_id) DO UPDATE SET quantity = quantity + excluded.quantity`,
+				)
+				.bind(player.id, line.item_id, quantity),
+			db.prepare('UPDATE production_lines SET progress_bp = ? WHERE id = ?').bind(progress, line.id),
+		];
+		for (const need of inputs) {
+			const used = need.units * quantity;
+			stock.set(need.commodity, Math.max(0, (stock.get(need.commodity) ?? 0) - used));
+			statements.push(
+				db
+					.prepare('UPDATE commodity_holdings SET quantity = MAX(0, quantity - ?) WHERE player_id = ? AND commodity_id = ?')
+					.bind(used, player.id, need.commodity),
+			);
+		}
+		await db.batch(statements);
 		player.money -= cost;
 		run.cost += cost;
 		run.produced.push({ itemId: line.item_id, nameFa: getItem(line.item_id)?.nameFa ?? line.item_id, quantity });
 	}
-	if (run.cost > 0) now = now;
 	return run;
 }
 

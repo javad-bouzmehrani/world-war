@@ -4,7 +4,7 @@ import { findCountry, findPlayer, listInventory, type CountryRow, type PlayerRow
 import { conflict, notFound, unauthorized } from '../http/errors';
 import type { Effects } from './country-effects';
 import { applyPct } from './country-effects';
-import { accrueIncome, persistRegeneration } from './economy';
+import { accrueIncome, persistRegeneration, type ConsumptionLine } from './economy';
 import { listProfiles, profileOfCountry, type CountryProfile } from './profiles';
 import type { SiteServices } from './infrastructure';
 import { tributesOf } from './statecraft';
@@ -101,6 +101,8 @@ export interface PlayerView {
 	/** What the country's own centres bring in every day, and how well they work. */
 	siteIncomePerDay: number;
 	services: SiteServices | null;
+	/** What the shops sold to the people, good by good. */
+	consumption: ConsumptionLine[];
 	tributePerDay: number;
 	taxRateCents: number;
 	upkeepPerDay: number;
@@ -183,6 +185,7 @@ export async function buildPlayerView(db: D1Database, player: PlayerRow, now: nu
 		taxPerDay: accrued.taxPerDay,
 		siteIncomePerDay: accrued.siteIncomePerDay,
 		services: accrued.services,
+		consumption: accrued.consumption,
 		tributePerDay: accrued.tributePerDay,
 		taxRateCents: accrued.player.tax_rate_cents,
 		upkeepPerDay: accrued.upkeepPerDay,
