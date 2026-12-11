@@ -633,7 +633,8 @@ export const APP_JS_VIEWS = String.raw`
 			'</section>' +
 			'<h2 class="section-head">پیشنهادهای رسیده</h2>' + (incoming || '<p class="muted">هیچ پیشنهادی روی میز نیست.</p>') +
 			'<h2 class="section-head">پیشنهادهای من</h2>' + (outgoing ? '<div class="rows">' + outgoing + '</div>' : '<p class="muted">هنوز پیشنهادی نفرستاده‌ای.</p>') +
-			'<h2 class="section-head">خراج‌ها</h2>' + (tributes ? '<div class="rows">' + tributes + '</div>' : '<p class="muted">خراجی در جریان نیست.</p>')
+			'<h2 class="section-head">خراج‌ها</h2>' + (tributes ? '<div class="rows">' + tributes + '</div>' : '<p class="muted">خراجی در جریان نیست.</p>') +
+			(tributes ? '<button class="btn btn--block" type="button" data-action="tributes-collect">خراج امروز را وصول کن</button>' : '')
 		);
 	}
 

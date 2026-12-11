@@ -771,6 +771,20 @@ export const APP_JS_ACTIONS = String.raw`
 				.then(renderState);
 			return;
 		}
+		if (action === 'tributes-collect') {
+			api('/tributes/collect', { method: 'POST', body: {}, idempotency: newKey() })
+				.then(function (result) {
+					var paid = Number(result && result.paid) || 0;
+					var missed = Number(result && result.missed) || 0;
+					if (paid > 0) toast('خراج وصول شد: ' + money(paid), 'ok');
+					else if (missed > 0) toast('پول کافی نبود؛ ' + money(missed) + ' عقب افتاد و اعتبار جهانی کم شد.', 'error');
+					else toast('خراجی برای وصول نبود.', 'ok');
+					return fetchState();
+				})
+				.then(renderState)
+				.catch(function (err) { toast(errText(err), 'error'); });
+			return;
+		}
 		if (action === 'peace-offer') {
 			var target = document.querySelector('[data-peace-field="target"]');
 			var reparations = document.querySelector('[data-peace-field="reparations"]');

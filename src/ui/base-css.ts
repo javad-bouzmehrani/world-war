@@ -762,6 +762,16 @@ select.input { appearance: none; padding-inline-end: var(--s6); }
 
 .chip--pick.is-picked { background: rgba(255, 209, 102, 0.18); color: #ffe6a8; }
 
+@media (max-width: 520px) {
+	/* The game header has to hold the mark, the treasury, the rate, the clock and
+	   two buttons at 390px; stacking them by shrinking is what collided before. */
+	.topbar { gap: var(--s2); padding-inline: var(--s3); }
+	.brand__name { display: none; }
+	.hud { gap: 6px; }
+	.hud__value { font-size: var(--fs-md); }
+	.hud__rate, .hud__clock { font-size: 9px; }
+}
+
 @media (max-width: 480px) {
 	.globe3d { height: 250px; }
 	.globe3d__stage { width: 208px; height: 208px; }
