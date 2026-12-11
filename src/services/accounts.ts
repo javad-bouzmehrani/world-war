@@ -18,7 +18,9 @@ export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 export const SIGNUP_TICKET_TTL_SECONDS = 60 * 30;
 export const OAUTH_STATE_TTL_SECONDS = 60 * 10;
 
-const PASSWORD_ITERATIONS = 210_000;
+// Workers counts PBKDF2 against the invocation's CPU budget, and the free plan
+// gives 10 ms: 210k iterations blew that budget and every sign-up died with a 500.
+const PASSWORD_ITERATIONS = 100_000;
 const PASSWORD_MIN = 8;
 const PASSWORD_MAX = 128;
 const SESSION_TOKEN_PREFIX = 'ws_';
