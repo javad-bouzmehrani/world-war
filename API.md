@@ -819,7 +819,7 @@ Errors: `404` for an unknown event, `409` for one already answered or past its w
 event in a country you do not hold, `400` for an answer that is not on the list, `402` when the
 treasury cannot pay.
 
-## Statecraft: parliament, alliances, peace, cyber
+## Statecraft: parliament, alliances, blackmail, cyber
 
 ### `GET /api/parliament` or `GET /api/parliament/:countryId`
 
@@ -886,17 +886,23 @@ is met by batteries the station buys itself: enough of the chosen type to stop t
 money leaves the treasury, the batteries land in the inventory, and a battery lost in that battle is
 lost from the shelf like any other. The battle record carries `radar: { units, spent }`.
 
-### `GET /api/peace`, `POST /api/peace`, `POST /api/peace/:id/accept`, `POST /api/tributes/collect`
+### `GET /api/demands`, `POST /api/demands`, `POST /api/demands/:id/answer`, `POST /api/tributes/collect`
 
-A peace offer is a term sheet: reparations paid now, a daily tribute for a number of days (up to 30),
-and whether the occupied provinces stay occupied.
+Blackmail replaces the peace table. A demand is not an offer: a country names a price in money,
+crude, or both, per day, for a number of days (up to 30), and the weaker side either starts paying
+or the two go to war.
 
 ```json
-{ "toPlayerId": "9b1f…", "terms": { "reparations": 10000000, "tributePerDay": 1000000, "tributeDays": 5, "keepProvinces": false } }
+{ "toPlayerId": "9b1f…", "terms": { "moneyPerDay": 2000000, "oilPerDay": 0, "days": 5 } }
 ```
 
-Accepting stops the war, moves the money, returns the occupied ground unless the terms keep it, and
-books the tribute. An offer expires in seven days. A payer who cannot pay loses 10 standing.
+Caps are 50M in money and 2,000 barrels of crude a day. A demand lapses after seven days.
+`POST /api/demands/:id/answer` takes `{"answer":"pay"}` or `{"answer":"refuse"}`: paying books the
+daily tribute (money and crude leave the payer, land on the demander, every day until the days run
+out); refusing declares war on the blackmailer without any standing cost to them — the declaration
+is the answer. Only the target may answer (`409` otherwise). A payer who cannot pay loses 10
+standing. `GET` returns `demands` (what I asked of others) and `demandsToMe` (what was asked of me,
+still open); `POST /api/tributes/collect` runs the daily payments on demand.
 
 ### `POST /api/cyber`
 

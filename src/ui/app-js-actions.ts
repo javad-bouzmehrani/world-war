@@ -785,30 +785,38 @@ export const APP_JS_ACTIONS = String.raw`
 				.catch(function (err) { toast(errText(err), 'error'); });
 			return;
 		}
-		if (action === 'peace-offer') {
-			var target = document.querySelector('[data-peace-field="target"]');
-			var reparations = document.querySelector('[data-peace-field="reparations"]');
-			var perDay = document.querySelector('[data-peace-field="tributePerDay"]');
-			var days = document.querySelector('[data-peace-field="tributeDays"]');
-			var keep = document.querySelector('[data-peace-field="keepProvinces"]');
-			if (!target || !target.value) { toast('اول طرف مقابل را انتخاب کن.', 'error'); return; }
-			mutate('/peace', {
-				toPlayerId: target.value,
-				terms: {
-					reparations: Number(reparations ? reparations.value : 0) || 0,
-					tributePerDay: Number(perDay ? perDay.value : 0) || 0,
-					tributeDays: Number(days ? days.value : 0) || 0,
-					keepProvinces: !!(keep && keep.checked)
-				}
-			}, 'پیشنهاد صلح فرستاده شد')
+		if (action === 'demand-send') {
+			var demandTarget = document.querySelector('[data-demand-field="target"]');
+			var moneyInput = document.querySelector('[data-demand-field="moneyPerDay"]');
+			var oilInput = document.querySelector('[data-demand-field="oilPerDay"]');
+			var daysInput = document.querySelector('[data-demand-field="days"]');
+			if (!demandTarget || !demandTarget.value) { toast('اول طرف مقابل را انتخاب کن.', 'error'); return; }
+			var terms = {
+				moneyPerDay: Number((moneyInput && moneyInput.value) || 0),
+				oilPerDay: Number((oilInput && oilInput.value) || 0),
+				days: Number((daysInput && daysInput.value) || 0),
+			};
+			if (terms.moneyPerDay <= 0 && terms.oilPerDay <= 0) { toast('یا پول یا نفت را نام ببر.', 'error'); return; }
+			mutate('/demands', { toPlayerId: demandTarget.value, terms: terms }, 'باج اعلام شد.')
 				.then(function () { return fetchState(); })
 				.then(renderState);
 			return;
 		}
-		if (action === 'peace-accept') {
-			mutate('/peace/' + encodeURIComponent(node.getAttribute('data-offer')) + '/accept', {}, 'صلح امضا شد')
-				.then(function () { return fetchState(); })
-				.then(renderState);
+		if (action === 'demand-pay' || action === 'demand-refuse') {
+			var demandId = node.getAttribute('data-demand');
+			if (!demandId) return;
+			var pay = action === 'demand-pay';
+			api('/demands/' + encodeURIComponent(demandId) + '/answer', {
+				method: 'POST',
+				body: { answer: pay ? 'pay' : 'refuse' },
+				idempotency: newKey(),
+			})
+				.then(function (result) {
+					toast(pay ? 'باج پذیرفته شد؛ پرداخت روزانه شروع شد.' : 'رد کردی؛ جنگ رسمی شروع شد.', pay ? 'ok' : 'error');
+					return fetchState();
+				})
+				.then(renderState)
+				.catch(function (err) { toast(errText(err), 'error'); });
 			return;
 		}
 		if (action === 'cyber-run') {

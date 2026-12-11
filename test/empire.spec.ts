@@ -107,53 +107,90 @@ describe('alliances', () => {
 	});
 });
 
-describe('peace and tribute', () => {
-	it('signs a peace with reparations and a tribute', async () => {
-		const loser = await join('Loser', 'iraq');
-		const winner = await join('Winner', 'iran');
+describe('blackmail', () => {
+	it('demands money and the target accepts the daily payments', async () => {
+		const boss = await join('Boss', 'iran');
+		const victim = await join('Victim', 'iraq');
 
-		const offer = await api('/api/peace', {
+		const demand = await api('/api/demands', {
 			method: 'POST',
-			body: { toPlayerId: winner.id, terms: { reparations: 10_000_000, tributePerDay: 1_000_000, tributeDays: 5 } },
-			token: loser.token,
+			body: { toPlayerId: victim.id, terms: { moneyPerDay: 1_000_000, days: 5 } },
+			token: boss.token,
 		});
-		expect(offer.status).toBe(201);
+		expect(demand.status).toBe(201);
+		expect(demand.body.status).toBe('demanded');
 
-		const before = await api('/api/me', { token: winner.token });
-		const signed = await api(`/api/peace/${offer.body.id}/accept`, { method: 'POST', token: winner.token });
-		expect(signed.status).toBe(200);
-		expect(signed.body.reparations).toBe(10_000_000);
+		const desk = await api('/api/demands', { token: victim.token });
+		expect(desk.body.demandsToMe.length).toBe(1);
+		expect(desk.body.demandsToMe[0].terms.moneyPerDay).toBe(1_000_000);
 
-		const after = await api('/api/me', { token: winner.token });
-		expect(after.body.money).toBeGreaterThan(before.body.money);
-		expect(after.body.tributes.length).toBeGreaterThan(0);
+		const answer = await api(`/api/demands/${demand.body.id}/answer`, {
+			method: 'POST',
+			body: { answer: 'pay' },
+			token: victim.token,
+		});
+		expect(answer.status).toBe(200);
+		expect(answer.body.paid).toBe(true);
+
+		const after = await api('/api/demands', { token: boss.token });
+		expect(after.body.tributes.length).toBe(1);
+		expect(after.body.tributes[0].remainingDays).toBe(5);
 	});
 
-	it('pays a due tribute every day the settlement lasts', async () => {
+	it('pays the demanded money every day the blackmail lasts', async () => {
 		const payer = await join('Payer', 'iraq');
-		const receiver = await join('Receiver', 'iran');
-		const offer = await api('/api/peace', {
+		const boss = await join('Boss', 'iran');
+		const demand = await api('/api/demands', {
 			method: 'POST',
-			body: { toPlayerId: receiver.id, terms: { tributePerDay: 2_000_000, tributeDays: 3 } },
-			token: payer.token,
+			body: { toPlayerId: payer.id, terms: { moneyPerDay: 2_000_000, days: 3 } },
+			token: boss.token,
 		});
-		await api(`/api/peace/${offer.body.id}/accept`, { method: 'POST', token: receiver.token });
+		await api(`/api/demands/${demand.body.id}/answer`, { method: 'POST', body: { answer: 'pay' }, token: payer.token });
 
 		await env.DB.prepare('UPDATE tribute_obligations SET created_at = 0').run();
 		const paid = await api('/api/tributes/collect', { method: 'POST', token: payer.token });
 
 		expect(paid.status).toBe(200);
-		expect(paid.body.paid).toBe(2_000_000);
+		expect(paid.body.paidMoney).toBe(2_000_000);
 		expect(paid.body.tributes[0].remainingDays).toBe(2);
 	});
 
-	it('refuses to accept an offer addressed to somebody else', async () => {
+	it('turns a refusal into a declared war', async () => {
+		const boss = await join('Boss', 'iran');
+		const victim = await join('Victim', 'iraq');
+		const demand = await api('/api/demands', {
+			method: 'POST',
+			body: { toPlayerId: victim.id, terms: { oilPerDay: 100, days: 4 } },
+			token: boss.token,
+		});
+
+		const refused = await api(`/api/demands/${demand.body.id}/answer`, {
+			method: 'POST',
+			body: { answer: 'refuse' },
+			token: victim.token,
+		});
+		expect(refused.status).toBe(200);
+		expect(refused.body.paid).toBe(false);
+
+		const diplomacy = await api('/api/diplomacy', { token: victim.token });
+		expect(diplomacy.body.warWith.length).toBeGreaterThan(0);
+	});
+
+	it('refuses an answer from somebody the demand was not for', async () => {
 		const a = await join('Alpha', 'iran');
 		const b = await join('Beta', 'iraq');
 		const c = await join('Gamma', 'japan');
-		const offer = await api('/api/peace', { method: 'POST', body: { toPlayerId: b.id }, token: a.token });
+		const demand = await api('/api/demands', {
+			method: 'POST',
+			body: { toPlayerId: b.id, terms: { moneyPerDay: 500_000, days: 3 } },
+			token: a.token,
+		});
 
-		const stolen = await api(`/api/peace/${offer.body.id}/accept`, { method: 'POST', token: c.token });
+		const stolen = await api(`/api/demands/${demand.body.id}/answer`, {
+			method: 'POST',
+			body: { answer: 'pay' },
+			token: c.token,
+		});
 		expect(stolen.status).toBe(409);
 	});
 });

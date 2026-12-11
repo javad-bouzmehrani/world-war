@@ -82,7 +82,7 @@ The panel opens with the `ADMIN_TOKEN` secret and nothing else: the code lives i
 - **News.** 33 stories in `src/news-catalogue.ts`: oil shocks, chip shortages, sanctions, droughts, earthquakes, strikes, coups, a war economy. A world story touches everyone (income, taxes, upkeep, prices, inflation, even the damage a warhead does); a country story touches only the country it names. New stories are filed every few hours, expire on their own and cap at three world and six country stories; `GET /api/news` lists what is running and what it does to your own country (`news_events`, `migrations/0005_news.sql`).
 
 - **Parliament and laws.** Every country has a chamber of 100 seats split between liberal, conservative, nationalist, religious and technocrat benches, and the split drifts with the people's mood. Ten laws cost a campaign fee and are voted bench by bench against the 51-seat line; a law that passes pays its effect every day — tax, income, manpower, research, happiness — until something replaces it (`src/services/statecraft.ts`, `POST /api/laws`).
-- **Alliances, peace and cyber.** Blocs cost 40M, hold six members and come in defensive and economic kinds; a defensive pact drags every member into a war the day one of them is invaded. Peace is a real term sheet — reparations now, a daily tribute for up to thirty days, occupied land kept or returned — and a payer who cannot pay loses standing. Cyber sabotage, propaganda and election meddling need the `cyber-warfare` programme, cost money and have one chance in four of being traced (`GET /api/peace`, `POST /api/cyber`).
+- **Alliances, blackmail and cyber.** Blocs cost 40M, hold six members and come in defensive and economic kinds; a defensive pact drags every member into a war the day one of them is invaded. There is no peace table any more: strength is answered with blackmail — a country names a daily price in money or crude for up to thirty days, and the other side pays it or gets a war declaration with no standing lost by the blackmailer; a payer who cannot pay loses 10 standing. Cyber sabotage, propaganda and election meddling need the `cyber-warfare` programme, cost money and have one chance in four of being traced (`GET /api/demands`, `POST /api/cyber`).
 - **Commodities, production and research.** Oil, gas, wheat, gold and rare earths trade at a world price that follows supply and demand; a country's own ground fills its warehouse every day and selling is what pays. Production lines turn money into missiles, batteries and tanks without a shop in between, and six research programmes — missile guidance, composite armour, phased radar, logistics, cyber warfare, war economy — change how every shot and every march lands (`src/services/industry.ts`, `GET /api/trade`, `POST /api/research`).
 - **Distance.** Every capital has real coordinates, so an invasion is judged against the great-circle distance it has to cross: twelve thousand kilometres costs a quarter of the attacking army's punch, and the `logistics` programme halves it. A defensive pact answers the same day, and the invasion report tells the player how far the army marched (`GET /api/geo/:from/:to`).
 
@@ -119,9 +119,9 @@ The full reference with request and response examples is in [API.md](API.md).
 | `GET` | `/api/blocs` | player | Alliances and their members |
 | `POST` | `/api/blocs` | player | Found an alliance |
 | `POST` | `/api/blocs/:id/join` · `leave` | player | Join or walk out |
-| `GET` | `/api/peace` | player | Peace offers and tribute |
-| `POST` | `/api/peace` | player | Offer terms |
-| `POST` | `/api/peace/:id/accept` | player | Sign the paper |
+| `GET` | `/api/demands` | player | Blackmail demands and daily tribute |
+| `POST` | `/api/demands` | player | Name a price in money or crude |
+| `POST` | `/api/demands/:id/answer` | player | Pay the demand or refuse and fight |
 | `POST` | `/api/cyber` | player | Sabotage, propaganda or election meddling |
 | `GET` | `/api/trade` | player | World prices and your own output |
 | `POST` | `/api/trade` | player | Buy or sell a commodity |

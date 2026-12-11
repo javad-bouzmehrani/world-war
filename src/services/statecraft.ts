@@ -1,7 +1,7 @@
 /**
  * Statecraft. The chamber writes the laws a country lives under, the blocs drag
- * allies into other people's wars, the peace table turns a battlefield win into
- * money on paper, the cyber command fights without a uniform — and the globe
+ * allies into other people's wars, the blackmail desk names a price and takes it
+ * in money or crude, the cyber command fights without a uniform — and the globe
  * itself decides how much of an army survives the march.
  */
 
@@ -20,13 +20,16 @@ import {
 	LAW_VOTE_THRESHOLD,
 	LOGISTICS_FULL_PENALTY_KM,
 	LOGISTICS_MAX_PENALTY_PCT,
-	PEACE_OFFER_WINDOW_SECONDS,
+	DEMAND_MAX_OIL_PER_DAY,
+	DEMAND_MAX_PER_DAY,
+	DEMAND_WINDOW_SECONDS,
 	SECONDS_PER_DAY,
-	TRIBUTE_MAX_DAYS,
-	TRIBUTE_MISSED_STANDING,
+	DEMAND_MAX_DAYS,
+	DEMAND_MISSED_STANDING,
 } from '../config';
 import { findCountry, findPlayer, type PlayerRow } from '../db';
 import { badRequest, conflict, insufficientFunds, notFound } from '../http/errors';
+import { declareWar } from './combat';
 import { changeWorldStanding, relationOf, setAtWar, setTrust } from './diplomacy';
 import { peopleOf } from './people';
 import { capitalProfile, profileOfCountry, type CountryProfile } from './profiles';
@@ -658,241 +661,216 @@ export async function blocOf(db: D1Database, playerId: string): Promise<BlocRow 
 		.first<BlocRow>();
 }
 
-// ---------------------------------------------------------------------- peace
+// ------------------------------------------------------------------ blackmail
 
-export interface PeaceTerms {
-	/** Money the side asking for peace hands over, in treasury units. */
-	reparations?: number;
-	/** Daily payment to the victor, for as long as the settlement says. */
-	tributePerDay?: number;
-	tributeDays?: number;
-	/** Keep the provinces already occupied, instead of handing them back. */
-	keepProvinces?: boolean;
+export interface DemandTerms {
+	/** Money the target pays every day, in treasury units. */
+	moneyPerDay?: number;
+	/** Crude the target hands over every day, in warehouse units. */
+	oilPerDay?: number;
+	/** How many daily payments the demand covers. */
+	days?: number;
 }
 
-export interface PeaceOfferView {
+export interface DemandView {
 	id: string;
 	fromPlayer: string;
 	fromName: string;
+	fromCountryId: string;
 	toPlayer: string;
 	toName: string;
-	countryId: string;
-	countryName: string;
-	terms: PeaceTerms;
-	status: 'offered' | 'accepted' | 'rejected' | 'expired';
+	toCountryId: string;
+	terms: DemandTerms;
+	status: 'demanded' | 'paid' | 'refused' | 'expired';
 	createdAt: number;
 	expiresAt: number;
 }
 
-interface PeaceRow {
+interface DemandRow {
 	id: string;
 	from_player: string;
 	to_player: string;
 	country_id: string;
 	terms_json: string;
-	status: PeaceOfferView['status'];
+	status: DemandView['status'];
 	created_at: number;
 	expires_at: number;
 }
 
-function parseTerms(value: string): PeaceTerms {
+function parseDemand(value: string): DemandTerms {
 	try {
-		return JSON.parse(value) as PeaceTerms;
+		return JSON.parse(value) as DemandTerms;
 	} catch {
 		return {};
 	}
 }
 
-function sanitiseTerms(raw: unknown): PeaceTerms {
-	const source = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-	const number = (value: unknown) => {
-		const parsed = Number(value ?? 0);
+function sanitiseDemand(raw: unknown): DemandTerms {
+	const source = (raw ?? {}) as Record<string, unknown>;
+	const number = (value: unknown): number => {
+		const parsed = Number(value);
 		return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 0;
 	};
-	const days = Math.min(TRIBUTE_MAX_DAYS, number(source.tributeDays));
 	return {
-		reparations: number(source.reparations),
-		tributePerDay: number(source.tributePerDay),
-		tributeDays: days,
-		keepProvinces: source.keepProvinces === true,
+		moneyPerDay: Math.min(DEMAND_MAX_PER_DAY, number(source.moneyPerDay)),
+		oilPerDay: Math.min(DEMAND_MAX_OIL_PER_DAY, number(source.oilPerDay)),
+		days: Math.min(DEMAND_MAX_DAYS, number(source.days)),
 	};
 }
 
-async function peaceView(db: D1Database, row: PeaceRow): Promise<PeaceOfferView> {
+async function demandView(db: D1Database, row: DemandRow): Promise<DemandView> {
 	const from = await findPlayer(db, row.from_player);
 	const to = await findPlayer(db, row.to_player);
-	const country = await db
-		.prepare('SELECT name_fa FROM countries WHERE id = ?')
-		.bind(row.country_id)
-		.first<{ name_fa: string }>();
 	return {
 		id: row.id,
 		fromPlayer: row.from_player,
 		fromName: from?.name ?? row.from_player,
+		fromCountryId: row.country_id,
 		toPlayer: row.to_player,
 		toName: to?.name ?? row.to_player,
-		countryId: row.country_id,
-		countryName: country?.name_fa ?? row.country_id,
-		terms: parseTerms(row.terms_json),
+		toCountryId: to?.capital_country_id ?? '',
+		terms: parseDemand(row.terms_json),
 		status: row.status,
 		createdAt: row.created_at,
 		expiresAt: row.expires_at,
 	};
 }
 
-/** Both sides of the peace table: what I offered, what was offered to me. */
-export async function peaceDesk(
-	db: D1Database,
-	player: PlayerRow,
-	now: number,
-): Promise<{ offers: PeaceOfferView[]; offersToMe: PeaceOfferView[] }> {
+export interface DemandDesk {
+	demands: DemandView[];
+	demandsToMe: DemandView[];
+}
+
+/** Both sides of the shakedown: what I demanded, and what was demanded of me. */
+export async function demandDesk(db: D1Database, player: PlayerRow, now: number): Promise<DemandDesk> {
 	await db
-		.prepare("UPDATE peace_offers SET status = 'expired' WHERE status = 'offered' AND expires_at <= ?")
+		.prepare("UPDATE blackmail_demands SET status = 'expired' WHERE status = 'demanded' AND expires_at <= ?")
 		.bind(now)
 		.run();
 	const mine = await db
-		.prepare('SELECT * FROM peace_offers WHERE from_player = ? ORDER BY created_at DESC LIMIT 20')
+		.prepare('SELECT * FROM blackmail_demands WHERE from_player = ? ORDER BY created_at DESC LIMIT 20')
 		.bind(player.id)
-		.all<PeaceRow>();
+		.all<DemandRow>();
 	const theirs = await db
-		.prepare("SELECT * FROM peace_offers WHERE to_player = ? AND status = 'offered' ORDER BY created_at DESC LIMIT 20")
+		.prepare("SELECT * FROM blackmail_demands WHERE to_player = ? AND status = 'demanded' ORDER BY created_at DESC LIMIT 20")
 		.bind(player.id)
-		.all<PeaceRow>();
+		.all<DemandRow>();
 	return {
-		offers: await Promise.all(mine.results.map((row) => peaceView(db, row))),
-		offersToMe: await Promise.all(theirs.results.map((row) => peaceView(db, row))),
+		demands: await Promise.all(mine.results.map((row) => demandView(db, row))),
+		demandsToMe: await Promise.all(theirs.results.map((row) => demandView(db, row))),
 	};
 }
 
-/** A term sheet: money now, money every day, and what happens to the ground. */
-export async function offerPeace(
+/**
+ * Naming the price. A demand is not an offer: the target either starts paying
+ * every day, in money or in crude, or the two countries go to war and the
+ * declaration was public, so the first strike is not a surprise one.
+ */
+export async function makeDemand(
 	db: D1Database,
 	player: PlayerRow,
 	input: { toPlayerId: unknown; terms?: unknown },
 	now: number,
-): Promise<PeaceOfferView> {
+): Promise<DemandView> {
 	const toPlayerId = String(input.toPlayerId ?? '');
-	if (!toPlayerId) throw badRequest('Say who the offer is for');
-	if (toPlayerId === player.id) throw badRequest('You cannot make peace with yourself');
+	if (!toPlayerId) throw badRequest('Say who the demand is for');
+	if (toPlayerId === player.id) throw badRequest('You cannot blackmail yourself');
 	const countryId = player.capital_country_id;
 	if (!countryId) throw badRequest('Join a country first');
 	const target = await findPlayer(db, toPlayerId);
 	if (!target) throw notFound('Player not found');
-	if (player.money < 0) throw insufficientFunds('The treasury is empty');
+	if (!target.capital_country_id) throw badRequest('The target has no country');
 
-	const terms = sanitiseTerms(input.terms);
+	const terms = sanitiseDemand(input.terms);
+	if ((terms.moneyPerDay ?? 0) <= 0 && (terms.oilPerDay ?? 0) <= 0) {
+		throw badRequest('Name a price: money or oil, at least one');
+	}
+	if ((terms.days ?? 0) <= 0) throw badRequest('Say for how many days the payments run');
+
 	const id = crypto.randomUUID();
-	const expiresAt = now + PEACE_OFFER_WINDOW_SECONDS;
-	await db
-		.prepare(
-			`INSERT INTO peace_offers (id, from_player, to_player, country_id, terms_json, status, created_at, expires_at)
-			 VALUES (?, ?, ?, ?, ?, 'offered', ?, ?)`,
-		)
-		.bind(id, player.id, toPlayerId, countryId, JSON.stringify(terms), now, expiresAt)
-		.run();
-	return peaceView(db, {
+	const expiresAt = now + DEMAND_WINDOW_SECONDS;
+	const row: DemandRow = {
 		id,
 		from_player: player.id,
 		to_player: toPlayerId,
 		country_id: countryId,
 		terms_json: JSON.stringify(terms),
-		status: 'offered',
+		status: 'demanded',
 		created_at: now,
 		expires_at: expiresAt,
-	});
+	};
+	await db
+		.prepare(
+			`INSERT INTO blackmail_demands (id, from_player, to_player, country_id, terms_json, status, created_at, expires_at)
+			 VALUES (?, ?, ?, ?, ?, 'demanded', ?, ?)`,
+		)
+		.bind(id, player.id, toPlayerId, countryId, row.terms_json, now, expiresAt)
+		.run();
+	return demandView(db, row);
 }
 
-export interface PeaceResult {
-	accepted: boolean;
-	offer: PeaceOfferView;
-	reparations: number;
-	tributePerDay: number;
-	provincesReturned: number;
-	messageFa: string;
+export interface DemandAnswer {
+	paid: boolean;
+	terms: DemandTerms;
 }
 
-/** Signing the paper: the guns stop, the money and the ground change hands. */
-export async function acceptPeace(
+/** The target's answer: pay, and the daily transfers begin; refuse, and it is war. */
+export async function answerDemand(
 	db: D1Database,
 	player: PlayerRow,
-	offerId: string,
+	demandId: string,
+	answer: 'pay' | 'refuse',
 	now: number,
-): Promise<PeaceResult> {
-	const row = await db.prepare('SELECT * FROM peace_offers WHERE id = ?').bind(offerId).first<PeaceRow>();
-	if (!row) throw notFound('Offer not found');
-	if (row.to_player !== player.id) throw conflict('This offer is not addressed to you');
-	if (row.status !== 'offered') throw conflict(`This offer is already ${row.status}`);
+): Promise<DemandAnswer> {
+	const row = await db.prepare('SELECT * FROM blackmail_demands WHERE id = ?').bind(demandId).first<DemandRow>();
+	if (!row) throw notFound('Demand not found');
+	if (row.to_player !== player.id) throw conflict('This demand is not addressed to you');
+	if (row.status !== 'demanded') throw conflict('This demand was already answered');
 	if (row.expires_at <= now) {
-		await db.prepare("UPDATE peace_offers SET status = 'expired' WHERE id = ?").bind(offerId).run();
-		throw conflict('This offer has expired');
+		await db.prepare("UPDATE blackmail_demands SET status = 'expired' WHERE id = ?").bind(demandId).run();
+		throw conflict('This demand has expired');
 	}
-
-	const terms = parseTerms(row.terms_json);
-	const offerer = await findPlayer(db, row.from_player);
-	if (!offerer) throw notFound('The player who offered peace is gone');
-	const offererCountry = offerer.capital_country_id;
+	const terms = parseDemand(row.terms_json);
+	const blackmailer = await findPlayer(db, row.from_player);
+	if (!blackmailer) throw notFound('The blackmailer is gone');
 	const myCountry = player.capital_country_id;
-	if (!offererCountry || !myCountry) throw badRequest('A peace needs two capitals');
+	const theirCountry = blackmailer.capital_country_id;
+	if (!myCountry || !theirCountry) throw badRequest('A shakedown needs two capitals');
 
-	const reparations = Math.min(terms.reparations ?? 0, offerer.money);
-	if (reparations > 0) {
-		await db.prepare('UPDATE players SET money = MAX(0, money - ?) WHERE id = ?').bind(reparations, offerer.id).run();
-		await db.prepare('UPDATE players SET money = money + ? WHERE id = ?').bind(reparations, player.id).run();
-	}
-
-	const tributePerDay = terms.tributePerDay ?? 0;
-	const tributeDays = terms.tributeDays ?? 0;
-	if (tributePerDay > 0 && tributeDays > 0) {
-		await db
-			.prepare(
-				`INSERT INTO tribute_obligations (id, payer_id, receiver_id, country_id, per_day, remaining_days, created_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			)
-			.bind(crypto.randomUUID(), offerer.id, player.id, row.country_id, tributePerDay, tributeDays, now)
-			.run();
-	}
-
-	let provincesReturned = 0;
-	if (!terms.keepProvinces) {
-		const { meta } = await db
-			.prepare(
-				`UPDATE country_provinces SET occupied_by = NULL, occupied_at = NULL
-				 WHERE occupied_by = ? AND country_id <> ?`,
-			)
-			.bind(player.id, row.country_id)
-			.run();
-		provincesReturned = meta.changes ?? 0;
-	}
-
-	await relationOf(db, offererCountry, myCountry, now);
-	await setAtWar(db, offererCountry, myCountry, false, now);
-	await setTrust(db, offererCountry, myCountry, Math.max(-40, (terms.tributePerDay ?? 0) > 0 ? -30 : 5), now);
-	await setTrust(db, myCountry, offererCountry, (terms.tributePerDay ?? 0) > 0 ? 10 : 5, now);
-	await db.prepare("UPDATE peace_offers SET status = 'accepted' WHERE id = ?").bind(offerId).run();
 	await db
-		.prepare("UPDATE peace_offers SET status = 'rejected' WHERE status = 'offered' AND (from_player = ? OR to_player = ?) AND id <> ?")
-		.bind(offerer.id, player.id, offerId)
+		.prepare('UPDATE blackmail_demands SET status = ? WHERE id = ?')
+		.bind(answer === 'pay' ? 'paid' : 'refused', demandId)
 		.run();
 
-	return {
-		accepted: true,
-		offer: await peaceView(db, { ...row, status: 'accepted' }),
-		reparations,
-		tributePerDay,
-		provincesReturned,
-		messageFa: `صلح امضا شد؛ ${reparations.toLocaleString('en-US')} دلار غرامت و ${tributePerDay.toLocaleString('en-US')} دلار خراج روزانه.`,
-	};
+	if (answer === 'pay') {
+		const days = terms.days ?? 0;
+		const rows: { perDay: number; commodity: string | null }[] = [];
+		if ((terms.moneyPerDay ?? 0) > 0) rows.push({ perDay: terms.moneyPerDay ?? 0, commodity: null });
+		if ((terms.oilPerDay ?? 0) > 0) rows.push({ perDay: terms.oilPerDay ?? 0, commodity: 'oil' });
+		for (const line of rows) {
+			await db
+				.prepare(
+					`INSERT INTO tribute_obligations (id, payer_id, receiver_id, country_id, per_day, remaining_days, created_at, commodity_id)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				)
+				.bind(crypto.randomUUID(), player.id, blackmailer.id, row.country_id, line.perDay, days, now, line.commodity)
+				.run();
+		}
+		return { paid: true, terms };
+	}
+
+	await declareWar(db, blackmailer, theirCountry, myCountry, now, { penaliseTrust: false });
+	return { paid: false, terms };
 }
 
 export interface TributeRun {
-	paid: number;
-	missed: number;
+	paidMoney: number;
+	paidOil: number;
+	missedMoney: number;
+	missedOil: number;
 }
 
-/**
- * The daily tribute: money leaves the beaten side and lands in the victor's
- * treasury. A payer who cannot pay loses face instead.
- */
+/** Daily blackmail payments: money and crude leave the payer, land on the demander. */
 export async function payTributes(db: D1Database, player: PlayerRow, now: number): Promise<TributeRun> {
 	const due = await db
 		.prepare(
@@ -900,20 +878,55 @@ export async function payTributes(db: D1Database, player: PlayerRow, now: number
 			 WHERE (payer_id = ? OR receiver_id = ?) AND remaining_days > 0 AND created_at + ? <= ?`,
 		)
 		.bind(player.id, player.id, SECONDS_PER_DAY, now)
-		.all<{ id: string; payer_id: string; receiver_id: string; per_day: number; remaining_days: number; created_at: number }>();
-	const run: TributeRun = { paid: 0, missed: 0 };
+		.all<{
+			id: string;
+			payer_id: string;
+			receiver_id: string;
+			per_day: number;
+			remaining_days: number;
+			created_at: number;
+			commodity_id: string | null;
+		}>();
+	const run: TributeRun = { paidMoney: 0, paidOil: 0, missedMoney: 0, missedOil: 0 };
 	for (const row of due.results) {
 		if (row.payer_id === player.id) {
-			const amount = Math.min(row.per_day, player.money);
-			if (amount < row.per_day) {
-				run.missed += row.per_day - amount;
-				await changeWorldStanding(db, player.id, -TRIBUTE_MISSED_STANDING, now);
-			}
-			if (amount > 0) {
-				await db.prepare('UPDATE players SET money = MAX(0, money - ?) WHERE id = ?').bind(amount, player.id).run();
-				await db.prepare('UPDATE players SET money = money + ? WHERE id = ?').bind(amount, row.receiver_id).run();
-				run.paid += amount;
-				player.money -= amount;
+			if (row.commodity_id) {
+				const held = await db
+					.prepare('SELECT quantity FROM commodity_holdings WHERE player_id = ? AND commodity_id = ?')
+					.bind(player.id, row.commodity_id)
+					.first<{ quantity: number }>();
+				const have = held?.quantity ?? 0;
+				const amount = Math.min(row.per_day, have);
+				if (amount < row.per_day) {
+					run.missedOil += row.per_day - amount;
+					await changeWorldStanding(db, player.id, -DEMAND_MISSED_STANDING, now);
+				}
+				if (amount > 0) {
+					await db
+						.prepare('UPDATE commodity_holdings SET quantity = quantity - ? WHERE player_id = ? AND commodity_id = ?')
+						.bind(amount, player.id, row.commodity_id)
+						.run();
+					await db
+						.prepare(
+							`INSERT INTO commodity_holdings (player_id, commodity_id, quantity) VALUES (?, ?, ?)
+							 ON CONFLICT(player_id, commodity_id) DO UPDATE SET quantity = quantity + ?`,
+						)
+						.bind(row.receiver_id, row.commodity_id, amount, amount)
+						.run();
+					run.paidOil += amount;
+				}
+			} else {
+				const amount = Math.min(row.per_day, player.money);
+				if (amount < row.per_day) {
+					run.missedMoney += row.per_day - amount;
+					await changeWorldStanding(db, player.id, -DEMAND_MISSED_STANDING, now);
+				}
+				if (amount > 0) {
+					await db.prepare('UPDATE players SET money = MAX(0, money - ?) WHERE id = ?').bind(amount, player.id).run();
+					await db.prepare('UPDATE players SET money = money + ? WHERE id = ?').bind(amount, row.receiver_id).run();
+					run.paidMoney += amount;
+					player.money -= amount;
+				}
 			}
 		}
 		await db
@@ -929,6 +942,7 @@ export interface TributeView {
 	payerId: string;
 	receiverId: string;
 	perDay: number;
+	commodityId: string | null;
 	remainingDays: number;
 }
 
@@ -938,12 +952,13 @@ export async function tributesOf(db: D1Database, player: PlayerRow): Promise<Tri
 			'SELECT * FROM tribute_obligations WHERE (payer_id = ? OR receiver_id = ?) AND remaining_days > 0 ORDER BY created_at DESC',
 		)
 		.bind(player.id, player.id)
-		.all<{ id: string; payer_id: string; receiver_id: string; per_day: number; remaining_days: number }>();
+		.all<{ id: string; payer_id: string; receiver_id: string; per_day: number; remaining_days: number; commodity_id: string | null }>();
 	return results.map((row) => ({
 		id: row.id,
 		payerId: row.payer_id,
 		receiverId: row.receiver_id,
 		perDay: row.per_day,
+		commodityId: row.commodity_id,
 		remainingDays: row.remaining_days,
 	}));
 }
@@ -1098,7 +1113,7 @@ export function logisticsMultiplier(km: number | null): number {
 /** Housekeeping the economy tick runs once a day. */
 export async function tickStatecraft(db: D1Database, now: number): Promise<void> {
 	await db
-		.prepare("UPDATE peace_offers SET status = 'expired' WHERE status = 'offered' AND expires_at <= ?")
+		.prepare("UPDATE blackmail_demands SET status = 'expired' WHERE status = 'demanded' AND expires_at <= ?")
 		.bind(now)
 		.run();
 }

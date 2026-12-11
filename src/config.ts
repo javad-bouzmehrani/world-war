@@ -650,11 +650,12 @@ export const ALLIANCE_INTERCEPT_SHARE_BP = 10000;
 export const ALLIANCE_TANK_SUPPORT_BP = 2500;
 export const ALLIANCE_TANK_SUPPORT_MAX = 40;
 
-/** Peace. An offer expires in a week; a broken tribute hurts for longer. */
-export const PEACE_OFFER_WINDOW_SECONDS = 7 * SECONDS_PER_DAY;
-export const PEACE_MIN_REPARATIONS = 0;
-export const TRIBUTE_MAX_DAYS = 30;
-export const TRIBUTE_MISSED_STANDING = 10;
+/** Blackmail. A demand is asked for, not offered; a broken payment hurts for longer. */
+export const DEMAND_WINDOW_SECONDS = 7 * SECONDS_PER_DAY;
+export const DEMAND_MAX_DAYS = 30;
+export const DEMAND_MISSED_STANDING = 10;
+export const DEMAND_MAX_PER_DAY = 50_000_000;
+export const DEMAND_MAX_OIL_PER_DAY = 2_000;
 
 /**
  * Cyber. Sabotage, propaganda and election meddling need a research programme

@@ -577,36 +577,39 @@ export const APP_JS_VIEWS = String.raw`
 		);
 	}
 
-	function peaceBody() {
-		var data = state.peace || { offers: [], offersToMe: [], tributes: [] };
-		var incoming = (data.offersToMe || []).map(function (offer) {
-			var terms = offer.terms || {};
+	function demandBody() {
+		var data = state.demands || { demands: [], demandsToMe: [], tributes: [] };
+		var priceLine = function (terms) {
+			var bits = [];
+			if ((terms.moneyPerDay || 0) > 0) bits.push(money(terms.moneyPerDay) + ' پول');
+			if ((terms.oilPerDay || 0) > 0) bits.push(fmt.format(terms.oilPerDay) + ' نفت');
+			return bits.join(' + ') + ' در روز، ' + fmt.format(terms.days || 0) + ' روز';
+		};
+		var incoming = (demandsToMe || []).map(function (demand) {
 			return (
 				'<article class="card card--compact">' +
-				'<div class="card__head"><h3>پیشنهاد از ' + esc(offer.fromName) + '</h3>' + badge(offer.countryName || '', null) + '</div>' +
-				'<ul class="terms">' +
-				'<li>غرامت: ' + money(terms.reparations || 0) + '</li>' +
-				'<li>خراج روزانه: ' + money(terms.tributePerDay || 0) + ' برای ' + fmt.format(terms.tributeDays || 0) + ' روز</li>' +
-				'<li>' + (terms.keepProvinces ? 'استان‌های اشغالی نزد مهاجم می‌ماند.' : 'استان‌های اشغالی برمی‌گردند.') + '</li>' +
-				'</ul>' +
-				'<button class="btn btn--primary btn--block" type="button" data-action="peace-accept" data-offer="' + esc(offer.id) + '">امضا و پایان جنگ</button>' +
-				'</article>'
+				'<div class="card__head"><h3>باج‌خواهی از ' + esc(demand.fromName) + '</h3>' + badge('تهدید حمله', 'warn') + '</div>' +
+				'<p class="muted">' + esc(priceLine(demand.terms || {})) + ' — یا جنگ.</p>' +
+				'<div class="form-row form-row--split">' +
+				'<button class="btn btn--primary" type="button" data-action="demand-pay" data-demand="' + esc(demand.id) + '">می‌پردازم</button>' +
+				'<button class="btn btn--ghost" type="button" data-action="demand-refuse" data-demand="' + esc(demand.id) + '">رد می‌کنم</button>' +
+				'</div></article>'
 			);
 		}).join('');
-		var outgoing = (data.offers || []).map(function (offer) {
+		var outgoing = (data.demands || []).map(function (demand) {
 			return (
-				'<div class="row row--tight"><div class="row__body"><div class="row__title">به ' + esc(offer.toName) + '</div>' +
-				'<div class="row__meta">' + money((offer.terms || {}).reparations || 0) + ' غرامت · ' +
-				money((offer.terms || {}).tributePerDay || 0) + ' در روز</div></div>' +
-				badge(offerStatus(offer.status), offer.status === 'accepted' ? 'ok' : offer.status === 'offered' ? 'warn' : null) + '</div>'
+				'<div class="row row--tight"><div class="row__body"><div class="row__title">به ' + esc(demand.toName) + '</div>' +
+				'<div class="row__meta">' + esc(priceLine(demand.terms || {})) + '</div></div>' +
+				badge(demandStatus(demand.status), demand.status === 'paid' ? 'ok' : demand.status === 'demanded' ? 'warn' : null) + '</div>'
 			);
 		}).join('');
 		var tributes = (data.tributes || []).map(function (row) {
 			var me = state.me;
 			var paying = me && row.payerId === me.id;
+			var what = row.commodityId ? fmt.format(row.perDay) + ' ' + (row.commodityId === 'oil' ? 'نفت' : row.commodityId) : money(row.perDay);
 			return (
-				'<div class="row row--tight"><div class="row__body"><div class="row__title">' + (paying ? 'خراج می‌پردازی' : 'خراج می‌گیری') + '</div>' +
-				'<div class="row__meta">' + money(row.perDay) + ' در روز · ' + fmt.format(row.remainingDays) + ' روز مانده</div></div></div>'
+				'<div class="row row--tight"><div class="row__body"><div class="row__title">' + (paying ? 'باج می‌پردازی' : 'باج می‌گیری') + '</div>' +
+				'<div class="row__meta">' + what + ' در روز · ' + fmt.format(row.remainingDays) + ' روز مانده</div></div></div>'
 			);
 		}).join('');
 		var enemies = (state.countries || []).filter(function (c) {
@@ -615,27 +618,31 @@ export const APP_JS_VIEWS = String.raw`
 		var options = enemies.map(function (c) {
 			return '<option value="' + esc(c.ownerId) + '">' + esc(countryLabel(c)) + '</option>';
 		}).join('');
-		var form = state.peaceForm || {};
+		var form = state.demandForm || {};
 		return (
 			'<section class="card">' +
-			'<div class="card__head"><h2>میز صلح</h2></div>' +
-			'<p class="muted">طرف مقابل باید پیشنهاد را بپذیرد. کسی که نتواند خراج بدهد، اعتبار جهانی‌اش را از دست می‌دهد.</p>' +
-			'<label class="label" for="peace-target">طرف مقابل</label>' +
-			'<select class="input" id="peace-target" data-peace-field="target">' +
+			'<div class="card__head"><h2>باج‌خواهی</h2></div>' +
+			'<p class="muted">به طرف مقابل بگو روزی چقدر پول یا نفت بدهد، وگرنه به او حمله می‌کنی. اگر بپذیرد، روزانه پرداخت می‌شود؛ اگر رد کند، جنگ رسمی شروع می‌شود و غافلگیری در کار نیست.</p>' +
+			'<label class="label" for="demand-target">طرف مقابل</label>' +
+			'<select class="input" id="demand-target" data-demand-field="target">' +
 			'<option value="">انتخاب کن…</option>' + options + '</select>' +
 			'<div class="form-row form-row--split">' +
-			'<label class="field"><span class="label">غرامت (دلار)</span><input class="input" type="number" min="0" step="1000000" value="' + (form.reparations || 0) + '" data-peace-field="reparations" /></label>' +
-			'<label class="field"><span class="label">خراج روزانه</span><input class="input" type="number" min="0" step="1000000" value="' + (form.tributePerDay || 0) + '" data-peace-field="tributePerDay" /></label>' +
+			'<label class="field"><span class="label">پول در روز</span><input class="input" type="number" min="0" step="1000000" value="' + (form.moneyPerDay || 0) + '" data-demand-field="moneyPerDay" /></label>' +
+			'<label class="field"><span class="label">نفت در روز</span><input class="input" type="number" min="0" step="10" value="' + (form.oilPerDay || 0) + '" data-demand-field="oilPerDay" /></label>' +
 			'</div>' +
-			'<label class="field"><span class="label">چند روز خراج؟</span><input class="input" type="number" min="0" max="30" value="' + (form.tributeDays || 0) + '" data-peace-field="tributeDays" /></label>' +
-			'<label class="check"><input type="checkbox" data-peace-field="keepProvinces" ' + (form.keepProvinces ? 'checked' : '') + ' /> استان‌های اشغالی نزد من بماند</label>' +
-			'<button class="btn btn--primary btn--block" type="button" data-action="peace-offer">ارسال پیشنهاد</button>' +
+			'<label class="field"><span class="label">چند روز؟</span><input class="input" type="number" min="1" max="30" value="' + (form.days || 7) + '" data-demand-field="days" /></label>' +
+			'<button class="btn btn--primary btn--block" type="button" data-action="demand-send">باج را اعلام کن</button>' +
 			'</section>' +
-			'<h2 class="section-head">پیشنهادهای رسیده</h2>' + (incoming || '<p class="muted">هیچ پیشنهادی روی میز نیست.</p>') +
-			'<h2 class="section-head">پیشنهادهای من</h2>' + (outgoing ? '<div class="rows">' + outgoing + '</div>' : '<p class="muted">هنوز پیشنهادی نفرستاده‌ای.</p>') +
-			'<h2 class="section-head">خراج‌ها</h2>' + (tributes ? '<div class="rows">' + tributes + '</div>' : '<p class="muted">خراجی در جریان نیست.</p>') +
-			(tributes ? '<button class="btn btn--block" type="button" data-action="tributes-collect">خراج امروز را وصول کن</button>' : '')
+			'<h2 class="section-head">باج‌خواهی‌های رسیده</h2>' + (incoming || '<p class="muted">کسی از تو باج نخواسته.</p>') +
+			'<h2 class="section-head">باج‌خواهی‌های من</h2>' + (outgoing ? '<div class="rows">' + outgoing + '</div>' : '<p class="muted">هنوز از کسی باج نخواسته‌ای.</p>') +
+			'<h2 class="section-head">باج‌های در جریان</h2>' + (tributes ? '<div class="rows">' + tributes + '</div>' : '<p class="muted">باجی در جریان نیست.</p>') +
+			(tributes ? '<button class="btn btn--block" type="button" data-action="tributes-collect">باج امروز را وصول کن</button>' : '')
 		);
+	}
+
+	function demandStatus(status) {
+		var map = { demanded: 'منتظر پاسخ', paid: 'پذیرفت و می‌پردازد', refused: 'رد کرد — جنگ', expired: 'منقضی' };
+		return map[status] || status;
 	}
 
 	function offerStatus(status) {
@@ -683,12 +690,22 @@ export const APP_JS_VIEWS = String.raw`
 	}
 
 	function stateBody() {
-		return blocsBody();
+		if (state.govTab === 'blocs') return blocsBody();
+		if (state.govTab === 'demands') return demandBody();
+		if (state.govTab === 'cyber') return cyberBody();
+		return parliamentBody();
 	}
 
 	function renderState() {
+		var seg =
+			'<div class="segmented" role="tablist" aria-label="بخش دولت">' +
+			segButton('gov', 'parliament', 'مجلس', state.govTab) +
+			segButton('gov', 'blocs', 'اتحاد', state.govTab) +
+			segButton('gov', 'demands', 'باج', state.govTab) +
+			segButton('gov', 'cyber', 'سایبر', state.govTab) +
+			'</div>';
 		panels.state.innerHTML =
-			'<div class="screen-head"><div><h1>دولت</h1><p>اتحاد و پیمان‌های کشور.</p></div></div>' + stateBody();
+			'<div class="screen-head"><div><h1>دولت</h1><p>مجلس، اتحاد، باج‌خواهی و جنگ سایبری.</p></div></div>' + seg + stateBody();
 	}
 
 	// ------------------------------------------------------------- industry
@@ -1854,7 +1871,7 @@ export const APP_JS_VIEWS = String.raw`
 			state.me ? Promise.resolve() : fetchMe().catch(function () {}),
 			api('/parliament').then(function (data) { state.parliament = data; }),
 			api('/blocs').then(function (data) { state.blocs = data; }),
-			api('/peace').then(function (data) { state.peace = data; }),
+			api('/demands').then(function (data) { state.demands = data; }),
 			api('/cyber').then(function (data) { state.cyberOps = data.operations || []; }).catch(function () { state.cyberOps = []; }),
 			api('/diplomacy').then(function (data) { state.diplomacy = data; }).catch(function () { state.diplomacy = null; }),
 			api('/bank').then(function (data) { state.bank = data; }).catch(function () { state.bank = null; }),

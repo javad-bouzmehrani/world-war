@@ -125,7 +125,7 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 	const state = await tickMarket(db, now);
 	// The event engine files what the world throws at the players, once a day.
 	await tickEvents(db, now);
-	// Peace offers rot, commodities find their price, and tribute comes due.
+	// Blackmail demands lapse, commodities find their price, and tribute comes due.
 	await tickStatecraft(db, now);
 	await tickCommodities(db, now);
 	const tributes = await payTributes(db, player, now);

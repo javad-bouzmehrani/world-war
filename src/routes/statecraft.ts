@@ -1,5 +1,5 @@
 /**
- * The statecraft desk: the chamber, the alliances, the peace table, the cyber
+ * The statecraft desk: the chamber, the alliances, the blackmail desk, the cyber
  * command and the map that says how far an army has to march.
  */
 
@@ -12,20 +12,20 @@ import { requireObject, stringField } from '../http/validate';
 import { badRequest } from '../http/errors';
 import {
 	CYBER_KINDS,
-	acceptPeace,
+	answerDemand,
 	blocsView,
 	blocOf,
 	createBloc,
 	cyberAttack,
 	defendAllies,
+	demandDesk,
 	distanceKm,
 	joinBloc,
 	lawBonus,
 	leaveBloc,
-	offerPeace,
+	makeDemand,
 	parliamentOf,
 	payTributes,
-	peaceDesk,
 	proposeLaw,
 	tributesOf,
 } from '../services/statecraft';
@@ -116,13 +116,13 @@ export function registerStatecraftRoutes(router: Router): void {
 		}));
 	});
 
-	router.get('/api/peace', async (c) => {
+	router.get('/api/demands', async (c) => {
 		const player = await requirePlayer(c);
 		const now = Math.floor(Date.now() / 1000);
-		return json({ ...(await peaceDesk(c.env.DB, player, now)), tributes: await tributesOf(c.env.DB, player) });
+		return json({ ...(await demandDesk(c.env.DB, player, now)), tributes: await tributesOf(c.env.DB, player) });
 	});
 
-	router.post('/api/peace', async (c) => {
+	router.post('/api/demands', async (c) => {
 		const player = await requirePlayer(c);
 		const body = requireObject(c.body);
 		const input = {
@@ -131,18 +131,20 @@ export function registerStatecraftRoutes(router: Router): void {
 		};
 		const now = Math.floor(Date.now() / 1000);
 
-		return idempotent(c, player.id, { peace: input }, now, async () => ({
+		return idempotent(c, player.id, { demand: input }, now, async () => ({
 			status: 201,
-			body: await offerPeace(c.env.DB, player, input, now),
+			body: await makeDemand(c.env.DB, player, input, now),
 		}));
 	});
 
-	router.post('/api/peace/:id/accept', async (c) => {
+	router.post('/api/demands/:id/answer', async (c) => {
 		const player = await requirePlayer(c);
+		const body = requireObject(c.body);
+		const answer = stringField(body, 'answer', { max: 8 }) === 'refuse' ? 'refuse' : 'pay';
 		const now = Math.floor(Date.now() / 1000);
-		return idempotent(c, player.id, { accept: c.params.id }, now, async () => ({
+		return idempotent(c, player.id, { demandAnswer: c.params.id, answer }, now, async () => ({
 			status: 200,
-			body: await acceptPeace(c.env.DB, player, c.params.id ?? '', now),
+			body: await answerDemand(c.env.DB, player, c.params.id ?? '', answer, now),
 		}));
 	});
 
