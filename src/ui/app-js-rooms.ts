@@ -61,7 +61,7 @@ export const APP_JS_ROOMS = String.raw`
 		stopRoomEverything();
 	}
 
-	function openLobby() {
+	function openLobby(fallback) {
 		api('/rooms').then(
 			function (data) {
 				state.lobby = data;
@@ -79,6 +79,9 @@ export const APP_JS_ROOMS = String.raw`
 			},
 			function (err) {
 				toast(errText(err), 'error');
+				// Signing in already made a player: the lobby failing must not keep
+				// that player on the gate. The game opens and the next tap reloads.
+				if (fallback) fallback();
 			}
 		);
 	}

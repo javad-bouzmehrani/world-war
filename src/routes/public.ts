@@ -2,7 +2,7 @@ import { json } from '../http/responses';
 import type { Router } from '../http/router';
 import { optionalPlayer } from '../auth';
 import { getCountrySummary, listCountries } from '../services/countries';
-import { schemaHealth } from '../services/schema';
+import { schemaHealth, signInHealth } from '../services/schema';
 
 export function registerPublicRoutes(router: Router): void {
 	router.get('/api', () =>
@@ -15,10 +15,18 @@ export function registerPublicRoutes(router: Router): void {
 
 	router.get('/api/health', async (c) => {
 		// Which tables and columns the code needs exist in this database. No secrets,
-		// no rows: just the answer to "is the migration applied?".
+		// no rows: just the answer to "is the migration applied?" and "would a
+		// returning commander get in?".
 		const schema = await schemaHealth(c.env.DB);
+		const signIn = schema.ok ? await signInHealth(c.env.DB, Math.floor(Date.now() / 1000)) : null;
+		const degraded = !!signIn && signIn.broken.length > 0;
 		return json(
-			{ status: schema.ok ? 'ok' : 'db_not_migrated', time: Math.floor(Date.now() / 1000), schema },
+			{
+				status: schema.ok ? (degraded ? 'degraded' : 'ok') : 'db_not_migrated',
+				time: Math.floor(Date.now() / 1000),
+				schema,
+				signIn,
+			},
 			{ status: schema.ok ? 200 : 503 },
 		);
 	});

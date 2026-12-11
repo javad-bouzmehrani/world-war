@@ -178,6 +178,56 @@ describe('finishing sign-up with a password', () => {
 		expect(replay.status).toBe(400);
 	});
 
+	it('signs in even when the country sheet cannot be read', async () => {
+		const ticket = await newTicket();
+		const created = await api('/api/auth/complete', {
+			method: 'POST',
+			body: { ticket, password: 'world-war-1', name: 'Sheet' },
+		});
+		expect(created.status).toBe(201);
+
+		// A profile table that is behind the deploy is decoration: the commander
+		// still has a country, so signing in must not answer 500 over it.
+		await env.DB.prepare('ALTER TABLE country_profiles RENAME TO country_profiles_hidden').run();
+		try {
+			const again = await api('/api/auth/password', {
+				method: 'POST',
+				body: { email: 'signup@test.local', password: 'world-war-1' },
+			});
+			expect(again.status).toBe(200);
+			expect(again.body.country.id).toBeTruthy();
+			expect(again.body.country.name).toBeTruthy();
+			expect(again.body.player.name).toBe('Sheet');
+		} finally {
+			await env.DB.prepare('ALTER TABLE country_profiles_hidden RENAME TO country_profiles').run();
+		}
+	});
+
+	it('names the sign-in step that a broken player row breaks', async () => {
+		const ticket = await newTicket();
+		const created = await api('/api/auth/complete', {
+			method: 'POST',
+			body: { ticket, password: 'world-war-1', name: 'Health' },
+		});
+		expect(created.status).toBe(201);
+		const playerId = created.body.player.id as string;
+
+		const saved = await env.DB.prepare('SELECT capital_country_id FROM players WHERE id = ?')
+			.bind(playerId)
+			.first<{ capital_country_id: string }>();
+		await env.DB.prepare('UPDATE players SET capital_country_id = NULL WHERE id = ?').bind(playerId).run();
+		try {
+			const health = await api('/api/health');
+			expect(health.status).toBe(200);
+			expect(health.body.status).toBe('degraded');
+			expect(health.body.signIn.broken).toContain('country');
+		} finally {
+			await env.DB.prepare('UPDATE players SET capital_country_id = ? WHERE id = ?')
+				.bind(saved!.capital_country_id, playerId)
+				.run();
+		}
+	});
+
 	it('signs the same Google account straight in the second time', async () => {
 		const { state, cookie } = await startGoogle();
 		mockGoogle({ sub: 'google-back', email: 'back@test.local', name: 'Back' });

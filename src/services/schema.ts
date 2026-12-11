@@ -5,6 +5,9 @@
  * reports it, and the router turns it into a message that says what to run.
  */
 
+import { findCountry, findPlayer } from '../db';
+import { getCountrySummary } from './countries';
+
 export interface SchemaHealth {
 	rooms: boolean;
 	roomMembers: boolean;
@@ -41,4 +44,47 @@ export async function schemaHealth(db: D1Database): Promise<SchemaHealth> {
 	}
 	health.ok = PROBES.every((probe) => health[probe.key]);
 	return health;
+}
+
+export interface SignInHealth {
+	checked: number;
+	broken: string[];
+}
+
+/**
+ * Would a commander who already has an account get in? Sign-in reads the player,
+ * the country and the country sheet, so a row missing in any of them is the whole
+ * of the "server had a problem" a returning player sees. This walks that path
+ * read-only for a few real accounts and names the step that fails, without
+ * touching a session or a row.
+ */
+export async function signInHealth(db: D1Database, now: number, limit = 5): Promise<SignInHealth> {
+	const accounts = await db
+		.prepare('SELECT id, player_id FROM accounts WHERE player_id IS NOT NULL LIMIT ?')
+		.bind(limit)
+		.all<{ id: string; player_id: string }>();
+	const broken: string[] = [];
+	for (const account of accounts.results) {
+		let step = 'player';
+		try {
+			const player = await findPlayer(db, account.player_id);
+			if (!player) {
+				broken.push(step);
+				continue;
+			}
+			step = 'country';
+			const country = player.capital_country_id
+				? await findCountry(db, player.capital_country_id)
+				: null;
+			if (!country) {
+				broken.push(step);
+				continue;
+			}
+			step = 'summary';
+			await getCountrySummary(db, country.id, now);
+		} catch {
+			broken.push(step);
+		}
+	}
+	return { checked: accounts.results.length, broken };
 }

@@ -9,7 +9,7 @@ import { ApiError, badRequest } from '../http/errors';
 import { json } from '../http/responses';
 import type { RequestContext, Router } from '../http/router';
 import { optionalStringField, requireObject, stringField } from '../http/validate';
-import { getCountrySummary } from '../services/countries';
+import { bareSummary, getCountrySummary } from '../services/countries';
 import {
 	OAUTH_STATE_COOKIE,
 	accountFromGoogle,
@@ -49,7 +49,16 @@ function isSecure(c: RequestContext): boolean {
 }
 
 async function signedInBody(db: D1Database, result: SignedIn, now: number): Promise<Record<string, unknown>> {
-	const country = await getCountrySummary(db, result.country.id, now);
+	// The country sheet is decoration. A profile or population row that cannot be
+	// read must not turn a sign-in that already worked into a 500: the commander
+	// keeps the country, and the numbers come back the next time it loads.
+	let country;
+	try {
+		country = await getCountrySummary(db, result.country.id, now);
+	} catch (error) {
+		console.error('Country summary failed', result.country.id, error);
+		country = bareSummary(result.country, now);
+	}
 	return {
 		token: result.sessionToken,
 		account: { email: result.account.email, name: result.account.name },

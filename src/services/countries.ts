@@ -59,6 +59,15 @@ function toSummary(row: CountryWithOwner, now: number, profile?: CountryProfile,
 }
 
 /**
+ * The same country with nothing decorative attached. Sign-in uses it when the
+ * profile or the population row of the country cannot be read: the commander
+ * still has a country, so the sign-in must not fail over a sheet of numbers.
+ */
+export function bareSummary(row: CountryRow, now: number): CountrySummary {
+	return toSummary({ ...row, owner_name: null }, now);
+}
+
+/**
  * The map a viewer sees: the free world when they are not in a room, otherwise
  * the countries of that room only — never another game's map.
  */

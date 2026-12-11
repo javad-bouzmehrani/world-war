@@ -169,6 +169,11 @@ export const APP_JS_CORE = String.raw`
 		// A conflict says exactly what went wrong on the server (the request is
 		// already taken, the route cannot carry the load); show that, not a guess.
 		if (err.message && /[\u0600-\u06FF]/.test(err.message)) return err.message;
+		// A bare 500 names the route it happened on, so a screenshot of the toast
+		// says which request to look at instead of only "something went wrong".
+		if (err.code === 'internal_error' && err.path) {
+			return ERROR_TEXT.internal_error + ' (کد: ' + err.path + ')';
+		}
 		return ERROR_TEXT[err.code] || err.message || 'مشکلی پیش آمد.';
 	}
 
@@ -199,6 +204,7 @@ export const APP_JS_CORE = String.raw`
 						var error = new Error(payload.message || 'request failed');
 						error.code = payload.code || 'error';
 						error.status = res.status;
+						error.path = path;
 						error.retryAfterSeconds =
 							payload.retryAfterSeconds || (payload.details && payload.details.retryAfterSeconds) || 0;
 						throw error;
@@ -382,7 +388,7 @@ export const APP_JS_CORE = String.raw`
 	function enterGame(data) {
 		if (data && data.token) state.token = data.token;
 		syncClock(data && data.player);
-		openLobby();
+		openLobby(data && data.player ? resumeGame : null);
 	}
 
 	function passwordError(value) {
