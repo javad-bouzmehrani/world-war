@@ -5,50 +5,16 @@ useFreshDatabase();
 
 describe('admin API', () => {
 	it('refuses the admin routes without the admin token', async () => {
-		const response = await api('/api/admin/referrals', {
-			method: 'POST',
-			body: { countryId: 'iran' },
-		});
+		const response = await api('/api/admin/overview');
 		expect(response.status).toBe(401);
 
-		const wrong = await api('/api/admin/referrals', {
-			method: 'POST',
-			token: 'not-the-token',
-			body: { countryId: 'iran' },
-		});
+		const wrong = await api('/api/admin/overview', { token: 'not-the-token' });
 		expect(wrong.status).toBe(401);
 	});
 
-	it('creates a referral code for a free country', async () => {
-		const response = await admin('/api/admin/referrals', {
-			method: 'POST',
-			body: { countryId: 'brazil', note: 'for Alireza' },
-		});
-
-		expect(response.status).toBe(201);
-		expect(response.body.code).toMatch(/^[A-Z0-9]{8}$/);
-		expect(response.body.countryId).toBe('brazil');
-		expect(response.body.countryNameFa).toBe('برزیل');
-		expect(response.body.note).toBe('for Alireza');
-		expect(response.body.usedBy).toBeNull();
-	});
-
-	it('refuses a country that is missing or already owned', async () => {
-		expect(
-			(await admin('/api/admin/referrals', { method: 'POST', body: { countryId: 'atlantis' } })).status,
-		).toBe(404);
-
-		await join('Owner', 'iran');
-		expect((await admin('/api/admin/referrals', { method: 'POST', body: { countryId: 'iran' } })).status).toBe(409);
-	});
-
-	it('lists codes and marks the used ones', async () => {
-		await join('Alireza', 'iran');
-
-		const list = await admin('/api/admin/referrals');
-		expect(list.status).toBe(200);
-		expect(list.body.codes).toHaveLength(1);
-		expect(list.body.codes[0].usedBy).toBeTruthy();
+	it('has no referral-code routes any more', async () => {
+		expect((await admin('/api/admin/referrals')).status).toBe(404);
+		expect((await admin('/api/admin/referrals', { method: 'POST', body: { countryId: 'iran' } })).status).toBe(404);
 	});
 
 	it('adds a country to the map', async () => {

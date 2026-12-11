@@ -187,9 +187,11 @@ export async function buyRadarSatellite(db: D1Database, player: PlayerRow, now: 
 		.first<{ bought_at: number }>();
 	if (existing) throw conflict('ماهوارهٔ رادار داری.');
 	if (player.money < RADAR_SATELLITE_PRICE) throw insufficientFunds();
+	const homeId = player.capital_country_id;
+	if (!homeId) throw conflict('برای خرید ماهواره اول باید کشور داشته باشی.');
 	await db
 		.prepare("INSERT INTO satellites (player_id, kind, country_id, bought_at) VALUES (?, 'radar-imaging', ?, ?)")
-		.bind(player.id, player.capital_country_id ?? player.referral_code, now)
+		.bind(player.id, homeId, now)
 		.run();
 	await db
 		.prepare('UPDATE players SET money = money - ? WHERE id = ?')

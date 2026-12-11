@@ -3,12 +3,16 @@ import type { RequestContext } from './http/router';
 import type { PlayerRow } from './db';
 
 const TOKEN_PREFIX = 'ww_';
+const SESSION_PREFIX = 'ws_';
+
+/** Cookie that carries a signed-in browser's session token. */
+export const SESSION_COOKIE = 'ww_session';
 
 function toHex(bytes: Uint8Array): string {
 	return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** A bearer token handed to the app once, at join. Only its hash is stored. */
+/** A bearer token handed to an API client once. Only its hash is stored. */
 export function newPlayerToken(): string {
 	const bytes = crypto.getRandomValues(new Uint8Array(24));
 	return TOKEN_PREFIX + toHex(bytes);
@@ -23,6 +27,17 @@ export function hashToken(token: string): Promise<string> {
 	return sha256Hex(token);
 }
 
+export function readCookie(request: Request, name: string): string | null {
+	const header = request.headers.get('Cookie');
+	if (!header) return null;
+	for (const part of header.split(';')) {
+		const index = part.indexOf('=');
+		if (index < 0) continue;
+		if (part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
+	}
+	return null;
+}
+
 function bearerToken(request: Request): string | null {
 	const header = request.headers.get('Authorization');
 	if (!header) return null;
@@ -30,22 +45,45 @@ function bearerToken(request: Request): string | null {
 	return match ? match[1].trim() : null;
 }
 
-/** Resolves the caller from the Authorization header, or throws 401. */
+/** Session token from an `Authorization: Bearer ws_…` header or the session cookie. */
+export function sessionTokenFrom(request: Request): string | null {
+	const header = bearerToken(request);
+	if (header?.startsWith(SESSION_PREFIX)) return header;
+	return readCookie(request, SESSION_COOKIE);
+}
+
+/** The player behind a session token, or null when it is unknown or expired. */
+export async function playerFromSession(db: D1Database, token: string): Promise<PlayerRow | null> {
+	const now = Math.floor(Date.now() / 1000);
+	return db
+		.prepare(
+			`SELECT p.* FROM sessions s
+			 JOIN accounts a ON a.id = s.account_id
+			 JOIN players p ON p.id = a.player_id
+			 WHERE s.token_hash = ? AND s.expires_at > ?`,
+		)
+		.bind(await hashToken(token), now)
+		.first<PlayerRow>();
+}
+
+async function playerFromRequest(c: RequestContext): Promise<PlayerRow | null> {
+	const token = bearerToken(c.request) ?? readCookie(c.request, SESSION_COOKIE);
+	if (!token) return null;
+	if (token.startsWith(SESSION_PREFIX)) return playerFromSession(c.env.DB, token);
+	if (!token.startsWith(TOKEN_PREFIX)) return null;
+	return c.env.DB.prepare('SELECT * FROM players WHERE token_hash = ?').bind(await hashToken(token)).first<PlayerRow>();
+}
+
+/** Resolves the caller from the session cookie or an Authorization header, or throws 401. */
 export async function requirePlayer(c: RequestContext): Promise<PlayerRow> {
-	const token = bearerToken(c.request);
-	if (!token || !token.startsWith(TOKEN_PREFIX)) throw unauthorized('Send the player token as `Authorization: Bearer <token>`');
-	const hash = await hashToken(token);
-	const player = await c.env.DB.prepare('SELECT * FROM players WHERE token_hash = ?').bind(hash).first<PlayerRow>();
-	if (!player) throw unauthorized('Unknown player token');
+	const player = await playerFromRequest(c);
+	if (!player) throw unauthorized('Sign in first: the session cookie or `Authorization: Bearer <token>` is missing or expired');
 	return player;
 }
 
-/** The caller when they sent a valid token, `null` otherwise: for public pages that personalise. */
+/** The caller when they are signed in, `null` otherwise: for public pages that personalise. */
 export async function optionalPlayer(c: RequestContext): Promise<PlayerRow | null> {
-	const token = bearerToken(c.request);
-	if (!token || !token.startsWith(TOKEN_PREFIX)) return null;
-	const hash = await hashToken(token);
-	return c.env.DB.prepare('SELECT * FROM players WHERE token_hash = ?').bind(hash).first<PlayerRow>();
+	return playerFromRequest(c);
 }
 
 function constantTimeEqual(a: string, b: string): boolean {

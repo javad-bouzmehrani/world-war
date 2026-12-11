@@ -1,5 +1,6 @@
 import { env, SELF } from 'cloudflare:test';
 import { beforeEach, expect } from 'vitest';
+import { hashToken } from '../src/auth';
 import initSql from '../migrations/0001_init.sql';
 import seedSql from '../migrations/0002_seed_countries.sql';
 import profilesSql from '../migrations/0003_country_profiles.sql';
@@ -23,6 +24,7 @@ import extractSql from '../migrations/0020_extract_clock.sql';
 import allianceSql from '../migrations/0021_alliance.sql';
 import radarSql from '../migrations/0022_radar.sql';
 import declarationsSql from '../migrations/0024_war_declarations.sql';
+import accountsSql from '../migrations/0025_accounts.sql';
 
 export const ADMIN_TOKEN = 'test-admin-token';
 
@@ -72,7 +74,10 @@ const TABLES = [
 	'diplomacy_resolutions',
 	'diplomacy_votes',
 	'espionage_networks',
-	'referral_codes',
+	'sessions',
+	'signup_tickets',
+	'oauth_states',
+	'accounts',
 	'countries',
 	'players',
 ];
@@ -116,6 +121,7 @@ export async function resetDatabase(): Promise<void> {
 	for (const statement of splitStatements(allianceSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(radarSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(declarationsSql)) await env.DB.prepare(statement).run();
+	for (const statement of splitStatements(accountsSql)) await env.DB.prepare(statement).run();
 }
 
 /** Stops the daily income clock, so a test's money figures stay exact. */
@@ -164,14 +170,50 @@ export async function api(path: string, options: ApiOptions = {}): Promise<ApiRe
 	return { status: response.status, body: text ? JSON.parse(text) : null };
 }
 
+/** Same as {@link api} but keeps the raw response, for cookies and redirects. */
+export async function raw(path: string, options: ApiOptions & { headers?: Record<string, string> } = {}): Promise<Response> {
+	const headers = new Headers(options.headers ?? {});
+	if (options.body !== undefined) headers.set('Content-Type', 'application/json');
+	if (options.token) headers.set('Authorization', `Bearer ${options.token}`);
+	return SELF.fetch(`https://world-war.test${path}`, {
+		method: options.method ?? 'GET',
+		headers,
+		body: options.body === undefined ? undefined : JSON.stringify(options.body),
+		redirect: 'manual',
+	});
+}
+
 export function admin(path: string, options: ApiOptions = {}): Promise<ApiResponse> {
 	return api(path, { ...options, token: ADMIN_TOKEN });
 }
 
-export async function createReferral(countryId: string): Promise<string> {
-	const response = await admin('/api/admin/referrals', { method: 'POST', body: { countryId } });
-	expect(response.status).toBe(201);
-	return response.body.code as string;
+let accountCounter = 0;
+
+export interface PendingAccount {
+	accountId: string;
+	email: string;
+	ticket: string;
+}
+
+/**
+ * The state a first-time Google visitor is in: an account row without a
+ * password plus the one-time ticket the callback would have handed them.
+ */
+export async function pendingGoogleAccount(name: string, email?: string): Promise<PendingAccount> {
+	accountCounter += 1;
+	const now = Math.floor(Date.now() / 1000);
+	const accountId = crypto.randomUUID();
+	const address = email ?? `commander${accountCounter}.${accountId.slice(0, 8)}@test.local`;
+	await env.DB.prepare(
+		'INSERT INTO accounts (id, google_sub, email, email_verified, name, created_at, last_login_at) VALUES (?, ?, ?, 1, ?, ?, ?)',
+	)
+		.bind(accountId, `google-${accountId}`, address, name, now, now)
+		.run();
+	const ticket = `st_${crypto.randomUUID().replace(/-/g, '')}`;
+	await env.DB.prepare('INSERT INTO signup_tickets (token_hash, account_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
+		.bind(await hashToken(ticket), accountId, now, now + 1800)
+		.run();
+	return { accountId, email: address, ticket };
 }
 
 export interface JoinedPlayer {
@@ -180,9 +222,13 @@ export interface JoinedPlayer {
 	countryId: string;
 }
 
+/** Signs a test commander up through the real sign-up endpoint. */
 export async function join(name: string, countryId: string): Promise<JoinedPlayer> {
-	const referralCode = await createReferral(countryId);
-	const response = await api('/api/players', { method: 'POST', body: { name, referralCode } });
+	const pending = await pendingGoogleAccount(name);
+	const response = await api('/api/auth/complete', {
+		method: 'POST',
+		body: { ticket: pending.ticket, password: 'world-war-1', name, countryId },
+	});
 	expect(response.status).toBe(201);
 	return { token: response.body.token, id: response.body.player.id, countryId };
 }

@@ -1,6 +1,6 @@
 import { hashToken, newPlayerToken } from '../auth';
 import { STARTING_MONEY } from '../config';
-import { findCountry, findPlayer, listInventory, type CountryRow, type PlayerRow, type ReferralRow } from '../db';
+import { findCountry, findPlayer, listInventory, type CountryRow, type PlayerRow } from '../db';
 import { conflict, notFound, unauthorized } from '../http/errors';
 import type { Effects } from './country-effects';
 import { applyPct } from './country-effects';
@@ -9,30 +9,24 @@ import { listProfiles, profileOfCountry, type CountryProfile } from './profiles'
 import type { SiteServices } from './infrastructure';
 import { tributesOf } from './statecraft';
 
-export interface JoinInput {
-	name: string;
-	referralCode: string;
-}
-
-export interface JoinResult {
+export interface NewPlayer {
 	player: PlayerRow;
 	token: string;
 	country: CountryRow;
 }
 
 /**
- * Joining is one step: name plus a referral code the admin handed out. The code
- * decides which country the player starts with, and it can only be used once.
+ * A new commander starts with one free country. The claim is a conditional
+ * update, so two accounts can never end up on the same country.
  */
-export async function joinGame(db: D1Database, input: JoinInput, now: number): Promise<JoinResult> {
-	const code = input.referralCode.trim().toUpperCase();
-	const referral = await db.prepare('SELECT * FROM referral_codes WHERE code = ?').bind(code).first<ReferralRow>();
-	if (!referral) throw notFound('Referral code not found');
-	if (referral.used_by) throw conflict('This referral code has already been used');
-
-	const country = await findCountry(db, referral.country_id);
-	if (!country) throw notFound('This referral code points to a missing country');
-	if (country.owner_id) throw conflict('The country of this referral code is already taken');
+export async function createPlayerForCountry(
+	db: D1Database,
+	input: { name: string; countryId: string },
+	now: number,
+): Promise<NewPlayer> {
+	const country = await findCountry(db, input.countryId);
+	if (!country) throw notFound('Country not found');
+	if (country.owner_id) throw conflict('That country already has a commander');
 
 	const playerId = crypto.randomUUID();
 	const token = newPlayerToken();
@@ -41,24 +35,21 @@ export async function joinGame(db: D1Database, input: JoinInput, now: number): P
 
 	await db
 		.prepare(
-			`INSERT INTO players (id, name, token_hash, money, referral_code, created_at, last_income_at, capital_country_id)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO players (id, name, token_hash, money, created_at, last_income_at, capital_country_id)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		)
-		.bind(playerId, input.name, await hashToken(token), startMoney, code, now, now, country.id)
+		.bind(playerId, input.name, await hashToken(token), startMoney, now, now, country.id)
 		.run();
 
-	// Claiming the code is a conditional update, so two people cannot share one code.
 	const claim = await db
-		.prepare('UPDATE referral_codes SET used_by = ?, used_at = ? WHERE code = ? AND used_by IS NULL')
-		.bind(playerId, now, code)
+		.prepare('UPDATE countries SET owner_id = ?, integrity_at = ? WHERE id = ? AND owner_id IS NULL')
+		.bind(playerId, now, country.id)
 		.run();
 
 	if (claim.meta.changes === 0) {
 		await db.prepare('DELETE FROM players WHERE id = ?').bind(playerId).run();
-		throw conflict('This referral code has just been used by someone else');
+		throw conflict('That country has just been taken by someone else');
 	}
-
-	await db.prepare('UPDATE countries SET owner_id = ?, integrity_at = ? WHERE id = ?').bind(playerId, now, country.id).run();
 
 	const player = await findPlayer(db, playerId);
 	if (!player) throw conflict('Could not create the player, try again');

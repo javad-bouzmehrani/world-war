@@ -3,12 +3,9 @@
  * Concatenated with the view and action fragments into one IIFE by app-js.ts.
  */
 export const APP_JS_CORE = String.raw`
-	var TOKEN_KEY = 'ww.token';
-	var NAME_KEY = 'ww.name';
 	var DAY_SECONDS = 86400;
 	var fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 	var fmt1 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
-	var REF_PATTERN = /^[A-Z0-9-]{4,32}$/;
 	var NAME_PATTERN = /^[\p{L}\p{N} ._-]{2,24}$/u;
 
 	var KIND_LABELS = { mine: 'معادن', farm: 'مزرعه‌ها', missile: 'موشک‌ها', defense: 'پدافند', tank: 'تانک' };
@@ -23,7 +20,7 @@ export const APP_JS_CORE = String.raw`
 	var ERROR_TEXT = {
 		offline: 'اتصال برقرار نشد. اینترنت را چک کن و دوباره بزن.',
 		bad_request: 'ورودی معتبر نیست؛ فیلدها را چک کن.',
-		unauthorized: 'نشست تمام شد. با کد رفرال دوباره وارد شو.',
+		unauthorized: 'نشست تمام شد. دوباره وارد شو.',
 		forbidden: 'اجازه این کار را نداری.',
 		not_found: 'پیدا نشد. صفحه را تازه کن.',
 		conflict: 'این کار قبلاً انجام شده.',
@@ -107,11 +104,19 @@ export const APP_JS_CORE = String.raw`
 	var overlay = document.getElementById('overlay');
 	var toasts = document.getElementById('toasts');
 	var refreshBtn = document.getElementById('refresh-btn');
-	var joinForm = document.getElementById('join-form');
-	var refInput = document.getElementById('referral');
-	var nameInput = document.getElementById('player-name');
-	var joinBtn = document.getElementById('join-btn');
-	var joinError = document.getElementById('join-error');
+	var gateCard = document.getElementById('gate-card');
+	var gateAlert = document.getElementById('gate-alert');
+	var passwordForm = document.getElementById('password-form');
+	var loginEmail = document.getElementById('login-email');
+	var loginPassword = document.getElementById('login-password');
+	var loginBtn = document.getElementById('login-btn');
+	var loginError = document.getElementById('login-error');
+	var setupForm = document.getElementById('setup-form');
+	var setupName = document.getElementById('setup-name');
+	var setupPassword = document.getElementById('setup-password');
+	var setupConfirm = document.getElementById('setup-confirm');
+	var setupBtn = document.getElementById('setup-btn');
+	var setupError = document.getElementById('setup-error');
 
 	function esc(value) {
 		return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
@@ -337,8 +342,6 @@ export const APP_JS_CORE = String.raw`
 		wallet.hidden = true;
 		refreshBtn.hidden = true;
 		setFootJoin(true);
-		var saved = localStorage.getItem(NAME_KEY);
-		if (saved && !nameInput.value) nameInput.value = saved;
 		loadHeadline();
 	}
 
@@ -356,64 +359,118 @@ export const APP_JS_CORE = String.raw`
 		errorNode.textContent = message || '';
 	}
 
-	joinForm.addEventListener('submit', function (event) {
+	function gateMessage(node, message) {
+		node.hidden = !message;
+		node.textContent = message || '';
+	}
+
+	function authErrorText(code) {
+		if (code === 'cancelled') return 'ورود با گوگل لغو شد؛ هر وقت خواستی دوباره بزن.';
+		if (code === 'state') return 'لینک ورود منقضی شده بود؛ یک‌بار دیگر روی «ورود با گوگل» بزن.';
+		if (code === 'conflict') return 'این ایمیل قبلاً با روش دیگری ثبت شده است. با همان روش وارد شو.';
+		return 'ورود با گوگل کامل نشد؛ یک‌بار دیگر امتحان کن.';
+	}
+
+	/** Signed in: swap the gate for the game shell. */
+	function enterGame(data) {
+		if (data && data.token) state.token = data.token;
+		syncClock(data && data.player);
+		showShell();
+		state.tab = 'command';
+		selectTab('command');
+		loadTab('command', true);
+		var where = data && data.country && data.country.nameFa ? ' · کشورت: ' + data.country.nameFa : '';
+		toast('خوش آمدی ' + ((data && data.player && data.player.name) || 'فرمانده') + where, 'ok');
+	}
+
+	function passwordError(value) {
+		if (value.length < 8) return 'رمز عبور باید حداقل ۸ کاراکتر باشد.';
+		if (!/[A-Za-z]/.test(value) || !/[0-9]/.test(value)) return 'رمز عبور باید هم حرف و هم رقم داشته باشد.';
+		return '';
+	}
+
+	/** Google sent back a one-time ticket: ask for the commander name and a password. */
+	function showSetup(ticket) {
+		state.setupTicket = ticket;
+		gateCard.hidden = true;
+		setupForm.hidden = false;
+		if (!setupName.value) setupName.value = localStorage.getItem('ww.lastName') || '';
+		setupName.focus();
+	}
+
+	passwordForm.addEventListener('submit', function (event) {
 		event.preventDefault();
-		var code = refInput.value.trim().toUpperCase();
-		var name = nameInput.value.trim();
-		var codeError = !code
-			? 'کد رفرال را وارد کن.'
-			: !REF_PATTERN.test(code)
-				? 'کد باید ۴ تا ۳۲ کاراکتر و فقط حروف و رقم باشد.'
-				: '';
+		var email = loginEmail.value.trim();
+		var password = loginPassword.value;
+		gateMessage(loginError, '');
+		if (!email || !password) {
+			gateMessage(loginError, 'ایمیل و رمز عبور را بنویس.');
+			return;
+		}
+		loginBtn.disabled = true;
+		loginBtn.textContent = 'در حال ورود…';
+		api('/auth/password', { method: 'POST', body: { email: email, password: password } }).then(
+			function (data) {
+				loginBtn.disabled = false;
+				loginBtn.textContent = 'ورود';
+				loginPassword.value = '';
+				enterGame(data);
+			},
+			function (err) {
+				loginBtn.disabled = false;
+				loginBtn.textContent = 'ورود';
+				gateMessage(loginError, err.code === 'unauthorized' ? 'ایمیل یا رمز عبور درست نیست.' : errText(err));
+			}
+		);
+	});
+
+	setupForm.addEventListener('submit', function (event) {
+		event.preventDefault();
+		var name = setupName.value.trim();
+		var password = setupPassword.value;
+		var confirm = setupConfirm.value;
 		var nameError = !name
 			? 'نام فرمانده را بنویس.'
 			: !NAME_PATTERN.test(name)
 				? '۲ تا ۲۴ کاراکتر؛ حروف، رقم، فاصله، نقطه یا خط تیره.'
 				: '';
-		setFieldError(refInput, document.getElementById('referral-error'), codeError);
-		setFieldError(nameInput, document.getElementById('name-error'), nameError);
-		joinError.hidden = true;
-		if (codeError || nameError) {
-			(codeError ? refInput : nameInput).focus();
+		var passError = passwordError(password);
+		var confirmError = !confirm ? 'رمز را یک‌بار دیگر بنویس.' : confirm !== password ? 'تکرار رمز با رمز یکی نیست.' : '';
+		setFieldError(setupName, document.getElementById('setup-name-error'), nameError);
+		setFieldError(setupPassword, document.getElementById('setup-password-error'), passError);
+		setFieldError(setupConfirm, document.getElementById('setup-confirm-error'), confirmError);
+		gateMessage(setupError, '');
+		if (nameError || passError || confirmError) {
+			(nameError ? setupName : passError ? setupPassword : setupConfirm).focus();
 			return;
 		}
-		joinBtn.disabled = true;
-		joinBtn.textContent = 'در حال ورود…';
-		api('/players', { method: 'POST', body: { referralCode: code, name: name } }).then(
+		setupBtn.disabled = true;
+		setupBtn.textContent = 'در حال ساخت حساب…';
+		api('/auth/complete', { method: 'POST', body: { ticket: state.setupTicket, password: password, name: name } }).then(
 			function (data) {
-				state.token = data.token;
-				localStorage.setItem(TOKEN_KEY, data.token);
-				localStorage.setItem(NAME_KEY, name);
-				syncClock(data.player);
-				showShell();
-				state.tab = 'command';
-				selectTab('command');
-				loadTab('command', true);
-				toast('خوش آمدی ' + data.player.name + ' · کشورت: ' + data.country.nameFa, 'ok');
+				setupBtn.disabled = false;
+				setupBtn.textContent = 'ساخت حساب و ورود';
+				localStorage.setItem('ww.lastName', name);
+				enterGame(data);
 			},
 			function (err) {
-				joinError.hidden = false;
-				joinError.textContent =
-					err.code === 'conflict'
-						? 'این کد رفرال قبلاً استفاده شده. از فرمانده یک کد تازه بگیر.'
-						: err.code === 'not_found'
-							? 'کد رفرال پیدا نشد. حروف و ارقام را چک کن یا از فرمانده کد تازه بگیر.'
-							: errText(err);
-				joinBtn.disabled = false;
-				joinBtn.textContent = 'ورود با کد رفرال';
+				setupBtn.disabled = false;
+				setupBtn.textContent = 'ساخت حساب و ورود';
+				gateMessage(setupError, errText(err));
 			}
 		);
 	});
 
-	refInput.addEventListener('input', function () {
-		var el = refInput;
-		var clean = el.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
-		if (el.value !== clean) el.value = clean;
-		setFieldError(el, document.getElementById('referral-error'), '');
+	setupName.addEventListener('input', function () {
+		setFieldError(setupName, document.getElementById('setup-name-error'), '');
 	});
 
-	nameInput.addEventListener('input', function () {
-		setFieldError(nameInput, document.getElementById('name-error'), '');
+	setupPassword.addEventListener('input', function () {
+		setFieldError(setupPassword, document.getElementById('setup-password-error'), '');
+	});
+
+	setupConfirm.addEventListener('input', function () {
+		setFieldError(setupConfirm, document.getElementById('setup-confirm-error'), '');
 	});
 
 	var liveHeadline = '';
@@ -512,9 +569,9 @@ export const APP_JS_CORE = String.raw`
 		state.battles = null;
 		state.board = null;
 		state.err = {};
-		localStorage.removeItem(TOKEN_KEY);
+		api('/auth/logout', { method: 'POST' }).then(function () {}, function () {});
 		showGate();
-		toast('از حساب خارج شدی. با کد رفرال دوباره وارد شو.');
+		toast('از حساب خارج شدی. با گوگل یا رمز عبورت دوباره وارد شو.');
 		window.scrollTo({ top: 0 });
 	}
 `;

@@ -67,18 +67,31 @@ export const APP_CSS = String.raw`
 
 .join-form { display: grid; gap: var(--s3); }
 
-.ref-detected {
-	display: flex;
+.btn--google {
+	display: inline-flex;
 	align-items: center;
+	justify-content: center;
 	gap: var(--s2);
-	padding: 8px var(--s3);
-	border-radius: var(--r-sm);
-	background: var(--ok-soft);
-	border: 1px solid rgba(61, 220, 151, 0.3);
-	color: var(--ok);
-	font-size: var(--fs-xs);
-	font-weight: 600;
+	background: #ffffff;
+	border-color: transparent;
+	color: #1a1a1a;
+	font-weight: 700;
 }
+.btn--google:hover:not(:disabled) { background: #f1f1f1; border-color: transparent; color: #1a1a1a; }
+.btn__icon { flex: none; }
+
+.gate__more { display: grid; gap: var(--s2); }
+.gate__more > summary {
+	cursor: pointer;
+	font-size: var(--fs-xs);
+	color: var(--muted);
+	list-style: none;
+	padding: 2px 0;
+}
+.gate__more > summary::-webkit-details-marker { display: none; }
+.gate__more > summary::before { content: '＋ '; }
+.gate__more[open] > summary::before { content: '− '; }
+.gate__more .join-form { margin-top: var(--s3); }
 
 .frontline { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
 .frontline__cell {

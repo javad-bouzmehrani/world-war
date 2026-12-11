@@ -434,7 +434,7 @@ export const APP_JS_VIEWS = String.raw`
 					})
 					.join('') +
 				'</div></div>'
-			: '<div class="empty"><h3>هنوز کسی در جدول نیست</h3><p>اولین بازیکن بازی باش؛ با کد رفرال وارد شو و یک معدن طلا بخر.</p></div>';
+			: '<div class="empty"><h3>هنوز کسی در جدول نیست</h3><p>اولین بازیکن بازی باش؛ با گوگل وارد شو و یک معدن طلا بخر.</p></div>';
 
 		panels.board.innerHTML =
 			'<div class="screen-head"><div><h1>رتبه‌ها</h1><p>۵۰ فرمانده ثروتمند بازی. ثروت شامل خزانه است، نه اموال.</p></div></div>' + body;
@@ -1939,7 +1939,7 @@ export const APP_JS_VIEWS = String.raw`
 			function (err) {
 				if (isSessionError(err)) {
 					logout();
-					toast('نشست منقضی شد؛ دوباره با کد رفرال وارد شو.', 'error');
+					toast('نشست منقضی شد؛ دوباره وارد شو.', 'error');
 					return;
 				}
 				panels[tab].innerHTML = errorPanel(tab, errText(err));

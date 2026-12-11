@@ -38,7 +38,7 @@ ${style}
 		<form class="card login-card" id="login-form" novalidate>
 			<span class="eyebrow">دسترسی محدود</span>
 			<h1>پنل ادمین</h1>
-			<p class="small muted">کد مدیریت را وارد کن. ساخت کد دعوت، افزودن کشور و دیدن آمار بازی از همین‌جا انجام می‌شود.</p>
+			<p class="small muted">کد مدیریت را وارد کن. افزودن کشور و دیدن آمار بازی از همین‌جا انجام می‌شود.</p>
 			<div class="field">
 				<label for="admin-code">کد مدیریت</label>
 				<div class="secret">
@@ -59,17 +59,15 @@ ${style}
 			<div>
 				<span class="eyebrow">پنل مدیریت</span>
 				<h1>اتاق فرماندهی</h1>
-				<p>کد دعوت بساز، کشور اضافه کن و ببین بازی در چه وضعی است.</p>
+				<p>کشور اضافه کن و ببین بازی در چه وضعی است.</p>
 			</div>
 			<div class="segmented" role="group" aria-label="بخش‌های پنل">
 				<button class="seg" type="button" data-action="view" data-view="overview" aria-pressed="true">نمای کلی</button>
-				<button class="seg" type="button" data-action="view" data-view="codes" aria-pressed="false">کدهای دعوت</button>
 				<button class="seg" type="button" data-action="view" data-view="country" aria-pressed="false">کشور جدید</button>
 			</div>
 		</div>
 
 		<section class="admin-view" id="view-overview" aria-label="نمای کلی"></section>
-		<section class="admin-view" id="view-codes" aria-label="کدهای دعوت" hidden></section>
 		<section class="admin-view" id="view-country" aria-label="کشور جدید" hidden></section>
 	</div>
 </main>

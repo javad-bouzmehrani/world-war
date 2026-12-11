@@ -8,6 +8,8 @@ export default defineConfig({
 			miniflare: {
 				bindings: {
 					ADMIN_TOKEN: 'test-admin-token',
+					GOOGLE_CLIENT_ID: 'test-client-id.apps.googleusercontent.com',
+					GOOGLE_CLIENT_SECRET: 'test-client-secret',
 				},
 			},
 		}),

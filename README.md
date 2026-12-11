@@ -1,6 +1,6 @@
 # world-war
 
-Backend and frontend of the class World War game, running as a [Cloudflare Worker](https://developers.cloudflare.com/workers/) with D1 as the database. Players join with a referral code, get a country and $500,000,000, buy mines, missiles, air defenses and tanks, and attack each other to take countries.
+Backend and frontend of the class World War game, running as a [Cloudflare Worker](https://developers.cloudflare.com/workers/) with D1 as the database. Players sign in with Google, choose a password, get a free country and $500,000,000, buy mines, missiles, air defenses and tanks, and attack each other to take countries.
 
 The same worker serves the game at `/` and the owner panel at `/admin`: both pages ship inside the bundle with their styles and scripts inline, so a deploy is the whole release. Every rule of the game is enforced on the server, never on the device.
 
@@ -24,7 +24,12 @@ npx wrangler d1 migrations apply world-war --remote
 # 3. required before the panel opens: the owner secret
 npx wrangler secret put ADMIN_TOKEN
 
-# 4. publish
+# 4. Google sign-in: the client id and secret from the Google Cloud console
+#    (Authorized redirect URI: https://<worker-host>/api/auth/google/callback)
+npx wrangler secret put GOOGLE_CLIENT_ID
+npx wrangler secret put GOOGLE_CLIENT_SECRET
+
+# 5. publish
 npx wrangler deploy
 ```
 
@@ -34,15 +39,15 @@ Every later change is the same loop: `git pull`, `npm run deploy`.
 
 ```bash
 npx wrangler d1 migrations apply world-war --local
-npm run dev -- --var ADMIN_TOKEN:dev-token
+npm run dev -- --var ADMIN_TOKEN:dev-token --var GOOGLE_CLIENT_ID:dev-id --var GOOGLE_CLIENT_SECRET:dev-secret
 ```
 
-The game answers on http://localhost:8787, the panel on http://localhost:8787/admin. The local database lives in `.wrangler/state` and is separate from production.
+The game answers on http://localhost:8787, the panel on http://localhost:8787/admin. The local database lives in `.wrangler/state` and is separate from production. Google refuses a `localhost` redirect URI unless you add it to the client, so local sign-in normally fails at Google's screen; the rest of the game works and the tests mock the token endpoint.
 
 ## The web app
 
-- `/` is the game: a join gate that reads `?ref=CODE`, then a five-slot dock — command (balance, live income, own countries), the raised strike button on the map, war, shop, and a «بیشتر» sheet holding state, industry, events and the leaderboard. The wallet and the daily income stay in the top bar on every screen. Persian, right to left, mobile first from 360 px, with loading skeletons, empty views and errors that can be retried.
-- `/admin` is the owner panel: overview counters, referral code creation with a ready to send link, the list of codes and adding countries. It is `noindex`, and the session code stays in the browser's local storage.
+- `/` is the game: a gate with «ورود با گوگل» (and a password form for returning players), then a five-slot dock — command (balance, live income, own countries), the raised strike button on the map, war, shop, and a «بیشتر» sheet holding state, industry, events and the leaderboard. The wallet and the daily income stay in the top bar on every screen. Persian, right to left, mobile first from 360 px, with loading skeletons, empty views and errors that can be retried.
+- `/admin` is the owner panel: overview counters and adding countries. It is `noindex`, and the owner secret stays in the browser's local storage.
 - Both pages are rendered by `src/routes/ui.ts` from the strings in `src/ui/`. Colours, type and spacing come from the tokens in `src/ui/base-css.ts`; there is no second build step, no CDN and no external font.
 
 The panel opens with the `ADMIN_TOKEN` secret and nothing else: the code lives in the worker's secrets, not in this repository. A deploy without it answers `403` until you run `npx wrangler secret put ADMIN_TOKEN`, which also means a stranger cannot take the panel over by reading the source.
@@ -58,7 +63,7 @@ The panel opens with the `ADMIN_TOKEN` secret and nothing else: the code lives i
 
 ## How the game works
 
-- **Joining.** The admin creates a referral code for a free country and sends it to a friend. `POST /api/players` with a name and that code creates the player, gives them the country and $500,000,000, and returns a token. A code works exactly once.
+- **Joining.** The player signs in with Google, picks a password and a commander name, and gets a free country plus $500,000,000; the account, the password hash and the session live in `accounts` and `sessions` (`migrations/0025_accounts.sql`, `src/services/accounts.ts`). A returning player signs in with Google or with the password form, and every device gets its own 30-day session.
 - **Country sheets.** Every country carries its real land area, population, climate, regime and GDP per head (`country_profiles`, seeded by `migrations/0003_country_profiles.sql`) plus exactly two national traits (`src/country-traits.ts`): 80 advantages such as a missile industry, a merchant fleet or mountain passes. Every trait is tuned to the same power budget (`TRAIT_POWER`), so no country starts ahead.
 - **Tax.** Every person pays the same cents a day (`players.tax_rate_cents`, default 2, player policy via `POST /api/policy/tax`), so the takings follow the population: Iran ~$1.9M a day, Singapore ~$117k.
 - **Money and the market.** Mines pay continuously, credited the moment the balance is read. Prices are not fixed: each purchase takes stock off the world market and adds demand, production refills the shelves, and the price comes home on its own (`src/services/market.ts`, `GET /api/market`).
@@ -90,7 +95,12 @@ The full reference with request and response examples is in [API.md](API.md).
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/api/health` | – | Health check that touches the database |
-| `POST` | `/api/players` | – | Join with a referral code |
+| `GET` | `/api/auth/google/start` | – | Send the browser to Google's consent screen |
+| `GET` | `/api/auth/google/callback` | – | Google's return trip: signs in, or asks for a password |
+| `POST` | `/api/auth/complete` | ticket | Set the password, create the player and sign in |
+| `POST` | `/api/auth/password` | – | Sign in with email and the chosen password |
+| `GET` | `/api/auth/session` | player | The signed-in account and player |
+| `POST` | `/api/auth/logout` | player | Drop this device's session |
 | `GET` | `/api/me` | player | Balance, income, countries, inventory |
 | `GET` | `/api/shop` | – | Catalog |
 | `POST` | `/api/shop/buy` | player | Buy an item |
@@ -121,12 +131,10 @@ The full reference with request and response examples is in [API.md](API.md).
 | `POST` | `/api/research` | player | Start a programme |
 | `GET` | `/api/geo/:from/:to` | – | Distance between two capitals |
 | `GET` | `/api/leaderboard` | – | Richest players |
-| `POST` | `/api/admin/referrals` | admin | Create a code |
-| `GET` | `/api/admin/referrals` | admin | List codes and their use |
 | `POST` | `/api/admin/countries` | admin | Add a country |
 | `GET` | `/api/admin/overview` | admin | Counters for the dashboard |
 
-Player calls send `Authorization: Bearer <token>` with the token from `/api/players`. Admin calls send the same header with the `ADMIN_TOKEN` secret.
+Player calls send `Authorization: Bearer <token>` with a session token, or simply let the browser send the `ww_session` cookie. Admin calls send the same header with the `ADMIN_TOKEN` secret.
 
 ## Project layout
 
@@ -134,10 +142,10 @@ Player calls send `Authorization: Bearer <token>` with the token from `/api/play
 src/index.ts            Entry point: builds the router and hands requests to it
 src/config.ts           Every game number: prices, income, damage, limits, trait budget
 src/country-traits.ts   The 80 national traits and the two each country gets
-src/auth.ts             Player tokens (hashed in D1) and the admin secret
+src/auth.ts             Session cookies, player tokens (hashed in D1) and the admin secret
 src/db.ts               Row shapes and shared queries
 src/http/               Router, JSON errors, validation, idempotency
-src/services/           Game rules: players, economy, market, bank, shop, combat, news, people, countries, profiles, referrals
+src/services/           Game rules: accounts, players, economy, market, bank, shop, combat, news, people, countries, profiles
 src/routes/             HTTP endpoints, thin on top of the services
 src/routes/ui.ts        Serves the game page and the admin panel
 src/ui/                 Page markup, styles as tokens, and the browser scripts
@@ -151,7 +159,7 @@ test/                   Vitest suites against a real D1
 npm test
 ```
 
-The suite runs inside the Workers runtime with `@cloudflare/vitest-plugin`, against a real D1 built from the migrations in `migrations/`. It covers joining, referral reuse, income accrual, purchases, defense interception by tier, tank absorption, capturing a country, the attack cooldown, idempotent retries, battle reports, the admin API, the two pages and the owner panel code.
+The suite runs inside the Workers runtime with `@cloudflare/vitest-plugin`, against a real D1 built from the migrations in `migrations/`. It covers Google sign-in with a mocked token endpoint (state replay, first visit, password step, password sign-in, sign-out), income accrual, purchases, defense interception by tier, tank absorption, capturing a country, the attack cooldown, idempotent retries, battle reports, the admin API, the two pages and the owner panel code.
 
 ## Deploying
 

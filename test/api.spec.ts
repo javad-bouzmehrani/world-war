@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { api, buy, freezeIncome, join, stock, useFreshDatabase } from './helpers';
+import { api, buy, freezeIncome, join, pendingGoogleAccount, stock, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
 
@@ -65,8 +65,8 @@ describe('health and catalog', () => {
 	});
 });
 
-describe('joining with a referral code', () => {
-	it('creates a player with 500M and the country of the code', async () => {
+describe('signing up with a Google account', () => {
+	it('creates a player with 500M and the chosen country', async () => {
 		const player = await join('Alireza', 'iran');
 
 		const me = await api('/api/me', { token: player.token });
@@ -84,29 +84,37 @@ describe('joining with a referral code', () => {
 		expect(me.body.incomePerDay).toBe(me.body.taxPerDay + me.body.siteIncomePerDay);
 	});
 
-	it('refuses an unknown code and a code that was already used', async () => {
-		const unknown = await api('/api/players', { method: 'POST', body: { name: 'Sara', referralCode: 'ZZZZZZZZ' } });
-		expect(unknown.status).toBe(404);
-
-		const code = (await api('/api/admin/referrals', {
+	it('refuses an expired ticket and a country that is already owned', async () => {
+		const stale = await pendingGoogleAccount('Sara');
+		await env.DB.prepare('UPDATE signup_tickets SET expires_at = 0 WHERE account_id = ?').bind(stale.accountId).run();
+		const expired = await api('/api/auth/complete', {
 			method: 'POST',
-			token: 'test-admin-token',
-			body: { countryId: 'japan' },
-		})).body.code;
+			body: { ticket: stale.ticket, password: 'world-war-1', name: 'Sara' },
+		});
+		expect(expired.status).toBe(400);
 
-		const first = await api('/api/players', { method: 'POST', body: { name: 'Sara', referralCode: code } });
-		expect(first.status).toBe(201);
-
-		const second = await api('/api/players', { method: 'POST', body: { name: 'Reza', referralCode: code } });
-		expect(second.status).toBe(409);
+		await join('Owner', 'japan');
+		const fresh = await pendingGoogleAccount('Reza');
+		const taken = await api('/api/auth/complete', {
+			method: 'POST',
+			body: { ticket: fresh.ticket, password: 'world-war-1', name: 'Reza', countryId: 'japan' },
+		});
+		expect(taken.status).toBe(409);
 	});
 
-	it('validates the name and the code format', async () => {
-		const shortName = await api('/api/players', { method: 'POST', body: { name: 'A', referralCode: 'ABCD1234' } });
+	it('validates the name and the password before it creates anything', async () => {
+		const pending = await pendingGoogleAccount('Sara');
+		const shortName = await api('/api/auth/complete', {
+			method: 'POST',
+			body: { ticket: pending.ticket, password: 'world-war-1', name: 'A' },
+		});
 		expect(shortName.status).toBe(400);
 
-		const badCode = await api('/api/players', { method: 'POST', body: { name: 'Sara', referralCode: 'a b' } });
-		expect(badCode.status).toBe(400);
+		const weak = await api('/api/auth/complete', {
+			method: 'POST',
+			body: { ticket: pending.ticket, password: '12345678', name: 'Sara' },
+		});
+		expect(weak.status).toBe(400);
 	});
 
 	it('requires a token on player routes', async () => {

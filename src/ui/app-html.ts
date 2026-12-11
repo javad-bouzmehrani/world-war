@@ -12,11 +12,11 @@ export function appShell(style: string, script: string, nonce = ''): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0B0F14">
-<meta name="description" content="جنگ جهانی کلاس ما: با کد رفرال وارد شو، معدن بخر، موشک شلیک کن و کشور هم‌کلاسی‌ات را تصرف کن.">
+<meta name="description" content="جنگ جهانی کلاس ما: با حساب گوگل وارد شو، معدن بخر، موشک شلیک کن و کشور هم‌کلاسی‌ات را تصرف کن.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="جنگ جهانی">
 <meta property="og:title" content="جنگ جهانی · اتاق فرمان">
-<meta property="og:description" content="با کد رفرال وارد شو، ۵۰۰ میلیون دلار سرمایه بگیر، معدن طلا بخر و کشور هم‌کلاسی‌ات را تصرف کن.">
+<meta property="og:description" content="با حساب گوگل وارد شو، ۵۰۰ میلیون دلار سرمایه بگیر، معدن طلا بخر و کشور هم‌کلاسی‌ات را تصرف کن.">
 <meta property="og:locale" content="fa_IR">
 <meta name="twitter:card" content="summary">
 <title>جنگ جهانی · اتاق فرمان</title>
@@ -53,9 +53,9 @@ ${style}
 		<div class="gate__intro">
 			<span class="eyebrow">اتاق فرمان · فصل اول جنگ جهانی</span>
 			<h1 id="gate-title" class="gate__title">کشورت را بساز، همین امشب حمله کن.</h1>
-			<p class="gate__body">با کد رفرال وارد شو، ۵۰۰ میلیون دلار سرمایه بگیر، معدن طلا بخر و با موشک کشور هم‌کلاسی‌ات را تصرف کن.</p>
+			<p class="gate__body">با حساب گوگل وارد شو، ۵۰۰ میلیون دلار سرمایه بگیر، معدن طلا بخر و با موشک کشور هم‌کلاسی‌ات را تصرف کن.</p>
 			<ul class="gate__points">
-				<li>کد رفرال یک‌بارمصرف است و کشور و پرچم خودش را همراه دارد.</li>
+				<li>هر حساب گوگل یک فرمانده و یک کشور دارد؛ رمز عبورت را خودت انتخاب می‌کنی.</li>
 				<li>معدن، درآمد لحظه‌ای می‌دهد؛ حتی وقتی آفلاین هستی، تا سقف ۲۴ ساعت.</li>
 				<li>پدافند فقط موشک هم‌رده یا پایین‌تر را رهگیری می‌کند، نه بالاتر.</li>
 			</ul>
@@ -85,31 +85,67 @@ ${style}
 			</div>
 		</div>
 
-		<form class="card gate__card" id="join-form" novalidate>
+		<div class="card gate__card" id="gate-card">
 			<div class="gate__card-head">
 				<span class="eyebrow">شروع فرماندهی</span>
-				<h2>شما در بازی شرکت دارید؟</h2>
-				<p class="small muted">کد رفرالی که از فرمانده گرفتی را بزن؛ کشور و ۵۰۰ میلیون دلار سرمایه همان لحظه مال تو می‌شود.</p>
+				<h2>ورود به میدان</h2>
+				<p class="small muted">با حساب گوگل وارد شو؛ کشور و ۵۰۰ میلیون دلار سرمایه همان لحظه مال تو می‌شود.</p>
 			</div>
-			<div class="ref-detected" id="ref-detected" hidden>
-				کد رفرال از لینک خوانده شد: <span class="num" id="ref-detected-code"></span>
+			<a class="btn btn--google btn--block" id="google-btn" href="/api/auth/google/start" rel="nofollow">
+				<svg class="btn__icon" viewBox="0 0 48 48" width="20" height="20" aria-hidden="true" focusable="false">
+					<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+					<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+					<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+					<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+				</svg>
+				ورود با گوگل
+			</a>
+			<div class="alert" id="gate-alert" role="alert" hidden></div>
+			<details class="gate__more" id="password-more">
+				<summary>ورود با ایمیل و رمز عبور</summary>
+				<form class="join-form" id="password-form" novalidate>
+					<div class="field">
+						<label for="login-email">ایمیل</label>
+						<input class="input" id="login-email" name="email" type="email" dir="ltr" autocomplete="email" spellcheck="false" placeholder="you@gmail.com" required>
+					</div>
+					<div class="field">
+						<label for="login-password">رمز عبور</label>
+						<input class="input" id="login-password" name="password" type="password" autocomplete="current-password" required>
+					</div>
+					<div class="alert" id="login-error" role="alert" hidden></div>
+					<button class="btn btn--primary btn--block" type="submit" id="login-btn">ورود</button>
+				</form>
+			</details>
+			<p class="tiny faint">رمز عبور را خودت بعد از انتخاب حساب گوگل تعیین می‌کنی؛ هیچ‌کس رمز گوگلت را نمی‌بیند.</p>
+		</div>
+
+		<form class="card gate__card" id="setup-form" novalidate hidden>
+			<div class="gate__card-head">
+				<span class="eyebrow">یک قدم مانده</span>
+				<h2>رمز عبورت را انتخاب کن</h2>
+				<p class="small muted">حسابت تأیید شد. نام فرمانده و یک رمز عبور بگذار تا وارد میدان شوی؛ دفعهٔ بعد با همین رمز یا با گوگل وارد می‌شوی.</p>
 			</div>
 			<div class="join-form">
 				<div class="field">
-					<label for="referral">کد رفرال</label>
-					<input class="input input--code" id="referral" name="referralCode" dir="ltr" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXXXXX" aria-describedby="referral-error" required>
-					<p class="field-error" id="referral-error" role="alert"></p>
+					<label for="setup-name">نام فرمانده</label>
+					<input class="input" id="setup-name" name="name" maxlength="24" autocomplete="nickname" placeholder="مثلاً علیرضا" aria-describedby="setup-name-hint setup-name-error" required>
+					<p class="hint" id="setup-name-hint">۲ تا ۲۴ کاراکتر؛ حروف، رقم، فاصله، نقطه، خط تیره.</p>
+					<p class="field-error" id="setup-name-error" role="alert"></p>
 				</div>
 				<div class="field">
-					<label for="player-name">نام فرمانده</label>
-					<input class="input" id="player-name" name="name" maxlength="24" autocomplete="nickname" placeholder="مثلاً علیرضا" aria-describedby="name-hint name-error" required>
-					<p class="hint" id="name-hint">۲ تا ۲۴ کاراکتر؛ حروف، رقم، فاصله، نقطه، خط تیره.</p>
-					<p class="field-error" id="name-error" role="alert"></p>
+					<label for="setup-password">رمز عبور</label>
+					<input class="input" id="setup-password" name="password" type="password" minlength="8" autocomplete="new-password" aria-describedby="setup-password-hint setup-password-error" required>
+					<p class="hint" id="setup-password-hint">حداقل ۸ کاراکتر، با حرف و رقم.</p>
+					<p class="field-error" id="setup-password-error" role="alert"></p>
+				</div>
+				<div class="field">
+					<label for="setup-confirm">تکرار رمز عبور</label>
+					<input class="input" id="setup-confirm" name="confirm" type="password" minlength="8" autocomplete="new-password" aria-describedby="setup-confirm-error" required>
+					<p class="field-error" id="setup-confirm-error" role="alert"></p>
 				</div>
 			</div>
-			<div class="alert" id="join-error" role="alert" hidden></div>
-			<button class="btn btn--primary btn--block" type="submit" id="join-btn">ورود با کد رفرال</button>
-			<p class="tiny faint">کد نداری؟ از فرمانده کلاس بخواه برایت کد بسازد؛ ادمین از پنل /admin کد می‌سازد. هر کد فقط یک‌بار کار می‌کند.</p>
+			<div class="alert" id="setup-error" role="alert" hidden></div>
+			<button class="btn btn--primary btn--block" type="submit" id="setup-btn">ساخت حساب و ورود</button>
 		</form>
 	</section>
 
@@ -130,7 +166,7 @@ ${style}
 <footer class="site-foot" id="site-foot">
 	<span class="site-foot__note">جنگ جهانی · بازی کلاسی فصل اول</span>
 	<span class="site-foot__spacer"></span>
-	<a class="site-foot__link" href="#join-form" id="foot-join">ورود با کد رفرال</a>
+	<a class="site-foot__link" href="#gate-card" id="foot-join">ورود با گوگل</a>
 	<a class="site-foot__link" href="/admin" id="foot-admin">پنل ادمین</a>
 </footer>
 

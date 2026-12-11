@@ -1,5 +1,5 @@
 /**
- * Browser script for the admin panel: code gate, overview stats, referral code
+ * Browser script for the admin panel: code gate, overview stats, new countries
  * creation with a shareable link, and adding countries to the map.
  */
 export const ADMIN_JS = String.raw`
@@ -14,10 +14,7 @@ export const ADMIN_JS = String.raw`
 		token: null,
 		view: 'overview',
 		overview: null,
-		codes: null,
 		countries: null,
-		filter: 'all',
-		created: null,
 		createdCountry: null,
 		err: {},
 		lastFocus: null
@@ -34,7 +31,6 @@ export const ADMIN_JS = String.raw`
 	var toasts = document.getElementById('toasts');
 	var views = {
 		overview: document.getElementById('view-overview'),
-		codes: document.getElementById('view-codes'),
 		country: document.getElementById('view-country')
 	};
 
@@ -107,21 +103,6 @@ export const ADMIN_JS = String.raw`
 		);
 	}
 
-	function copyText(text) {
-		if (navigator.clipboard && navigator.clipboard.writeText) {
-			navigator.clipboard.writeText(text).then(
-				function () {
-					toast('کپی شد', 'ok');
-				},
-				function () {
-					toast('مرورگر اجازه کپی نداد؛ متن را دستی انتخاب کن.', 'error');
-				}
-			);
-			return;
-		}
-		toast('مرورگر کپی خودکار ندارد؛ متن را دستی انتخاب کن.', 'error');
-	}
-
 	function statCard(label, value, hint) {
 		return (
 			'<div class="card stat-card"><div class="stat-card__label">' + esc(label) + '</div>' +
@@ -160,16 +141,15 @@ export const ADMIN_JS = String.raw`
 		}
 		views.overview.innerHTML =
 			'<div class="stats-grid">' +
-			statCard('فرمانده‌ها', fmt.format(data.players), 'بازیکنی که کد زده') +
+			statCard('فرمانده‌ها', fmt.format(data.players), 'بازیکنی که وارد بازی شده') +
+			statCard('حساب‌ها', fmt.format(data.accounts), 'حساب ساخته‌شده با گوگل') +
 			statCard('کشورهای تصرف‌شده', fmt.format(data.owned_countries), 'از ' + fmt.format(data.countries) + ' کشور') +
-			statCard('کدهای آزاد', fmt.format(data.open_referrals), 'آماده ارسال به دوستان') +
 			statCard('کشورهای آزاد', fmt.format(data.countries - data.owned_countries), 'منتظر بازیکن') +
 			statCard('نبردهای ثبت‌شده', fmt.format(data.battles), 'حمله و دفاع') +
 			'</div>' +
 			'<div class="card"><div class="section-head"><h2>کارهای رایج</h2></div>' +
 			'<div class="hero__actions">' +
-			'<button class="btn btn--primary" type="button" data-action="view" data-view="codes">ساخت کد دعوت</button>' +
-			'<button class="btn btn--ghost" type="button" data-action="view" data-view="country">افزودن کشور</button>' +
+			'<button class="btn btn--primary" type="button" data-action="view" data-view="country">افزودن کشور</button>' +
 			'<a class="btn btn--ghost" href="/">دیدن سایت بازی</a>' +
 			'</div></div>';
 	}
@@ -177,143 +157,6 @@ export const ADMIN_JS = String.raw`
 	function availableCountries() {
 		return (state.countries || []).filter(function (country) {
 			return !country.ownerId;
-		});
-	}
-
-	function filteredCodes() {
-		var codes = state.codes || [];
-		if (state.filter === 'open') return codes.filter(function (c) { return !c.usedBy; });
-		if (state.filter === 'used') return codes.filter(function (c) { return !!c.usedBy; });
-		return codes;
-	}
-
-	function codeListHtml() {
-		var codes = filteredCodes();
-		if (!codes.length) {
-			return '<div class="empty"><h3>' + (state.filter === 'all' ? 'هنوز کدی نساخته‌ای' : 'کدی با این وضعیت نیست') +
-				'</h3><p>' + (state.filter === 'all'
-					? 'یک کشور آزاد انتخاب کن و اولین کد دعوت را بساز؛ بعد لینکش را برای رفیقت بفرست.'
-					: 'فیلتر را عوض کن تا کدهای دیگر را ببینی.') + '</p></div>';
-		}
-		return codes
-			.map(function (code) {
-				var absolute = window.location.origin + code.link;
-				return (
-					'<div class="code-row">' +
-					'<div class="code-row__top"><div class="code-row__id">' +
-					'<span class="row__flag" aria-hidden="true">' + esc(code.countryFlag || '🏳️') + '</span>' +
-					'<div><div class="code-value">' + esc(code.code) + '</div>' +
-					'<div class="code-row__meta"><span>' + esc(code.countryNameFa) + '</span>' +
-					(code.note ? '<span>' + esc(code.note) + '</span>' : '') + '</div></div></div>' +
-					'<div class="row__end">' +
-					(code.usedBy ? '<span class="chip chip--warn">استفاده شده</span>' : '<span class="chip chip--ok">آزاد</span>') +
-					'<button class="btn btn--sm btn--ghost" type="button" data-action="copy" data-copy="' + esc(absolute) + '">کپی لینک</button>' +
-					'</div></div>' +
-					'<div class="code-row__meta"><span>ساخته شده: ' + esc(when(code.createdAt)) + '</span>' +
-					(code.usedAt ? '<span>استفاده: ' + esc(when(code.usedAt)) + '</span>' : '') + '</div></div>'
-				);
-			})
-			.join('');
-	}
-
-	function createdAtBox() {
-		if (!state.created) return '';
-		var code = state.created;
-		var absolute = window.location.origin + code.link;
-		return (
-			'<div class="result-box" role="status">' +
-			'<div class="small">کد دعوت برای <b>' + esc(code.countryFlag || '') + ' ' + esc(code.countryNameFa) + '</b> ساخته شد:</div>' +
-			'<div class="result-box__code">' + esc(code.code) + '</div>' +
-			'<div class="result-box__link">' + esc(absolute) + '</div>' +
-			'<div class="hero__actions">' +
-			'<button class="btn btn--primary" type="button" data-action="copy" data-copy="' + esc(absolute) + '">کپی لینک دعوت</button>' +
-			'<button class="btn btn--ghost" type="button" data-action="copy" data-copy="' + esc(code.code) + '">کپی کد</button>' +
-			'<button class="btn btn--ghost" type="button" data-action="dismiss-created">بستن</button>' +
-			'</div></div>'
-		);
-	}
-
-	function renderCodes() {
-		if (state.err.codes) {
-			views.codes.innerHTML = errorPanel('codes', state.err.codes);
-			return;
-		}
-		if (!state.codes) {
-			views.codes.innerHTML = skeletonView();
-			return;
-		}
-		var free = availableCountries();
-		var options = free.length
-			? free
-					.map(function (country) {
-						return '<option value="' + esc(country.id) + '">' + esc((country.flag ? country.flag + ' ' : '') + (country.nameFa || country.name)) + '</option>';
-					})
-					.join('')
-			: '<option value="">کشور آزادی نمانده</option>';
-		var all = (state.codes || []).length;
-		var open = (state.codes || []).filter(function (c) { return !c.usedBy; }).length;
-		views.codes.innerHTML =
-			'<div class="card"><div class="section-head"><h2>ساخت کد دعوت</h2><span class="hint">' +
-			fmt.format(free.length) + ' کشور آزاد</span></div>' +
-			'<p class="small muted">هر کد یک کشور را به یک نفر می‌سپارد و یک‌بارمصرف است. لینک کد را برای رفیقت بفرست؛ او با همان لینک وارد می‌شود.</p>' +
-			'<form id="code-form" class="form-grid" novalidate>' +
-			'<div class="field span-2"><label for="code-country">کشور</label>' +
-			'<select class="input" id="code-country"' + (free.length ? '' : ' disabled') + '>' + options + '</select></div>' +
-			'<div class="field span-2"><label for="code-note">یادداشت (اختیاری)</label>' +
-			'<input class="input" id="code-note" maxlength="120" placeholder="مثلاً برای علیرضا"></div>' +
-			'<div class="span-2"><button class="btn btn--primary" type="submit" id="code-submit"' + (free.length ? '' : ' disabled') + '>ساخت کد</button></div>' +
-			'</form></div>' +
-			'<div id="code-result">' + createdAtBox() + '</div>' +
-			'<div class="card"><div class="section-head"><h2>کدهای ساخته‌شده</h2><span class="hint num">' + fmt.format(all) + ' کد · ' + fmt.format(open) + ' آزاد</span></div>' +
-			'<div class="filter-row" role="group" aria-label="فیلتر کدها">' +
-			'<button class="seg" type="button" data-action="filter" data-filter="all" aria-pressed="' + (state.filter === 'all') + '">همه</button>' +
-			'<button class="seg" type="button" data-action="filter" data-filter="open" aria-pressed="' + (state.filter === 'open') + '">آزاد</button>' +
-			'<button class="seg" type="button" data-action="filter" data-filter="used" aria-pressed="' + (state.filter === 'used') + '">استفاده‌شده</button>' +
-			'</div>' +
-			'<div id="code-list">' + codeListHtml() + '</div></div>';
-		bindCodeForm();
-	}
-
-	function bindCodeForm() {
-		var form = document.getElementById('code-form');
-		if (!form) return;
-		form.addEventListener('submit', function (event) {
-			event.preventDefault();
-			var select = document.getElementById('code-country');
-			var note = document.getElementById('code-note');
-			var button = document.getElementById('code-submit');
-			var countryId = select ? select.value : '';
-			if (!countryId) {
-				toast('کشور آزادی برای کد زدن نیست.', 'error');
-				return;
-			}
-			button.disabled = true;
-			button.textContent = 'در حال ساخت…';
-			api('/admin/referrals', {
-				method: 'POST',
-				body: { countryId: countryId, note: note && note.value.trim() ? note.value.trim() : undefined }
-			})
-				.then(function (code) {
-					state.created = code;
-					state.codes = null;
-					toast('کد ساخته شد: ' + code.code, 'ok');
-					return api('/admin/referrals').then(function (data) {
-						state.codes = data.codes || [];
-					});
-				})
-				.then(function () {
-					renderCodes();
-					var box = document.getElementById('code-result');
-					if (box) box.scrollIntoView({ block: 'center' });
-				})
-				.catch(function (err) {
-					if (isSessionError(err)) return logoutToLogin(errorText(err));
-					toast(errorText(err), 'error');
-					if (button) {
-						button.disabled = false;
-						button.textContent = 'ساخت کد';
-					}
-				});
 		});
 	}
 
@@ -337,7 +180,7 @@ export const ADMIN_JS = String.raw`
 				: '') +
 			'<div class="card"><div class="section-head"><h2>کشور جدید</h2><span class="hint num">' +
 			fmt.format(state.countries.length) + ' کشور</span></div>' +
-			'<p class="small muted">کشور تازه بلافاصله روی نقشه می‌آید و می‌شود با کد دعوت به یک بازیکن داد.</p>' +
+			'<p class="small muted">کشور تازه بلافاصله روی نقشه می‌آید و اولین بازیکن تازه‌وارد آن را برمی‌دارد.</p>' +
 			'<form id="country-form" class="form-grid" novalidate>' +
 			'<div class="field"><label for="c-name-fa">نام فارسی</label><input class="input" id="c-name-fa" maxlength="60" placeholder="مثلاً ایران" required></div>' +
 			'<div class="field"><label for="c-name">نام لاتین</label><input class="input" id="c-name" maxlength="60" dir="ltr" placeholder="Iran" required></div>' +
@@ -411,10 +254,6 @@ export const ADMIN_JS = String.raw`
 			renderOverview();
 			if (state.overview) return;
 		}
-		if (view === 'codes') {
-			renderCodes();
-			if (state.codes && state.countries) return;
-		}
 		if (view === 'country') {
 			renderCountry();
 			if (state.countries) return;
@@ -422,24 +261,17 @@ export const ADMIN_JS = String.raw`
 
 		var job;
 		if (view === 'overview') job = api('/admin/overview').then(function (data) { state.overview = data; });
-		else if (view === 'codes')
-			job = Promise.all([
-				api('/admin/referrals').then(function (data) { state.codes = data.codes || []; }),
-				api('/countries').then(function (data) { state.countries = data.countries || []; })
-			]);
 		else job = api('/countries').then(function (data) { state.countries = data.countries || []; });
 
 		job.then(
 			function () {
 				if (view === 'overview') renderOverview();
-				else if (view === 'codes') renderCodes();
 				else renderCountry();
 			},
 			function (err) {
 				if (isSessionError(err)) return logoutToLogin(errorText(err));
 				state.err[view] = errorText(err);
 				if (view === 'overview') renderOverview();
-				else if (view === 'codes') renderCodes();
 				else renderCountry();
 			}
 		);
@@ -455,7 +287,6 @@ export const ADMIN_JS = String.raw`
 	function logoutToLogin(message) {
 		state.token = null;
 		state.overview = null;
-		state.codes = null;
 		state.countries = null;
 		localStorage.removeItem(TOKEN_KEY);
 		shell.hidden = true;
@@ -529,26 +360,6 @@ export const ADMIN_JS = String.raw`
 		}
 		if (action === 'retry') {
 			loadView(node.getAttribute('data-view') || state.view);
-			return;
-		}
-		if (action === 'copy') {
-			copyText(node.getAttribute('data-copy') || '');
-			return;
-		}
-		if (action === 'filter') {
-			state.filter = node.getAttribute('data-filter');
-			var segs = document.querySelectorAll('[data-action="filter"]');
-			for (var i = 0; i < segs.length; i++) {
-				segs[i].setAttribute('aria-pressed', segs[i].getAttribute('data-filter') === state.filter ? 'true' : 'false');
-			}
-			var list = document.getElementById('code-list');
-			if (list) list.innerHTML = codeListHtml();
-			return;
-		}
-		if (action === 'dismiss-created') {
-			state.created = null;
-			var box = document.getElementById('code-result');
-			if (box) box.innerHTML = '';
 			return;
 		}
 		if (action === 'dismiss-country') {

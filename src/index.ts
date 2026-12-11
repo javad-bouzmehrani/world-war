@@ -1,5 +1,6 @@
 import { Router } from './http/router';
 import { registerAdminRoutes } from './routes/admin';
+import { registerAuthRoutes } from './routes/auth';
 import { registerCombatRoutes } from './routes/combat';
 import { registerEconomyRoutes } from './routes/economy';
 import { registerExchangeRoutes } from './routes/exchange';
@@ -28,6 +29,7 @@ registerUiRoutes(router);
 registerFontRoutes(router);
 registerGlobeRoutes(router);
 registerPublicRoutes(router);
+registerAuthRoutes(router);
 registerPlayerRoutes(router);
 registerRadarRoutes(router);
 registerShopRoutes(router);

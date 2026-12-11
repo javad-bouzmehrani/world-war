@@ -2,35 +2,12 @@ import { LEADERBOARD_SIZE } from '../config';
 import { requirePlayer } from '../auth';
 import { json } from '../http/responses';
 import type { Router } from '../http/router';
-import { requireObject, stringField } from '../http/validate';
 import { listStrikes, recentBattles, resolveDueStrikes } from '../services/combat';
 import { resolveDueGround } from '../services/ground';
-import { getCountrySummary } from '../services/countries';
 import { satelliteOf } from '../services/logistics';
-import { buildPlayerView, joinGame, leaderboard } from '../services/players';
-
-const NAME_PATTERN = /^[\p{L}\p{N} ._-]{2,24}$/u;
-const CODE_PATTERN = /^[A-Z0-9-]{4,32}$/;
+import { buildPlayerView, leaderboard } from '../services/players';
 
 export function registerPlayerRoutes(router: Router): void {
-	router.post('/api/players', async (c) => {
-		const body = requireObject(c.body);
-		const name = stringField(body, 'name', { min: 2, max: 24, pattern: NAME_PATTERN });
-		const referralCode = stringField(body, 'referralCode', { min: 4, max: 32, pattern: CODE_PATTERN });
-		const now = Math.floor(Date.now() / 1000);
-
-		const result = await joinGame(c.env.DB, { name, referralCode }, now);
-		const country = await getCountrySummary(c.env.DB, result.country.id, now);
-		return json(
-			{
-				token: result.token,
-				player: { id: result.player.id, name: result.player.name, money: result.player.money },
-				country,
-			},
-			{ status: 201 },
-		);
-	});
-
 	router.get('/api/me', async (c) => {
 		const player = await requirePlayer(c);
 		const now = Math.floor(Date.now() / 1000);

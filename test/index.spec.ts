@@ -22,7 +22,7 @@ describe("pages", () => {
 
 		const html = await response.text();
 		expect(html).toContain('dir="rtl"');
-		expect(html).toContain("ورود با کد رفرال");
+		expect(html).toContain("ورود با گوگل");
 	});
 
 	it("serves the game page on / (integration style)", async () => {

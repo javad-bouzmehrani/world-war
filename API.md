@@ -6,12 +6,17 @@ All requests and responses are JSON (`Content-Type: application/json`). CORS is 
 
 ## Authentication
 
-| Who | Header |
+Browsers sign in with Google and then carry an `HttpOnly` cookie (`ww_session`, 30 days). Scripts and API clients
+send the session token as a bearer token instead.
+
+| Who | How |
 | --- | --- |
-| Player | `Authorization: Bearer ww_<token>` — the token returned by `POST /api/players` |
+| Browser | the `ww_session` cookie set by the sign-in endpoints below |
+| Script / app | `Authorization: Bearer ws_<token>` — the `token` returned by `POST /api/auth/complete` or `POST /api/auth/password` |
 | Admin | `Authorization: Bearer <ADMIN_TOKEN>` — the secret set with `npx wrangler secret put ADMIN_TOKEN` |
 
-Only a SHA-256 hash of each player token is stored, so a token cannot be recovered from the database. If a player loses their token, the admin has to issue a new referral code.
+Only SHA-256 hashes of session tokens are stored, so a token cannot be recovered from the database. `POST
+/api/auth/logout` drops one device's session and leaves the others alone.
 
 ## Errors
 
@@ -24,30 +29,46 @@ Every failure has the same shape:
 | Status | `code` | Meaning |
 | --- | --- | --- |
 | 400 | `bad_request` / `invalid_json` | Validation failed; `details.field` names the field |
-| 401 | `unauthorized` | Missing or wrong token |
+| 401 | `unauthorized` | Missing, expired or wrong token / session |
 | 402 | `insufficient_funds` | The purchase costs more than the balance |
 | 403 | `forbidden` | Attacking your own country, or admin API without a configured secret |
-| 404 | `not_found` | Unknown route, country, item or referral code |
-| 409 | `conflict` | Referral code already used, duplicate country, reused idempotency key |
+| 404 | `not_found` | Unknown route, country or item |
+| 409 | `conflict` | Country already taken, email already linked, duplicate country, reused idempotency key |
 | 429 | `too_many_requests` | Attack cooldown; `details.retryAfterSeconds` says how long |
 | 500 | `internal_error` | A bug; the details stay in the logs |
+| 502 | `google_rejected` / `google_unavailable` | Google refused the code or could not be reached |
+| 503 | `google_not_configured` | The worker has no `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` |
 
-## Joining
+## Signing in
 
-### `POST /api/players`
+### `GET /api/auth/google/start`
 
-No auth. Creates a player, gives them the country of the referral code with $500,000,000 (a country with a
-money trait starts with more), and returns the token the app must keep. That country becomes the player's
-capital.
+No auth. Answers `302` to Google's consent screen (`scope=openid email profile`, `prompt=select_account`) and sets a
+ten minute `ww_oauth` cookie holding the one-time `state`. The redirect URI is `<origin>/api/auth/google/callback`
+unless the `GOOGLE_REDIRECT_URI` secret overrides it. Without the two Google secrets the endpoint answers `503
+google_not_configured`.
+
+### `GET /api/auth/google/callback?code=…&state=…`
+
+Google calls this. The `state` must match both the cookie and its stored row; a replay answers `302
+/?auth_error=state`. A known account is signed straight in (`302 /` plus the session cookie). A first visit creates
+the account row and answers `302 /?setup=<ticket>` for the password step. Other failures come back as
+`/?auth_error=cancelled|state|conflict|google`.
+
+### `POST /api/auth/complete`
+
+No auth; needs the one-time ticket from the callback. Sets the password, creates the player with $500,000,000 and a
+free country, and signs the browser in with `201`.
 
 ```json
-{ "name": "Alireza", "referralCode": "T5MJUGXN" }
+{ "ticket": "st_…", "password": "world-war-1", "name": "Alireza", "countryId": "iran" }
 ```
 
 ```json
 {
-  "token": "ww_9f2c...",
-  "player": { "id": "0b0f4c8e-...", "name": "Alireza", "money": 500000000 },
+  "token": "ws_9f2c…",
+  "account": { "email": "alireza@gmail.com", "name": "Alireza" },
+  "player": { "id": "0b0f4c8e-…", "name": "Alireza", "money": 500000000 },
   "country": {
     "id": "iran",
     "name": "Iran",
@@ -62,7 +83,30 @@ capital.
 }
 ```
 
-`name`: 2–24 characters, letters, digits, space, `.` `_` `-`. `referralCode`: 4–32 characters, `A–Z`, `0–9`, `-`. A code can be used once; a second attempt answers `409`.
+`countryId` is optional: without it the server hands out a random free country. `password`: 8–128 characters with at
+least one letter and one digit. `name`: 2–24 characters, letters, digits, space, `.` `_` `-`. The ticket is spent by
+the first success, so a retry answers `400`; an expired ticket does the same.
+
+### `POST /api/auth/password`
+
+```json
+{ "email": "alireza@gmail.com", "password": "world-war-1" }
+```
+
+Signs in with the password chosen at sign-up and answers `200` with the same body as `POST /api/auth/complete`. An
+unknown email and a wrong password both answer `401 unauthorized`.
+
+### `GET /api/auth/session`
+
+The signed-in account and player for the cookie or bearer token, `401` when there is none.
+
+```json
+{ "account": { "email": "alireza@gmail.com", "name": "Alireza", "hasPassword": true }, "player": { "id": "0b0f4c8e-…", "name": "Alireza", "money": 512300000 } }
+```
+
+### `POST /api/auth/logout`
+
+Drops the session behind the cookie or token and clears the cookie. Answers `{ "ok": true }`.
 
 ## Player state
 
@@ -132,7 +176,7 @@ service; `netPerDay` is what actually reaches the balance. `debt`, `creditLimit`
 `loanRateBpPerDay` are the state of the World Bank line, and `inflationBp` is the current inflation
 in basis points (100 bp = 1%).
 
-The `capital` is the country the player's referral code granted; when it falls in war the flag moves
+The `capital` is the country the player was handed at sign-up; when it falls in war the flag moves
 to another country they still hold. A player who holds no country at all is removed from the game and
 their token stops working (`401`).
 
@@ -972,33 +1016,6 @@ No auth. The 50 richest players.
 
 Everything under `/api/admin` needs the `ADMIN_TOKEN` secret. Without that secret the API answers `403` instead of half-working.
 
-### `POST /api/admin/referrals`
-
-```json
-{ "countryId": "iran", "note": "for Alireza" }
-```
-
-```json
-{
-  "code": "T5MJUGXN",
-  "countryId": "iran",
-  "countryName": "Iran",
-  "countryNameFa": "ایران",
-  "countryFlag": "🇮🇷",
-  "note": "for Alireza",
-  "createdAt": 1796730466,
-  "usedBy": null,
-  "usedAt": null,
-  "link": "/?ref=T5MJUGXN"
-}
-```
-
-`404` for an unknown country, `409` when the country already has an owner.
-
-### `GET /api/admin/referrals`
-
-Every code with `usedBy` / `usedAt`, newest first — this is how the panel shows who joined with which invite.
-
 ### `POST /api/admin/countries`
 
 ```json
@@ -1010,7 +1027,7 @@ Every code with `usedBy` / `usedAt`, newest first — this is how the panel show
 ### `GET /api/admin/overview`
 
 ```json
-{ "players": 12, "countries": 40, "owned_countries": 12, "open_referrals": 3, "battles": 27 }
+{ "players": 12, "countries": 40, "owned_countries": 12, "accounts": 14, "battles": 27 }
 ```
 
 ## Retries and idempotency
@@ -1020,6 +1037,6 @@ Every code with `usedBy` / `usedAt`, newest first — this is how the panel show
 ## Client flow for the mobile app
 
 1. `GET /api/shop` and `GET /api/countries` on start — nothing secret.
-2. Ask "are you in the game?" then `POST /api/players` with the name and the referral code the player received; store the returned token in secure storage.
+2. Sign in: open the app's sign-in page, which sends the player to Google (`GET /api/auth/google/start`), then to the password step (`POST /api/auth/complete`). A native app can open the same URL in a browser and keep the returned `token` in secure storage.
 3. `GET /api/me` on every screen that shows money, income or countries.
 4. `POST /api/shop/buy` for purchases, `POST /api/attacks` to fire, `GET /api/attacks` for the report list.

@@ -619,7 +619,7 @@ export const APP_JS_ACTIONS = String.raw`
 			return;
 		}
 		if (action === 'logout') {
-			if (window.confirm('از حساب خارج شوی؟ توکن روی این مرورگر پاک می‌شود و برای برگشت باید کد رفرال تازه بگیری.')) {
+			if (window.confirm('از حساب خارج شوی؟ برای برگشت باید با گوگل یا رمز عبورت وارد شوی.')) {
 				closeMore(false);
 				logout();
 			}
@@ -1146,26 +1146,24 @@ export const APP_JS_ACTIONS = String.raw`
 
 	function init() {
 		var params = new URLSearchParams(window.location.search);
-		var ref = (params.get('ref') || '').trim().toUpperCase();
-		if (ref) {
-			refInput.value = ref;
-			var detected = document.getElementById('ref-detected');
-			if (detected) {
-				detected.hidden = false;
-				document.getElementById('ref-detected-code').textContent = ref;
-			}
-		}
-		state.token = localStorage.getItem(TOKEN_KEY);
+		var ticket = params.get('setup') || '';
+		var authError = params.get('auth_error') || '';
 		startClock();
 		loadFrontline();
-		if (state.token) {
-			showShell();
-			selectTab('command');
-			loadTab('command', true);
-		} else {
-			showGate();
-			if (ref) nameInput.focus();
-		}
+		showGate();
+		if (authError) gateMessage(gateAlert, authErrorText(authError));
+		if (ticket) showSetup(ticket);
+		if (ticket || authError) window.history.replaceState({}, '', '/');
+		if (ticket) return;
+		api('/auth/session').then(
+			function () {
+				showShell();
+				state.tab = 'command';
+				selectTab('command');
+				loadTab('command', true);
+			},
+			function () {}
+		);
 	}
 
 	init();

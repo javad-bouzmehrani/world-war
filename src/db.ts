@@ -8,7 +8,6 @@ export interface PlayerRow {
 	name: string;
 	token_hash: string;
 	money: number;
-	referral_code: string;
 	created_at: number;
 	last_income_at: number;
 	last_attack_at: number | null;
@@ -44,15 +43,6 @@ export interface CountryRow {
 	integrity: number;
 	max_integrity: number;
 	integrity_at: number;
-}
-
-export interface ReferralRow {
-	code: string;
-	country_id: string;
-	note: string | null;
-	created_at: number;
-	used_by: string | null;
-	used_at: number | null;
 }
 
 export interface InventoryRow {
