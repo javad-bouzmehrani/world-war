@@ -58,14 +58,21 @@ function toSummary(row: CountryWithOwner, now: number, profile?: CountryProfile,
 	};
 }
 
-export async function listCountries(db: D1Database, now: number): Promise<CountrySummary[]> {
+/**
+ * The map a viewer sees: the free world when they are not in a room, otherwise
+ * the countries of that room only — never another game's map.
+ */
+export async function listCountries(db: D1Database, now: number, world: string | null = null): Promise<CountrySummary[]> {
+	const where = world === null ? "instr(c.id, '.') = 0" : "substr(c.id, 1, 5) = ? AND instr(c.id, '.') = 6";
 	const [{ results }, profiles, people] = await Promise.all([
 		db
 			.prepare(
 				`SELECT c.*, p.name AS owner_name
 				 FROM countries c LEFT JOIN players p ON p.id = c.owner_id
+				 WHERE ${where}
 				 ORDER BY c.name`,
 			)
+			.bind(...(world === null ? [] : [world]))
 			.all<CountryWithOwner>(),
 		listProfiles(db),
 		db.prepare('SELECT country_id, population FROM country_people').all<{ country_id: string; population: number }>(),

@@ -8,6 +8,7 @@
  */
 
 import { TRAIT_POWER_WEIGHTS } from './config';
+import { baseCountryId } from './country-ids';
 
 export type TraitEffectKey =
 	| 'incomePct'
@@ -576,12 +577,12 @@ export function findTrait(traitId: string): CountryTrait | undefined {
 
 /** The trait ids a country is seeded with, from the code catalogue. */
 export function countryTraitIds(countryId: string): string[] {
-	return [...(COUNTRY_TRAITS[countryId] ?? [])];
+	return [...(COUNTRY_TRAITS[baseCountryId(countryId)] ?? [])];
 }
 
 /** The two traits of a country, or an empty list for a country without a profile. */
 export function traitsOf(countryId: string): CountryTrait[] {
-	const pair = COUNTRY_TRAITS[countryId];
+	const pair = COUNTRY_TRAITS[baseCountryId(countryId)];
 	if (!pair) return [];
 	return pair.map((id) => TRAITS_BY_ID.get(id)).filter((trait): trait is CountryTrait => Boolean(trait));
 }

@@ -43,6 +43,9 @@ ${style}
 		<span class="hud__rate num" id="hud-rate" hidden></span>
 		<span class="hud__clock num" id="hud-clock" title="ساعت سرور" hidden>—</span>
 	</div>
+	<button class="icon-btn" id="rooms-btn" type="button" aria-label="روم‌ها" hidden>
+		<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+	</button>
 	<button class="icon-btn" id="refresh-btn" type="button" aria-label="به‌روزرسانی داده‌ها" hidden>
 		<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.6 6.2"/><path d="M20 4v7h-7"/></svg>
 	</button>
@@ -147,6 +150,20 @@ ${style}
 			<div class="alert" id="setup-error" role="alert" hidden></div>
 			<button class="btn btn--primary btn--block" type="submit" id="setup-btn">ساخت حساب و ورود</button>
 		</form>
+	</section>
+
+	<section id="lobby" class="lobby" aria-labelledby="lobby-title" hidden>
+		<div class="lobby__inner">
+			<header class="lobby__head">
+				<div class="lobby__id">
+					<h1 id="lobby-title" class="lobby__title">روم‌های بازی</h1>
+					<p class="lobby__sub" id="lobby-hello">یک روم بساز یا به روم دوستانت بپیوند.</p>
+				</div>
+				<button class="btn btn--ghost btn--small" id="lobby-logout" type="button">خروج از حساب</button>
+			</header>
+			<div class="alert" id="lobby-alert" role="alert" hidden></div>
+			<div id="lobby-body"></div>
+		</div>
 	</section>
 
 	<div id="shell" hidden>

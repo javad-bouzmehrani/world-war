@@ -1157,10 +1157,7 @@ export const APP_JS_ACTIONS = String.raw`
 		if (ticket) return;
 		api('/auth/session').then(
 			function () {
-				showShell();
-				state.tab = 'command';
-				selectTab('command');
-				loadTab('command', true);
+				openLobby();
 			},
 			function () {}
 		);

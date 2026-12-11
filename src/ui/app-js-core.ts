@@ -337,20 +337,26 @@ export const APP_JS_CORE = String.raw`
 
 	function showGate() {
 		gate.hidden = false;
+		document.getElementById('lobby').hidden = true;
 		shell.hidden = true;
 		tabbar.hidden = true;
 		wallet.hidden = true;
 		refreshBtn.hidden = true;
+		var roomsBtn = document.getElementById('rooms-btn');
+		if (roomsBtn) roomsBtn.hidden = true;
 		setFootJoin(true);
 		loadHeadline();
 	}
 
 	function showShell() {
 		gate.hidden = true;
+		document.getElementById('lobby').hidden = true;
 		shell.hidden = false;
 		tabbar.hidden = false;
 		wallet.hidden = false;
 		refreshBtn.hidden = false;
+		var roomsBtn = document.getElementById('rooms-btn');
+		if (roomsBtn) roomsBtn.hidden = false;
 		setFootJoin(false);
 	}
 
@@ -371,16 +377,11 @@ export const APP_JS_CORE = String.raw`
 		return 'ورود با گوگل کامل نشد؛ یک‌بار دیگر امتحان کن.';
 	}
 
-	/** Signed in: swap the gate for the game shell. */
+	/** Signed in: the rooms page, and from there the lobby or a running game. */
 	function enterGame(data) {
 		if (data && data.token) state.token = data.token;
 		syncClock(data && data.player);
-		showShell();
-		state.tab = 'command';
-		selectTab('command');
-		loadTab('command', true);
-		var where = data && data.country && data.country.nameFa ? ' · کشورت: ' + data.country.nameFa : '';
-		toast('خوش آمدی ' + ((data && data.player && data.player.name) || 'فرمانده') + where, 'ok');
+		openLobby();
 	}
 
 	function passwordError(value) {

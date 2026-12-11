@@ -1,3 +1,4 @@
+import { baseCountryId } from './country-ids';
 import { GLOBE_COUNTRIES } from './ui/globe-data';
 
 /**
@@ -31,7 +32,7 @@ export function inRing(lon: number, lat: number, ring: readonly number[]): boole
 
 /** True when the point falls inside any part of the country, islands included. */
 export function insideCountry(countryId: string, lon: number, lat: number): boolean {
-	return (GLOBE_COUNTRIES[countryId] ?? []).some((ring) => inRing(lon, lat, ring));
+	return (GLOBE_COUNTRIES[baseCountryId(countryId)] ?? []).some((ring) => inRing(lon, lat, ring));
 }
 
 /**
@@ -44,7 +45,7 @@ export function randomPointInCountry(
 	avoid: readonly GeoPoint[] = [],
 	random: () => number = Math.random,
 ): GeoPoint | null {
-	const rings = GLOBE_COUNTRIES[countryId] ?? [];
+	const rings = GLOBE_COUNTRIES[baseCountryId(countryId)] ?? [];
 	if (rings.length === 0) return null;
 	let fallback: GeoPoint | null = null;
 

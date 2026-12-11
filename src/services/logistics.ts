@@ -29,6 +29,7 @@ import {
 	CARGO_TIME_SCALE,
 } from '../config';
 import type { PlayerRow } from '../db';
+import { worldOf } from '../country-ids';
 import { conflict, insufficientFunds, notFound } from '../http/errors';
 import { hasPort, seaRoute } from '../sea-route';
 import { servicesFor } from './infrastructure';
@@ -471,6 +472,10 @@ export interface LogisticsView {
  * a player only ever sees their own cargo.
  */
 export async function logisticsView(db: D1Database, player: PlayerRow, now: number): Promise<LogisticsView> {
+	// A room's map is its own: provinces and destinations never cross worlds.
+	const world = player.capital_country_id ? worldOf(player.capital_country_id) : null;
+	const provinceWhere = world === null ? "instr(country_id, '.') = 0" : "substr(country_id, 1, 5) = ? AND instr(country_id, '.') = 6";
+	const countryWhere = world === null ? "instr(id, '.') = 0" : "substr(id, 1, 5) = ? AND instr(id, '.') = 6";
 	const satellite = await satelliteOf(db, player.id, 'logistics');
 	const satellites = [satellite, await satelliteOf(db, player.id, 'recon')];
 	const radar = radarSatelliteView();
@@ -494,8 +499,10 @@ export async function logisticsView(db: D1Database, player: PlayerRow, now: numb
 	const { results: provinces } = await db
 		.prepare(
 			`SELECT country_id, id, name_fa, is_capital, occupied_by FROM country_provinces
+			 WHERE ${provinceWhere}
 			 ORDER BY country_id, weight DESC`,
 		)
+		.bind(...(world === null ? [] : [world]))
 		.all<{ country_id: string; id: string; name_fa: string; is_capital: number; occupied_by: string | null }>();
 
 	const grouped: Record<string, ProvinceView[]> = {};
@@ -514,7 +521,8 @@ export async function logisticsView(db: D1Database, player: PlayerRow, now: numb
 		.all<{ id: string; price: number }>();
 
 	const { results: countryRows } = await db
-		.prepare('SELECT id, name_fa, flag FROM countries ORDER BY name_fa')
+		.prepare(`SELECT id, name_fa, flag FROM countries WHERE ${countryWhere} ORDER BY name_fa`)
+		.bind(...(world === null ? [] : [world]))
 		.all<{ id: string; name_fa: string; flag: string }>();
 
 	return {

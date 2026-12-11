@@ -1,5 +1,6 @@
 import { json } from '../http/responses';
 import type { Router } from '../http/router';
+import { optionalPlayer } from '../auth';
 import { getCountrySummary, listCountries } from '../services/countries';
 
 export function registerPublicRoutes(router: Router): void {
@@ -24,7 +25,10 @@ export function registerPublicRoutes(router: Router): void {
 
 	router.get('/api/countries', async (c) => {
 		const now = Math.floor(Date.now() / 1000);
-		return json({ countries: await listCountries(c.env.DB, now) });
+		// The catalogue on its own is the free world; a player inside a room sees
+		// the map of that room only, never another game's countries.
+		const player = await optionalPlayer(c);
+		return json({ countries: await listCountries(c.env.DB, now, player?.room_id ?? null) });
 	});
 
 	router.get('/api/countries/:id', async (c) => {

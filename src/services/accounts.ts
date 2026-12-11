@@ -8,6 +8,7 @@
  */
 
 import { hashToken, readCookie, SESSION_COOKIE } from '../auth';
+import { isRoomCountry } from '../country-ids';
 import { ApiError, badRequest, conflict, notFound, unauthorized } from '../http/errors';
 import { createPlayerForCountry } from './players';
 import type { CountryRow, PlayerRow } from '../db';
@@ -36,6 +37,10 @@ export interface AccountRow {
 	name: string;
 	password_hash: string | null;
 	player_id: string | null;
+	/** The room the account is in; null on the rooms page. */
+	active_room_id?: string | null;
+	/** The free-world commander, restored when a room is left. */
+	solo_player_id?: string | null;
 	created_at: number;
 	last_login_at: number | null;
 }
@@ -296,9 +301,12 @@ async function accountFromTicket(db: D1Database, ticket: string, now: number): P
 async function freeCountry(db: D1Database, countryId?: string): Promise<CountryRow> {
 	const country = countryId
 		? await db.prepare('SELECT * FROM countries WHERE id = ?').bind(countryId).first<CountryRow>()
-		: await db.prepare('SELECT * FROM countries WHERE owner_id IS NULL ORDER BY RANDOM() LIMIT 1').first<CountryRow>();
+		: await db
+				.prepare("SELECT * FROM countries WHERE owner_id IS NULL AND instr(id, '.') = 0 ORDER BY RANDOM() LIMIT 1")
+				.first<CountryRow>();
 	if (!country) throw countryId ? notFound('That country does not exist') : conflict('No free country is left on the map');
 	if (country.owner_id) throw conflict('That country already has a commander');
+	if (isRoomCountry(country.id)) throw notFound('That country belongs to a room');
 	return country;
 }
 

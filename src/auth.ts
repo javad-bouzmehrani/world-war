@@ -86,6 +86,34 @@ export async function optionalPlayer(c: RequestContext): Promise<PlayerRow | nul
 	return playerFromRequest(c);
 }
 
+/** What the rooms page needs to know about the signed-in account. */
+export interface AccountSession {
+	id: string;
+	name: string;
+	email: string;
+	player_id: string | null;
+	active_room_id: string | null;
+	solo_player_id: string | null;
+}
+
+/**
+ * The account behind the session cookie. The rooms page works before a room
+ * has started, so it cannot go through the player like the game does.
+ */
+export async function requireAccount(c: RequestContext): Promise<AccountSession> {
+	const token = readCookie(c.request, SESSION_COOKIE);
+	if (!token || !token.startsWith(SESSION_PREFIX)) throw unauthorized('Sign in first');
+	const account = await c.env.DB.prepare(
+		`SELECT a.id, a.name, a.email, a.player_id, a.active_room_id, a.solo_player_id
+		   FROM sessions s JOIN accounts a ON a.id = s.account_id
+		  WHERE s.token_hash = ? AND s.expires_at > ?`,
+	)
+		.bind(await hashToken(token), Math.floor(Date.now() / 1000))
+		.first<AccountSession>();
+	if (!account) throw unauthorized('Sign in first');
+	return account;
+}
+
 function constantTimeEqual(a: string, b: string): boolean {
 	const left = new TextEncoder().encode(a);
 	const right = new TextEncoder().encode(b);

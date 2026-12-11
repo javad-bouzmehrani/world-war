@@ -21,7 +21,7 @@ export interface NewPlayer {
  */
 export async function createPlayerForCountry(
 	db: D1Database,
-	input: { name: string; countryId: string },
+	input: { name: string; countryId: string; roomId?: string | null },
 	now: number,
 ): Promise<NewPlayer> {
 	const country = await findCountry(db, input.countryId);
@@ -35,10 +35,10 @@ export async function createPlayerForCountry(
 
 	await db
 		.prepare(
-			`INSERT INTO players (id, name, token_hash, money, created_at, last_income_at, capital_country_id)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO players (id, name, token_hash, money, created_at, last_income_at, capital_country_id, room_id)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		)
-		.bind(playerId, input.name, await hashToken(token), startMoney, now, now, country.id)
+		.bind(playerId, input.name, await hashToken(token), startMoney, now, now, country.id, input.roomId ?? null)
 		.run();
 
 	const claim = await db

@@ -1030,6 +1030,20 @@ Everything under `/api/admin` needs the `ADMIN_TOKEN` secret. Without that secre
 { "players": 12, "countries": 40, "owned_countries": 12, "accounts": 14, "battles": 27 }
 ```
 
+## Rooms
+
+A room is a world of its own: its countries are copies of the free map with ids like `48213.iran`, so every table that keys on a country id keeps working. Every route below needs the session cookie (`ww_session`) or a Bearer token.
+
+- `GET /api/rooms` — `{ screen, room, rooms }` where `screen` is `rooms` (the list), `lobby` (a room waiting to start) or `game` (a running game the player can continue). `rooms` holds the public rooms still in the lobby.
+- `POST /api/rooms` — `{ name, visibility, countryMode, password?, capacity? }`. `visibility` is `public` or `private` (a password of at least 4 characters), `countryMode` is `random` (the widest and strongest countries are drawn for the seats at start) or `choose` (each new seat lands on the strongest free country and the owner may move it). `capacity` is 5 to 40. Answers `201` with `{ code, room }`.
+- `GET /api/rooms/:code/peek` — public facts for the code search: `{ code, name, visibility, status, members, capacity, needsPassword }`.
+- `POST /api/rooms/:code/join` — `{ password }`; `403` for a wrong password, `409` for a full, started or already-joined room.
+- `GET /api/rooms/:code` — the room page: `room`, `seat`, `countries` (strongest first, with `takenBy`), `messages`, `canStart`, `startProblem`.
+- `POST /api/rooms/:code/seats/:accountId/country` — the owner of a `choose` room hands a seat its country.
+- `POST /api/rooms/:code/start` — every seat gets a player and a country of its own (at least 5 commanders); the account then plays that commander.
+- `POST /api/rooms/:code/messages` and `GET /api/rooms/:code/messages?after=<unix>` — the room chat, 400 characters a message.
+- `POST /api/rooms/leave` — leaves the lobby; the owner leaving closes the room and drops its copy of the map.
+
 ## Retries and idempotency
 
 `POST /api/shop/buy` and `POST /api/attacks` accept an `Idempotency-Key` header. The same key with the same body returns the original answer and does not charge money or spend missiles twice, which matters on a flaky mobile connection. The same key with a different body answers `409`.
