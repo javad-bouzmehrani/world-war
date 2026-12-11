@@ -500,10 +500,13 @@ function toRoomView(
 	};
 }
 
-async function messagesOf(db: D1Database, code: string, accountId: string): Promise<RoomMessageView[]> {
+async function messagesOf(db: D1Database, code: string, accountId: string, after = 0): Promise<RoomMessageView[]> {
 	const { results } = await db
-		.prepare('SELECT * FROM room_messages WHERE room_id = ? ORDER BY created_at DESC, id DESC LIMIT ?')
-		.bind(code, ROOM_MESSAGES_PAGE)
+		.prepare(
+			`SELECT * FROM room_messages WHERE room_id = ?${after > 0 ? ' AND created_at >= ?' : ''}
+			  ORDER BY created_at DESC, id DESC LIMIT ?`,
+		)
+		.bind(...(after > 0 ? [code, after, ROOM_MESSAGES_PAGE] : [code, ROOM_MESSAGES_PAGE]))
 		.all<RoomMessageRow>();
 	return results
 		.reverse()
@@ -511,7 +514,7 @@ async function messagesOf(db: D1Database, code: string, accountId: string): Prom
 }
 
 /** Everything the room page draws: the seats, the map, the chat and the start button. */
-export async function roomDetail(db: D1Database, accountId: string, code: string): Promise<RoomDetail> {
+export async function roomDetail(db: D1Database, accountId: string, code: string, after = 0): Promise<RoomDetail> {
 	const room = await requireLobbyRoom(db, code);
 	const member = await memberOf(db, room.code, accountId);
 	if (!member) throw forbidden('You are not in this room');
@@ -563,7 +566,7 @@ export async function roomDetail(db: D1Database, accountId: string, code: string
 		),
 		seat: seatViews,
 		countries,
-		messages: await messagesOf(db, room.code, accountId),
+		messages: await messagesOf(db, room.code, accountId, after),
 		canStart: problem === null && room.owner_account_id === accountId,
 		startProblem: problem,
 		searchOnly: room.visibility === 'private',
@@ -597,8 +600,8 @@ export async function postMessage(db: D1Database, accountId: string, code: strin
 export async function messagesSince(db: D1Database, accountId: string, code: string, after: number): Promise<RoomMessageView[]> {
 	const room = await requireLobbyRoom(db, code);
 	if (!(await memberOf(db, room.code, accountId))) throw forbidden('You are not in this room');
-	const rows = await messagesOf(db, room.code, accountId);
-	return after > 0 ? rows.filter((row) => row.createdAt >= after) : rows;
+	const rows = await messagesOf(db, room.code, accountId, after);
+	return rows;
 }
 
 /** What a five-digit search may show before the password is typed. */

@@ -18,7 +18,25 @@ export const APP_JS_ROOMS = String.raw`
 		node.textContent = message || '';
 	}
 
-	var LOBBY_POLL_MS = 6000;
+	var LOBBY_POLL_MS = 22500;
+	var lastMessageAt = 0;
+
+	/** Refreshes only while the tab is on screen: a background phone tab costs nothing. */
+	function pollWhileVisible(timerKey, tick) {
+		function run() {
+			if (document.visibilityState === 'hidden') return;
+			tick();
+		}
+		state[timerKey] = setInterval(run, LOBBY_POLL_MS);
+		if (!state.visibilityBound) {
+			state.visibilityBound = true;
+			document.addEventListener('visibilitychange', function () {
+				if (document.visibilityState === 'hidden') return;
+				if (state.lobbyTimer) refreshRoomsList();
+				if (state.roomTimer) refreshRoom(false);
+			});
+		}
+	}
 
 	function stopLobbyPolling() {
 		if (state.lobbyTimer) {
@@ -206,7 +224,7 @@ export const APP_JS_ROOMS = String.raw`
 		bindRoomForms();
 		stopRoomPolling();
 		stopLobbyPolling();
-		state.lobbyTimer = setInterval(refreshRoomsList, LOBBY_POLL_MS);
+		pollWhileVisible('lobbyTimer', refreshRoomsList);
 	}
 
 	function renderRoomsList(data) {
@@ -479,6 +497,7 @@ export const APP_JS_ROOMS = String.raw`
 	function renderRoomPage(detail) {
 		state.roomCode = detail.room.code;
 		state.roomDetail = detail;
+		lastMessageAt = detail.messages && detail.messages.length ? detail.messages[0].createdAt : 0;
 		showLobby();
 		document.getElementById('lobby-body').innerHTML = roomPageHtml(detail);
 		stopLobbyPolling();
@@ -488,6 +507,7 @@ export const APP_JS_ROOMS = String.raw`
 	}
 
 	function openRoom(code) {
+		lastMessageAt = 0;
 		api('/rooms/' + code).then(
 			function (detail) {
 				renderRoomPage(detail);
@@ -528,19 +548,39 @@ export const APP_JS_ROOMS = String.raw`
 	function startRoomPolling(code) {
 		stopRoomPolling();
 		state.roomCode = code;
-		state.roomTimer = setInterval(function () {
+		pollWhileVisible('roomTimer', function () {
 			refreshRoom(false);
-		}, LOBBY_POLL_MS);
+		});
+	}
+
+	/** Newest-first chat rows, deduped by id, so a delta poll can be merged into what is on screen. */
+	function mergeMessages(previous, incoming) {
+		var seen = {};
+		var merged = [];
+		(previous || []).concat(incoming || []).forEach(function (message) {
+			if (seen[message.id]) return;
+			seen[message.id] = true;
+			merged.push(message);
+		});
+		merged.sort(function (a, b) {
+			return b.createdAt - a.createdAt;
+		});
+		return merged;
 	}
 
 	/** Re-reads the room and swaps only the seats, chat, header count and footer. */
 	function refreshRoom(force) {
 		var code = state.roomCode;
 		if (!code) return;
-		api('/rooms/' + code).then(
+		var url = '/rooms/' + code + (lastMessageAt ? '?after=' + lastMessageAt : '');
+		api(url).then(
 			function (detail) {
 				if (state.roomCode !== code) return;
 				var previous = state.roomDetail;
+				if (lastMessageAt) {
+					detail.messages = mergeMessages((previous && previous.messages) || [], detail.messages);
+				}
+				if (detail.messages && detail.messages.length) lastMessageAt = detail.messages[0].createdAt;
 				state.roomDetail = detail;
 				if (detail.room.status === 'running') {
 					// The owner pressed start (or this is the owner): the game is on.
@@ -565,7 +605,9 @@ export const APP_JS_ROOMS = String.raw`
 				if (chat) {
 					var messages = detail.messages || [];
 					var previousMessages = (previous && previous.messages) || [];
-					if (force || messages.length !== previousMessages.length) {
+					var newest = messages.length ? messages[0].id : '';
+					var previousNewest = previousMessages.length ? previousMessages[0].id : '';
+					if (force || newest !== previousNewest) {
 						chat.innerHTML = chatHtml(detail);
 						scrollChat();
 					}

@@ -205,6 +205,20 @@ describe('rooms', () => {
 		const stranger = await signUp('غریبه');
 		const refused = await call(stranger, `/api/rooms/${code}/messages`);
 		expect(refused.status).toBe(403);
+
+		const latest = (await call(owner, `/api/rooms/${code}/messages`)).body.messages[0];
+		const delta = await call(owner, `/api/rooms/${code}?after=${latest.createdAt + 1}`);
+		expect(delta.status).toBe(200);
+		expect(delta.body.messages).toHaveLength(0);
+		const full = await call(owner, `/api/rooms/${code}`);
+		expect(full.body.messages).toHaveLength(1);
+
+		await call(owner, `/api/rooms/${code}/messages`, { method: 'POST', body: { body: 'دوباره' } });
+		const fresh = await call(owner, `/api/rooms/${code}?after=${latest.createdAt}`);
+		expect(fresh.body.messages.length).toBeGreaterThanOrEqual(1);
+		expect(fresh.body.messages.every((message: { createdAt: number }) => message.createdAt >= latest.createdAt)).toBe(true);
+		expect(fresh.body.messages.some((message: { body: string }) => message.body === 'دوباره')).toBe(true);
+		expect((await call(owner, `/api/rooms/${code}`)).body.messages).toHaveLength(2);
 	});
 
 	it('lets the game reach a room country through the map and the sheet', async () => {

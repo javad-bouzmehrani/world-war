@@ -10,7 +10,13 @@ import { encodeRing } from '../ui/ring-codec';
  * the client decodes them back to the exact same degrees.
  */
 export function registerGlobeRoutes(router: Router): void {
-	router.get('/api/globe', () => {
+	router.get('/api/globe', async (c) => {
+		// Encoding 253 KB of rings is real CPU; the edge cache turns every repeat
+		// visit into a lookup, so a crowded server does not re-encode per player.
+		const cache = caches.default;
+		const key = new Request(c.url.toString(), { method: 'GET' });
+		const hit = await cache.match(key);
+		if (hit) return hit;
 		const encoded: Record<string, { name: string; rings: string[] }[]> = {};
 		for (const countryId of Object.keys(GLOBE_PROVINCES)) {
 			encoded[countryId] = GLOBE_PROVINCES[countryId].map((province) => ({
@@ -18,11 +24,13 @@ export function registerGlobeRoutes(router: Router): void {
 				rings: province.rings.map((ring) => encodeRing(ring)),
 			}));
 		}
-		return new Response(JSON.stringify({ countries: GLOBE_COUNTRIES, provinces: encoded }), {
+		const response = new Response(JSON.stringify({ countries: GLOBE_COUNTRIES, provinces: encoded }), {
 			headers: {
 				'Content-Type': 'application/json; charset=utf-8',
 				'Cache-Control': 'public, max-age=604800',
 			},
 		});
+		c.executionCtx.waitUntil(cache.put(key, response.clone()));
+		return response;
 	});
 }

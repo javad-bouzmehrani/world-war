@@ -71,7 +71,8 @@ export function registerRoomRoutes(router: Router): void {
 
 	router.get('/api/rooms/:code', async (c) => {
 		const account = await requireAccount(c);
-		return json(await roomDetail(c.env.DB, account.id, c.params.code!));
+		const after = Number.parseInt(c.url.searchParams.get('after') ?? '', 10);
+		return json(await roomDetail(c.env.DB, account.id, c.params.code!, Number.isFinite(after) && after > 0 ? after : 0));
 	});
 
 	router.post('/api/rooms/:code/start', async (c) => {
