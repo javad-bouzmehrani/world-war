@@ -201,9 +201,11 @@ describe('errors', () => {
 		await env.DB.exec('DROP TABLE countries');
 
 		const response = await api('/api/countries');
-		expect(response.status).toBe(500);
-		expect(response.body.error.code).toBe('internal_error');
-		expect(response.body.error.message).toBe('Something went wrong on the server');
+		// A missing table is the deploy being newer than the database: a 503 that
+		// says "run the migration", still without leaking the SQL error itself.
+		expect(response.status).toBe(503);
+		expect(response.body.error.code).toBe('db_not_migrated');
+		expect(response.body.error.message).toContain('مهاجرت');
 		expect(JSON.stringify(response.body)).not.toContain('no such table');
 	});
 });

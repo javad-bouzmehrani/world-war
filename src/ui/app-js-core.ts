@@ -26,7 +26,8 @@ export const APP_JS_CORE = String.raw`
 		conflict: 'این کار قبلاً انجام شده.',
 		insufficient_funds: 'پول کافی نداری. اول یک معدن بخر تا درآمد بسازی.',
 		insufficient_inventory: 'موشک کافی نداری. از بازار موشک بخر.',
-		internal_error: 'سرور مشکلی داشت؛ یک‌بار دیگر بزن.'
+		internal_error: 'سرور مشکلی داشت؛ یک‌بار دیگر بزن.',
+		db_not_migrated: 'دیتابیس بازی به‌روز نشده است؛ باید مهاجرت‌های D1 اجرا شوند.'
 	};
 
 	var state = {

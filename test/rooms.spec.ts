@@ -222,10 +222,31 @@ describe('rooms', () => {
 		expect(mine.profile).not.toBeNull();
 	});
 
-	it('answers 401 to a visitor without a session', async () => {
-		const refused = await call(null, '/api/rooms');
+	it('answers 401 to a visitor without a session', async () => {		const refused = await call(null, '/api/rooms');
 		expect(refused.status).toBe(401);
 		const listed = await api('/api/countries');
 		expect(listed.status).toBe(200);
+	});
+});
+
+describe('schema health', () => {
+	it('reports a complete schema and refuses once a table is gone', async () => {
+		const healthy = await raw('/api/health');
+		expect(healthy.status).toBe(200);
+		const healthyBody = await healthy.json<any>();
+		expect(healthyBody.schema.ok).toBe(true);
+
+		const owner = await signUp('صاحب روم');
+		const code = (await createRoom(owner)).body.code;
+
+		await env.DB.prepare('DROP TABLE room_messages').run();
+		const broken = await raw('/api/health');
+		expect(broken.status).toBe(503);
+		const brokenBody = await broken.json<any>();
+		expect(brokenBody.schema.roomMessages).toBe(false);
+
+		const refused = await call(owner, `/api/rooms/${code}/messages`, { method: 'POST', body: { body: 'سلام' } });
+		expect(refused.status).toBe(503);
+		expect(refused.body.error.code).toBe('db_not_migrated');
 	});
 });

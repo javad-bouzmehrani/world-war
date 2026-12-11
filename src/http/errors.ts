@@ -27,3 +27,13 @@ export const conflict = (message: string, details?: unknown) => new ApiError(409
 export const tooManyRequests = (message: string, details?: unknown) => new ApiError(429, 'too_many_requests', message, details);
 
 export const insufficientFunds = (message = 'Not enough money') => new ApiError(402, 'insufficient_funds', message);
+
+/**
+ * D1 says a table or column the code expects is not there: the deploy is newer
+ * than the database. Worth its own answer, because "run the migration" is the
+ * whole fix and a blank 500 hides it.
+ */
+export function isMissingSchema(error: unknown): boolean {
+	const text = error instanceof Error ? error.message : String(error);
+	return /no such (table|column)/i.test(text);
+}

@@ -2,6 +2,7 @@ import { json } from '../http/responses';
 import type { Router } from '../http/router';
 import { optionalPlayer } from '../auth';
 import { getCountrySummary, listCountries } from '../services/countries';
+import { schemaHealth } from '../services/schema';
 
 export function registerPublicRoutes(router: Router): void {
 	router.get('/api', () =>
@@ -13,8 +14,13 @@ export function registerPublicRoutes(router: Router): void {
 	);
 
 	router.get('/api/health', async (c) => {
-		await c.env.DB.prepare('SELECT 1').first();
-		return json({ status: 'ok', time: Math.floor(Date.now() / 1000) });
+		// Which tables and columns the code needs exist in this database. No secrets,
+		// no rows: just the answer to "is the migration applied?".
+		const schema = await schemaHealth(c.env.DB);
+		return json(
+			{ status: schema.ok ? 'ok' : 'db_not_migrated', time: Math.floor(Date.now() / 1000), schema },
+			{ status: schema.ok ? 200 : 503 },
+		);
 	});
 
 	/** The world's clock: every strike, convoy and income figure is measured in it. */

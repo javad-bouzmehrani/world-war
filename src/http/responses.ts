@@ -1,4 +1,4 @@
-import { ApiError } from './errors';
+import { ApiError, isMissingSchema } from './errors';
 import { latinDigitsDeep } from '../latin-digits';
 
 const CORS_HEADERS: Record<string, string> = {
@@ -39,5 +39,16 @@ export function errorResponse(error: unknown): Response {
 		);
 	}
 	console.error('Unhandled error', error);
+	if (isMissingSchema(error)) {
+		return json(
+			{
+				error: {
+					code: 'db_not_migrated',
+					message: 'دیتابیس بازی به‌روز نشده است؛ مهاجرت‌های D1 را اجرا کن (npx wrangler d1 migrations apply world-war --remote)',
+				},
+			},
+			{ status: 503 },
+		);
+	}
 	return json({ error: { code: 'internal_error', message: 'Something went wrong on the server' } }, { status: 500 });
 }
