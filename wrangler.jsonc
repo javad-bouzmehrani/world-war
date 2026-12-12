@@ -21,15 +21,12 @@
 		"enabled": true,
 	},
 	/**
-	 * The world ticks by itself: every minute the worker lands due salvoes and
-	 * convoys and moves the news and events on, even with nobody playing.
+	 * D1 is the database: the accounts, the players and the map. There is no
+	 * cron trigger: nothing in this game moves on its own.
 	 */
-	"triggers": {
-		"crons": ["* * * * *"],
-	},
 	"upload_source_maps": true,
 	/**
-	 * D1 is the database: players, countries, inventory and battle reports.
+	 * D1 is the database: players, countries and the country sheets.
 	 * Create it once with `npx wrangler d1 create world-war` and paste the real
 	 * database_id here. The placeholder only works for local dev and tests.
 	 */
