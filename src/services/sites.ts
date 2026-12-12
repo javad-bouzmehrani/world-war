@@ -36,7 +36,33 @@ interface SiteRow {
 	destroyed_at: number | null;
 }
 
+/**
+ * A room world is a copy of the free map. Rooms created before the copy included
+ * the strategic sites have countries with no sites at all, which left the focus
+ * view empty and a salvo with nothing to name. The copy is filled in the first
+ * time such a country is read, and only while it is still empty.
+ */
+async function healRoomSites(db: D1Database, countryId: string): Promise<void> {
+	const room = countryId.slice(0, countryId.indexOf('.'));
+	if (!room) return;
+	const row = await db
+		.prepare('SELECT COUNT(*) AS total FROM country_assets WHERE country_id = ?')
+		.bind(countryId)
+		.first<{ total: number }>();
+	if ((row?.total ?? 0) > 0) return;
+	await db
+		.prepare(
+			`INSERT OR IGNORE INTO country_assets (country_id, id, province_id, kind, name_fa, health, hits, destroyed_at, repaired_at, lat, lon)
+			 SELECT ?, a.id, a.province_id, a.kind, a.name_fa, a.health, 0, NULL, NULL, a.lat, a.lon
+			   FROM country_assets a
+			  WHERE a.country_id = ?`,
+		)
+		.bind(countryId, countryId.slice(countryId.indexOf('.') + 1))
+		.run();
+}
+
 export async function sitesOf(db: D1Database, countryId: string): Promise<SiteView[]> {
+	if (countryId.indexOf('.') > 0) await healRoomSites(db, countryId);
 	const { results } = await db
 		.prepare(
 			`SELECT a.id, a.kind, a.name_fa, a.province_id, p.name_fa AS province_fa, a.lat, a.lon, a.health, a.destroyed_at

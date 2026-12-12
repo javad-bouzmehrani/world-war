@@ -1385,7 +1385,10 @@ export const APP_JS_GLOBE = String.raw`
 		var fit = aspect > 1.2 ? 1.05 : 1.15;
 		globe.yaw = (-centerLon * Math.PI) / 180;
 		globe.pitch = Math.max(-1.15, Math.min(1.15, (centerLat * Math.PI) / 180));
-		globe.zoom = Math.max(1.6, Math.min(globe.zoomMax, (fit / span) * 1.6));
+		// A focused country is read, not flown over: the zoom stops well short of the
+		// old ceiling so the country still sits in its neighbourhood, and the map
+		// holds still until the player moves it.
+		globe.zoom = Math.max(1.6, Math.min(6, (fit / span) * 1.6));
 		globe.panX = 0;
 		globe.panY = 0;
 	}
@@ -2129,8 +2132,9 @@ export const APP_JS_GLOBE = String.raw`
 		}
 		// Drift keeps going through a light zoom so a slightly zoomed map does not
 		// look frozen, and stops once deep enough that the countries are themselves
-		// moving out from under the finger.
-		if (!globe.drag && !globe.pinch && globe.zoom < 2.2) globe.yaw += globe.spin * delta;
+		// moving out from under the finger. A focused country never drifts: it is
+		// there to be looked at.
+		if (!globe.drag && !globe.pinch && !state.globeFocus && globe.zoom < 2.2) globe.yaw += globe.spin * delta;
 		if (!layer.loading && (!layer.loadedAt || Date.now() - layer.loadedAt > GLOBE_LAYER_REFRESH_MS)) globeLayerLoad(false);
 		// Missiles fly for seconds, so they get their own quick poll; the heavy
 		// freight snapshot above can stay slow.

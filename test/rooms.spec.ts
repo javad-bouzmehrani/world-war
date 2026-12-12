@@ -72,6 +72,28 @@ describe('rooms', () => {
 		const free = await env.DB.prepare("SELECT COUNT(*) AS total FROM countries WHERE instr(id, '.') = 0").first<{ total: number }>();
 		expect(await countriesInRoom(response.body.code)).toBe(free?.total);
 		expect(free?.total).toBeGreaterThan(ROOM_MIN_PLAYERS);
+
+		const base = await env.DB.prepare("SELECT COUNT(*) AS total FROM country_assets WHERE country_id = 'brazil'").first<{ total: number }>();
+		const room = await env.DB.prepare('SELECT COUNT(*) AS total FROM country_assets WHERE country_id = ?')
+			.bind(`${response.body.code}.brazil`)
+			.first<{ total: number }>();
+		expect(base?.total).toBeGreaterThan(10);
+		expect(room?.total).toBe(base?.total);
+	});
+
+	it('fills a room country whose sites were never copied', async () => {
+		const owner = await signUp('صاحب روم');
+		const code = (await createRoom(owner)).body.code;
+		await env.DB.prepare('DELETE FROM country_assets WHERE country_id = ?').bind(`${code}.brazil`).run();
+
+		const sites = await call(owner, `/api/countries/${code}.brazil/sites`);
+		expect(sites.status).toBe(200);
+		expect(sites.body.sites.length).toBeGreaterThan(10);
+
+		const after = await env.DB.prepare('SELECT COUNT(*) AS total FROM country_assets WHERE country_id = ?')
+			.bind(`${code}.brazil`)
+			.first<{ total: number }>();
+		expect(after?.total).toBeGreaterThan(10);
 	});
 
 	it('lists public rooms and keeps private ones behind their code', async () => {

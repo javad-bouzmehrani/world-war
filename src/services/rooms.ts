@@ -207,6 +207,16 @@ async function buildWorld(db: D1Database, code: string): Promise<void> {
 		)
 		.bind(code)
 		.run();
+	// The strategic sites come along too, otherwise a room country has no refinery,
+	// port or capital to show, aim at or lose.
+	await db
+		.prepare(
+			`INSERT INTO country_assets (country_id, id, province_id, kind, name_fa, health, hits, destroyed_at, repaired_at, lat, lon)
+			 SELECT ? || '.' || country_id, id, province_id, kind, name_fa, health, 0, NULL, NULL, lat, lon
+			   FROM country_assets WHERE instr(country_id, '.') = 0`,
+		)
+		.bind(code)
+		.run();
 }
 
 interface RoomCountryRow {
