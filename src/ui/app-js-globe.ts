@@ -169,23 +169,26 @@ export const APP_JS_GLOBE = String.raw`
 		return cache;
 	}
 
+	/** A room hands out its own copies of the map, so 19633.russia is russia. */
+	function globeBaseId(id) {
+		var text = String(id || '');
+		var cut = text.indexOf('.');
+		return cut < 0 ? text : text.slice(cut + 1);
+	}
+
 	/** Rings of a country id, whatever room prefixes it (19633.russia). */
 	function globeRingOf(id) {
 		var rings = globeRings();
 		if (!rings) return null;
 		if (rings[id]) return rings[id];
-		var text = String(id || '');
-		var cut = text.indexOf('.');
-		return cut < 0 ? null : rings[text.slice(cut + 1)] || null;
+		return rings[globeBaseId(id)] || null;
 	}
 
 	function globeCentroidOf(id) {
 		var centers = globeCentroids();
 		if (!centers) return null;
 		if (centers[id]) return centers[id];
-		var text = String(id || '');
-		var cut = text.indexOf('.');
-		return cut < 0 ? null : centers[text.slice(cut + 1)] || null;
+		return centers[globeBaseId(id)] || null;
 	}
 
 	function globeResize() {
@@ -754,8 +757,8 @@ export const APP_JS_GLOBE = String.raw`
 		if (!rings || !centers || !layer.data || !layer.data.provinces) return null;
 		var spots = {};
 		Object.keys(layer.data.provinces).forEach(function (id) {
-			var polys = rings[id];
-			var anchor = centers[id];
+			var polys = globeRingOf(id);
+			var anchor = globeCentroidOf(id);
 			var list = layer.data.provinces[id] || [];
 			if (!polys || !anchor || !list.length) return;
 			var placed = [];
@@ -871,7 +874,7 @@ export const APP_JS_GLOBE = String.raw`
 				var at = list[s].at;
 				var found = null;
 				for (var i = 0; i < shapes.length; i++) {
-					if (shapes[i].country !== id) continue;
+					if (shapes[i].country !== id && shapes[i].country !== globeBaseId(id)) continue;
 					if (globeInsideRings([shapes[i].rings[0]], at[0], at[1])) {
 						found = shapes[i];
 						break;
@@ -886,7 +889,7 @@ export const APP_JS_GLOBE = String.raw`
 					var nearestD = 0.01;
 					for (var j = 0; j < shapes.length; j++) {
 						var candidate = shapes[j];
-						if (candidate.country !== id) continue;
+						if (candidate.country !== id && candidate.country !== globeBaseId(id)) continue;
 						var dx = candidate.lon - at[0];
 						var dy = candidate.lat - at[1];
 						var gap = dx * dx + dy * dy;
@@ -1752,7 +1755,7 @@ export const APP_JS_GLOBE = String.raw`
 		var allowed = radarAllowed();
 		var ids = Object.keys(allowed);
 		for (var i = 0; i < ids.length; i++) {
-			var polys = rings[ids[i]];
+			var polys = globeRingOf(ids[i]);
 			if (polys && globeInsideRings(polys, lon, lat)) return allowed[ids[i]];
 		}
 		return null;
@@ -1894,7 +1897,7 @@ export const APP_JS_GLOBE = String.raw`
 		ctx.save();
 		ctx.lineJoin = 'round';
 		for (var i = 0; i < ids.length; i++) {
-			var polys = rings[ids[i]];
+			var polys = globeRingOf(ids[i]);
 			if (!polys) continue;
 			for (var p = 0; p < polys.length; p++) {
 				var ring = polys[p];
@@ -2191,8 +2194,10 @@ export const APP_JS_GLOBE = String.raw`
 		}
 		globe.hover = id;
 		// Tapping any country opens its sheet, your own included: that is where
-		// its sites, its garrisons and the focus view live.
-		openAttack(id);
+		// its sites, its garrisons and the focus view live. The hit carries the
+		// base outline's id, so a room world asks for its own copy of that country.
+		var country = globeCountryById(id);
+		openAttack(country ? country.id : id);
 	}
 
 	function globePointerDown(event) {

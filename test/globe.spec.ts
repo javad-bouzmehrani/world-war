@@ -42,6 +42,9 @@ interface GlobeHarness {
 	placed: () => { lon: number; lat: number; site: { id: string; nameFa: string } }[];
 	siteAt: (x: number, y: number) => { id: string; nameFa: string } | null;
 	setCountries: (list: { id: string; nameFa?: string; ownerId?: string | null }[]) => void;
+	setGameProvinces: (map: Record<string, unknown[]>) => void;
+	spots: () => Record<string, { province: { id: string }; at: [number, number] }[]> | null;
+	assignProvince: (id: string) => string | null;
 	color: (id: string) => string;
 	ringOf: (id: string) => number[][] | null;
 	centroidOf: (id: string) => [number, number] | null;
@@ -129,6 +132,19 @@ function harness(data: Record<string, number[][]>): GlobeHarness {
 			placed: function () { return globe.sitesPlaced || []; },
 			siteAt: function (x, y) { return globeNearbySite(x, y); },
 			setCountries: function (list) { state.countries = list; },
+			setGameProvinces: function (map) { layer.data = { provinces: map }; layer.spots = null; },
+			spots: function () { return globeProvinceSpots(); },
+			assignProvince: function (id) {
+				var ring = globeRingOf(id) || [];
+				var flat = [];
+				var first = ring[0] || [];
+				for (var i = 0; i < first.length; i++) flat.push((first[i] * Math.PI) / 180);
+				var at = globeCentroidOf(id) || [0, 0];
+				var shape = { country: globeBaseId(id), rings: [new Float64Array(flat)], lon: at[0], lat: at[1], province: null };
+				layer.loadedAt += 1;
+				globeAssignProvinces([shape], globeProvinceSpots());
+				return shape.province ? shape.province.id : null;
+			},
 			color: function (id) { return globeColorOf(globeCountryById(id)); },
 			ringOf: function (id) { return globeRingOf(id); },
 			centroidOf: function (id) { return globeCentroidOf(id); }
@@ -246,6 +262,20 @@ describe('globe room worlds', () => {
 
 		expect(view.color('iran')).not.toBe('#3f4650');
 		expect(view.ringOf('19633.iran')).toEqual(view.ringOf('iran'));
+	});
+
+	it('finds the provinces of a room country, whose id carries the room code', async () => {
+		const { countries } = await globe();
+		const view = harness(countries);
+		view.setCountries([{ id: '19633.iran', nameFa: 'ایران', ownerId: 'p2' }]);
+		view.setGameProvinces({ '19633.iran': [{ id: 'tehran' }, { id: 'shiraz' }] });
+
+		const spots = view.spots();
+		expect(Object.keys(spots || {})).toEqual(['19633.iran']);
+		expect(spots?.['19633.iran']).toHaveLength(2);
+		// The real province shapes are keyed by the base country, so the sheet still
+		// has to take them for a room's own copy of that country.
+		expect(view.assignProvince('19633.iran')).toMatch(/tehran|shiraz/);
 	});
 });
 
