@@ -46,6 +46,7 @@ export const APP_JS_ROOMS = String.raw`
 				if (document.visibilityState === 'hidden') return;
 				if (state.lobbyTimer) refreshRoomsList();
 				if (state.roomTimer) refreshRoom(false);
+				if (state.gameChatTimer) refreshGameChat(false);
 			});
 		}
 	}
@@ -76,6 +77,7 @@ export const APP_JS_ROOMS = String.raw`
 	}
 
 	function showRoomsOnly() {
+		stopGameChat();
 		gate.hidden = true;
 		shell.hidden = true;
 		tabbar.hidden = true;
@@ -89,6 +91,7 @@ export const APP_JS_ROOMS = String.raw`
 	function showGameScreen() {
 		document.getElementById('lobby').hidden = true;
 		stopRoomEverything();
+		startGameChat();
 	}
 
 	function openLobby(fallback) {
@@ -98,6 +101,7 @@ export const APP_JS_ROOMS = String.raw`
 				showLobby();
 				if (data.screen === 'game' && data.room) {
 					// The rooms page, with "continue" waiting for the player to tap it.
+					state.roomCode = data.room.code;
 					renderRoomsPage(data);
 					return;
 				}
@@ -458,21 +462,30 @@ export const APP_JS_ROOMS = String.raw`
 		return letters || '؟';
 	}
 
-	function chatHtml(detail) {
+	/** One messenger bubble. The game also prints the country its writer held. */
+	function chatRow(message, withCountry) {
+		var country =
+			withCountry && message.countryName
+				? '<span class="msg__country">' + (message.flag ? esc(message.flag) + ' ' : '') + esc(message.countryName) + '</span>'
+				: '';
+		return (
+			'<li class="msg' + (message.mine ? ' msg--mine' : '') + '">' +
+			'<span class="msg__avatar" aria-hidden="true">' + esc(initialsOf(message.name)) + '</span>' +
+			'<div class="msg__main">' +
+			'<div class="msg__head"><span class="msg__name">' + esc(message.name) + '</span>' + country +
+			'<time class="msg__time" datetime="' + esc(new Date((Number(message.createdAt) || 0) * 1000).toISOString()) + '">' + esc(clockOf(message.createdAt)) + '</time></div>' +
+			'<p class="msg__bubble">' + esc(message.body) + '</p>' +
+			'</div>' +
+			'</li>'
+		);
+	}
+
+	function chatHtml(detail, withCountry) {
 		var messages = detail.messages || [];
 		if (!messages.length) return '<li class="room-empty">چت خالی است؛ اولین حرف را بزن.</li>';
 		return messages
 			.map(function (message) {
-				return (
-					'<li class="msg' + (message.mine ? ' msg--mine' : '') + '">' +
-					'<span class="msg__avatar" aria-hidden="true">' + esc(initialsOf(message.name)) + '</span>' +
-					'<div class="msg__main">' +
-					'<div class="msg__head"><span class="msg__name">' + esc(message.name) + '</span>' +
-					'<time class="msg__time" datetime="' + esc(new Date((Number(message.createdAt) || 0) * 1000).toISOString()) + '">' + esc(clockOf(message.createdAt)) + '</time></div>' +
-					'<p class="msg__bubble">' + esc(message.body) + '</p>' +
-					'</div>' +
-					'</li>'
-				);
+				return chatRow(message, !!withCountry);
 			})
 			.join('');
 	}

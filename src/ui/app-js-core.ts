@@ -351,6 +351,7 @@ export const APP_JS_CORE = String.raw`
 		refreshBtn.hidden = true;
 		var roomsBtn = document.getElementById('rooms-btn');
 		if (roomsBtn) roomsBtn.hidden = true;
+		stopGameChat();
 		setFootJoin(true);
 		loadHeadline();
 	}

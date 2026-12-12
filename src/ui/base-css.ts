@@ -229,7 +229,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 	cursor: pointer;
 	transition: background-color 140ms ease-out, color 140ms ease-out;
 }
+.icon-btn { position: relative; }
 .icon-btn:hover { background: var(--surface-2); color: var(--text); }
+.icon-btn .icon-btn__badge { position: absolute; top: 2px; inset-inline-end: 2px; }
 
 .field { display: grid; gap: 6px; }
 .field > label { font-size: var(--fs-xs); font-weight: 700; color: var(--muted); letter-spacing: 0.02em; }
@@ -926,6 +928,11 @@ select.input { appearance: none; padding-inline-end: var(--s6); }
 .msg__head { display: flex; align-items: baseline; gap: 6px; font-size: 10px; color: var(--faint); }
 .msg--mine .msg__head { justify-content: flex-end; }
 .msg__name { font-weight: 700; color: var(--muted); }
+.msg__country {
+	font-size: 10px; padding: 1px 6px; border-radius: 999px;
+	background: var(--surface-2); border: 1px solid var(--border);
+	color: var(--faint); white-space: nowrap;
+}
 .msg__time { font-family: var(--font-data); font-size: 10px; }
 .msg__bubble {
 	margin: 0; padding: 8px 12px; font-size: var(--fs-sm); line-height: 1.75;

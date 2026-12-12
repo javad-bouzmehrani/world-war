@@ -54,6 +54,8 @@ export interface RoomMessageRow {
 	name: string;
 	body: string;
 	created_at: number;
+	country_name?: string | null;
+	country_flag?: string | null;
 }
 
 export interface RoomMemberView {
@@ -97,6 +99,9 @@ export interface RoomMessageView {
 	id: string;
 	accountId: string;
 	name: string;
+	/** The country the writer held when writing, when they had one. */
+	countryName: string | null;
+	flag: string | null;
 	body: string;
 	createdAt: number;
 	mine: boolean;
@@ -500,17 +505,34 @@ function toRoomView(
 	};
 }
 
+/** Messages carry the country their writer held, so the game can label each bubble. */
+const MESSAGE_SELECT = `SELECT m.*, c.name_fa AS country_name, c.flag AS country_flag
+	  FROM room_messages m
+	  LEFT JOIN room_members rm ON rm.room_id = m.room_id AND rm.account_id = m.account_id
+	  LEFT JOIN countries c ON c.id = rm.country_id`;
+
+function messageView(row: RoomMessageRow, accountId: string): RoomMessageView {
+	return {
+		id: row.id,
+		accountId: row.account_id,
+		name: row.name,
+		countryName: row.country_name ?? null,
+		flag: row.country_flag ?? null,
+		body: row.body,
+		createdAt: row.created_at,
+		mine: row.account_id === accountId,
+	};
+}
+
 async function messagesOf(db: D1Database, code: string, accountId: string, after = 0): Promise<RoomMessageView[]> {
 	const { results } = await db
 		.prepare(
-			`SELECT * FROM room_messages WHERE room_id = ?${after > 0 ? ' AND created_at >= ?' : ''}
-			  ORDER BY created_at DESC, id DESC LIMIT ?`,
+			`${MESSAGE_SELECT} WHERE m.room_id = ?${after > 0 ? ' AND m.created_at >= ?' : ''}
+			  ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
 		)
 		.bind(...(after > 0 ? [code, after, ROOM_MESSAGES_PAGE] : [code, ROOM_MESSAGES_PAGE]))
 		.all<RoomMessageRow>();
-	return results
-		.reverse()
-		.map((row) => ({ id: row.id, accountId: row.account_id, name: row.name, body: row.body, createdAt: row.created_at, mine: row.account_id === accountId }));
+	return results.reverse().map((row) => messageView(row, accountId));
 }
 
 /** Everything the room page draws: the seats, the map, the chat and the start button. */
@@ -580,11 +602,13 @@ function startProblem(room: RoomRow, members: number, hasCountryless: boolean): 
 	return null;
 }
 
-export async function addMessage(db: D1Database, code: string, accountId: string, name: string, body: string, now: number): Promise<void> {
+export async function addMessage(db: D1Database, code: string, accountId: string, name: string, body: string, now: number): Promise<string> {
+	const id = crypto.randomUUID();
 	await db
 		.prepare('INSERT INTO room_messages (id, room_id, account_id, name, body, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-		.bind(crypto.randomUUID(), code, accountId, name, body, now)
+		.bind(id, code, accountId, name, body, now)
 		.run();
+	return id;
 }
 
 export async function postMessage(db: D1Database, accountId: string, code: string, body: string, now: number): Promise<RoomMessageView> {
@@ -593,8 +617,10 @@ export async function postMessage(db: D1Database, accountId: string, code: strin
 	if (!member) throw forbidden('You are not in this room');
 	const text = body.trim().slice(0, 400);
 	if (!text) throw badRequest('Say something first');
-	await addMessage(db, room.code, accountId, member.name, text, now);
-	return { id: crypto.randomUUID(), accountId, name: member.name, body: text, createdAt: now, mine: true };
+	const id = await addMessage(db, room.code, accountId, member.name, text, now);
+	const row = await db.prepare(`${MESSAGE_SELECT} WHERE m.id = ?`).bind(id).first<RoomMessageRow>();
+	if (!row) return { id, accountId, name: member.name, countryName: null, flag: null, body: text, createdAt: now, mine: true };
+	return messageView(row, accountId);
 }
 
 export async function messagesSince(db: D1Database, accountId: string, code: string, after: number): Promise<RoomMessageView[]> {

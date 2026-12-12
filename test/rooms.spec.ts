@@ -221,6 +221,24 @@ describe('rooms', () => {
 		expect((await call(owner, `/api/rooms/${code}`)).body.messages).toHaveLength(2);
 	});
 
+	it('labels a game message with the country its writer holds', async () => {
+		const signers = await fiveSigners();
+		const owner = signers[0]!;
+		const code = (await createRoom(owner)).body.code;
+		for (const guest of signers.slice(1)) await call(guest, `/api/rooms/${code}/join`, { method: 'POST', body: {} });
+		await call(owner, `/api/rooms/${code}/start`, { method: 'POST' });
+
+		const myCountryId = (await call(owner, '/api/me')).body.countries[0].id as string;
+		const countries = (await call(owner, '/api/countries')).body.countries as { id: string; nameFa: string; flag: string }[];
+		const mine = countries.find((country) => country.id === myCountryId)!;
+
+		await call(owner, `/api/rooms/${code}/messages`, { method: 'POST', body: { body: 'از جبهه سلام' } });
+		const messages = (await call(owner, `/api/rooms/${code}/messages`)).body.messages as { body: string; countryName: string | null; flag: string | null }[];
+		const latest = messages.find((message) => message.body === 'از جبهه سلام')!;
+		expect(latest.countryName).toBe(mine.nameFa);
+		expect(latest.flag).toBe(mine.flag);
+	});
+
 	it('lets the game reach a room country through the map and the sheet', async () => {
 		const signers = await fiveSigners();
 		const owner = signers[0]!;

@@ -43,6 +43,10 @@ ${style}
 		<span class="hud__rate num" id="hud-rate" hidden></span>
 		<span class="hud__clock num" id="hud-clock" title="ساعت سرور" hidden>—</span>
 	</div>
+	<button class="icon-btn" id="game-chat-btn" type="button" aria-label="چت روم" data-action="game-chat-open" hidden>
+		<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H8l-4 3v-4.6A8 8 0 0 1 13 4a8 8 0 0 1 8 8Z"/></svg>
+		<span class="room__chat-badge icon-btn__badge" id="game-chat-badge" hidden></span>
+	</button>
 	<button class="icon-btn" id="rooms-btn" type="button" aria-label="روم‌ها" hidden>
 		<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
 	</button>
@@ -265,6 +269,25 @@ ${style}
 </div>
 
 <div id="overlay" hidden></div>
+
+<div class="chat-sheet" id="game-chat-sheet" hidden>
+	<div class="chat-sheet__backdrop" data-action="game-chat-close"></div>
+	<section class="chat-sheet__panel" role="dialog" aria-modal="true" aria-labelledby="game-chat-title">
+		<header class="chat-sheet__head">
+			<div>
+				<h3 class="chat-sheet__title" id="game-chat-title">چت بازی</h3>
+				<p class="chat-sheet__sub">پیام به همه فرمانده‌های این روم؛ نام و کشور هر کس روی پیامش هست.</p>
+			</div>
+			<button class="chat-sheet__close" type="button" data-action="game-chat-close" aria-label="بستن چت">×</button>
+		</header>
+		<ul class="chat" id="game-chat" aria-live="polite"><li class="room-empty">در حال گرفتن پیام‌ها…</li></ul>
+		<form class="chat__form" id="game-chat-form" novalidate>
+			<label class="sr-only" for="game-chat-input">پیام</label>
+			<input class="input" id="game-chat-input" maxlength="400" autocomplete="off" placeholder="پیام بنویس…" />
+			<button class="btn btn--small" type="submit">بفرست</button>
+		</form>
+	</section>
+</div>
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 
 <script nonce="${nonce}">

@@ -1047,7 +1047,7 @@ A room is a world of its own: its countries are copies of the free map with ids 
 - `GET /api/rooms/:code` — the room page: `room`, `seat`, `countries` (strongest first, with `takenBy`), `messages`, `canStart`, `startProblem`.
 - `POST /api/rooms/:code/seats/:accountId/country` — the owner of a `choose` room hands a seat its country.
 - `POST /api/rooms/:code/start` — every seat gets a player and a country of its own (at least 5 commanders); the account then plays that commander.
-- `POST /api/rooms/:code/messages` and `GET /api/rooms/:code/messages?after=<unix>` — the room chat, 400 characters a message.
+- `POST /api/rooms/:code/messages` and `GET /api/rooms/:code/messages?after=<unix>` — the room chat, 400 characters a message, open while the game runs too. Every message carries `{ id, accountId, name, countryName, flag, body, createdAt, mine }`; `countryName` and `flag` are the country its writer held, so the in-game chat can label each bubble, and are `null` for messages from someone without a country.
 - `POST /api/rooms/leave` — leaves the lobby; the owner leaving closes the room and drops its copy of the map.
 
 ## Retries and idempotency
