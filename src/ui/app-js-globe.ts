@@ -25,6 +25,7 @@ var GLOBE = {
 	shapes: null,
 	provinces: null,
 	provinceRings: null,
+	provinceLines: null,
 	fills: {},
 	selected: null,
 	glow: 0,
@@ -160,6 +161,19 @@ function pathRings(ctx, rings) {
 	}
 }
 
+/** Open polylines, so a border stops where it leaves the coast instead of closing. */
+function pathLines(ctx, lines) {
+	ctx.beginPath();
+	for (var l = 0; l < lines.length; l++) {
+		var line = lines[l];
+		for (var i = 0; i < line.length; i += 2) {
+			var point = project(line[i], line[i + 1]);
+			if (i === 0) ctx.moveTo(point[0], point[1]);
+			else ctx.lineTo(point[0], point[1]);
+		}
+	}
+}
+
 function drawCountries(ctx) {
 	var shapes = GLOBE.shapes;
 	if (!shapes) return;
@@ -178,11 +192,17 @@ function drawCountries(ctx) {
 		var list = groups && groups[id];
 		if (list && list.length > 1) {
 			// Faint white lines between the parts of a country: the map is cut, not
-			// named, so the lines alone carry the division.
+			// named, so the lines alone carry the division. Only the border each part
+			// shares with its neighbour is drawn, and it is kept on land, so no line
+			// runs out over the sea.
+			var seams = GLOBE.provinceLines && GLOBE.provinceLines[id];
 			ctx.strokeStyle = PART_LINE;
-			ctx.lineWidth = 0.8;
+			ctx.lineWidth = 0.9;
+			ctx.lineJoin = 'round';
 			for (var p = 0; p < list.length; p++) {
-				pathRings(ctx, list[p]);
+				var edges = seams && seams[p];
+				if (edges && edges.length) pathLines(ctx, edges);
+				else pathRings(ctx, list[p]);
 				ctx.stroke();
 			}
 		}
@@ -207,16 +227,30 @@ function drawSelection(ctx) {
 	var rings = list && list[chosen.index];
 	if (!rings) return;
 	var glow = GLOBE.glow;
+	var seams = GLOBE.provinceLines && GLOBE.provinceLines[chosen.country];
+	var edges = seams && seams[chosen.index];
 	pathRings(ctx, rings);
 	ctx.save();
 	ctx.lineJoin = 'round';
 	ctx.fillStyle = 'rgba(255,255,255,' + 0.04 * glow + ')';
 	ctx.fill('nonzero');
+	ctx.lineWidth = 1;
+	ctx.strokeStyle = 'rgba(214,246,255,' + 0.3 * glow + ')';
+	ctx.stroke();
 	ctx.shadowColor = 'rgba(214,246,255,' + 0.85 * glow + ')';
 	ctx.shadowBlur = 18 * glow;
-	ctx.lineWidth = 1.6;
+	ctx.lineWidth = 1.8;
 	ctx.strokeStyle = 'rgba(247,255,255,' + 0.95 * glow + ')';
-	ctx.stroke();
+	if (edges && edges.length) {
+		pathLines(ctx, edges);
+		ctx.stroke();
+		ctx.strokeStyle = 'rgba(247,255,255,' + 0.35 * glow + ')';
+		pathRings(ctx, rings);
+		ctx.stroke();
+	} else {
+		pathRings(ctx, rings);
+		ctx.stroke();
+	}
 	ctx.restore();
 }
 
@@ -447,14 +481,18 @@ function enterGlobe() {
 	window.requestAnimationFrame(loop);
 
 	if (!STATE.geometry) {
-		api('/api/globe?v=7').then(function (data) {
+		api('/api/globe?v=8').then(function (data) {
 			STATE.geometry = data;
 			GLOBE.shapes = data.countries || {};
 			GLOBE.provinces = data.provinces || {};
 			GLOBE.provinceRings = {};
+			GLOBE.provinceLines = {};
 			for (var id in GLOBE.provinces) {
 				GLOBE.provinceRings[id] = GLOBE.provinces[id].map(function (province) {
 					return province.rings.map(decodeRing);
+				});
+				GLOBE.provinceLines[id] = GLOBE.provinces[id].map(function (province) {
+					return (province.lines || []).map(decodeRing);
 				});
 			}
 			refreshGlobeColours();

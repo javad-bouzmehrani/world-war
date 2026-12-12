@@ -17,11 +17,12 @@ export function registerGlobeRoutes(router: Router): void {
 		const key = new Request(c.url.toString(), { method: 'GET' });
 		const hit = await cache.match(key);
 		if (hit) return hit;
-		const encoded: Record<string, { name: string; rings: string[] }[]> = {};
+		const encoded: Record<string, { name: string; rings: string[]; lines: string[] }[]> = {};
 		for (const countryId of Object.keys(GROUPED_PROVINCES)) {
 			encoded[countryId] = GROUPED_PROVINCES[countryId].map((province) => ({
 				name: province.name,
 				rings: province.rings.map((ring) => encodeRing(ring)),
+				lines: (province.lines ?? []).map((ring) => encodeRing(ring)),
 			}));
 		}
 		const response = new Response(JSON.stringify({ countries: MAP_COUNTRIES, provinces: encoded }), {

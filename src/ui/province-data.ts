@@ -7,6 +7,8 @@
 export interface ProvinceShape {
 	name: string;
 	rings: readonly (readonly number[])[];
+	/** The borders this part shares with its neighbours, on land only. */
+	lines?: readonly (readonly number[])[];
 }
 
 export const GLOBE_PROVINCES: Readonly<Record<string, readonly ProvinceShape[]>> = {
