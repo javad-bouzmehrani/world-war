@@ -56,6 +56,8 @@ interface GlobeHarness {
 	color: (id: string) => string;
 	ringOf: (id: string) => number[][] | null;
 	centroidOf: (id: string) => [number, number] | null;
+	wheelActions: (country: { id: string; ownerId?: string | null }, me: { id: string }) => string[];
+	wheelAngle: (index: number, count: number) => number;
 }
 
 function harness(data: Record<string, number[][]>): GlobeHarness {
@@ -185,7 +187,11 @@ function harness(data: Record<string, number[][]>): GlobeHarness {
 			},
 			color: function (id) { return globeColorOf(globeCountryById(id)); },
 			ringOf: function (id) { return globeRingOf(id); },
-			centroidOf: function (id) { return globeCentroidOf(id); }
+			centroidOf: function (id) { return globeCentroidOf(id); },
+			wheelActions: function (country, me) {
+				return globeWheelActions(country, me).map(function (verb) { return verb.id; });
+			},
+			wheelAngle: function (index, count) { return globeWheelAngle(index, count); }
 		};`,
 	);
 
@@ -614,5 +620,44 @@ describe('globe geometry', () => {
 		// The flight clock is the server's, not this device's.
 		expect(APP_JS_GLOBE).toContain('serverNow()');
 		expect(APP_JS_GLOBE).toContain('state.clockOffset = war.now');
+	});
+});
+
+describe('the country action wheel', () => {
+	it('offers every verb on a rival country', () => {
+		const map = harness({ iran: [[0, 0, 5, 0, 5, 5, 0, 5]] });
+		expect(map.wheelActions({ id: 'iran', ownerId: 'p2' }, { id: 'p1' })).toEqual([
+			'attack',
+			'ground',
+			'tribute',
+			'treaty',
+			'trade',
+			'focus',
+		]);
+	});
+
+	it('never points a strike or a pact at your own country', () => {
+		const map = harness({ iran: [[0, 0, 5, 0, 5, 5, 0, 5]] });
+		expect(map.wheelActions({ id: 'iran', ownerId: 'p1' }, { id: 'p1' })).toEqual(['trade', 'focus']);
+	});
+
+	it('leaves a country nobody holds with trade and focus only', () => {
+		const map = harness({ iran: [[0, 0, 5, 0, 5, 5, 0, 5]] });
+		expect(map.wheelActions({ id: 'iran', ownerId: null }, { id: 'p1' })).toEqual(['trade', 'focus']);
+	});
+
+	it('spreads the slots evenly clockwise from the top', () => {
+		const map = harness({});
+		expect([0, 1, 2, 3].map((i) => map.wheelAngle(i, 4))).toEqual([-90, 0, 90, 180]);
+		expect(map.wheelAngle(0, 6)).toBe(-90);
+		expect(map.wheelAngle(3, 6)).toBe(90);
+		// One verb still lands on the top slot instead of dividing by zero.
+		expect(map.wheelAngle(0, 0)).toBe(-90);
+	});
+
+	it('keeps the outlines on disk so a revisit paints before the network answers', () => {
+		expect(APP_JS_GLOBE).toContain("GLOBE_CACHE_KEY = 'ww.globe.v1'");
+		expect(APP_JS_GLOBE).toContain('globeCacheRead()');
+		expect(APP_JS_GLOBE).toContain('globeCacheWrite(GLOBE_DATA, layer.provinceSource)');
 	});
 });

@@ -269,6 +269,7 @@ export const APP_JS_VIEWS = String.raw`
 			'<button type="button" class="globe__radarbtn is-no" data-radar="cancel" aria-label="انصراف">✗</button>' +
 			'</div>' +
 			'<div class="globe__focusbar" id="globe-focusbar" hidden></div>' +
+			'<div class="globe__wheel" id="globe-wheel" hidden role="menu" aria-label="کارهای کشور"></div>' +
 			'<div class="globe__legend" id="globe-legend"></div>' +
 			'<div class="globe__traffic" id="globe-traffic">' +
 			'<div class="globe__filters" role="group" aria-label="لایه‌های نقشه">' +
@@ -282,7 +283,7 @@ export const APP_JS_VIEWS = String.raw`
 			'<div class="globe__sat" id="globe-sat"></div>' +
 			'</div>' +
 			'<div class="globe__ship" id="globe-ship"></div>' +
-			'<p class="globe__hint" id="globe-hint" hidden>با دو انگشت بزرگ کن · بکش تا بچرخد · روی کشور بزن</p>' +
+			'<p class="globe__hint" id="globe-hint" hidden>با دو انگشت بزرگ کن · بکش تا بچرخد · روی کشور بزن تا حلقهٔ کارها باز شود</p>' +
 			'</div>'
 		);
 	}
@@ -1880,6 +1881,35 @@ export const APP_JS_VIEWS = String.raw`
 		else if (tab === 'events') renderEvents();
 		else if (tab === 'battles') renderBattles();
 		else if (tab === 'board') renderBoard();
+		applyWheelPick();
+	}
+
+	/**
+	 * A verb picked on the globe lands here: the panel is painted, then the country
+	 * it was picked for is selected in whichever form that panel owns.
+	 */
+	function applyWheelPick() {
+		var pick = state.wheelPick;
+		if (!pick) return;
+		if (!pick.select) {
+			state.wheelPick = null;
+			return;
+		}
+		var field = document.querySelector(pick.select);
+		// The panel may still be loading its list: keep the pick for its next paint,
+		// but never longer than a quarter minute.
+		if (!field) {
+			if (Date.now() - (pick.at || 0) > 15000) state.wheelPick = null;
+			return;
+		}
+		state.wheelPick = null;
+		if (pick.value === null || pick.value === undefined) return;
+		field.value = pick.value;
+		if (field.value !== pick.value) {
+			toast('این گزینه در فهرست نبود؛ خودت انتخابش کن.', 'error');
+			return;
+		}
+		if (field.scrollIntoView) field.scrollIntoView({ block: 'center', behavior: 'smooth' });
 	}
 
 	function hasData(tab) {

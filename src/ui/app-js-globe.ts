@@ -139,18 +139,49 @@ export const APP_JS_GLOBE = String.raw`
 		return 'rgba(255,255,255,0.42)';
 	}
 
+	var GLOBE_CACHE_KEY = 'ww.globe.v1';
+	var GLOBE_CACHE_TTL = 24 * 60 * 60 * 1000;
+
+	/** The outlines never change between deploys, so a revisit paints from disk first. */
+	function globeCacheRead() {
+		try {
+			var raw = window.localStorage.getItem(GLOBE_CACHE_KEY);
+			if (!raw) return null;
+			var saved = JSON.parse(raw);
+			if (!saved || !saved.countries || !saved.at || Date.now() - saved.at > GLOBE_CACHE_TTL) return null;
+			return saved;
+		} catch (error) {
+			return null;
+		}
+	}
+
+	function globeCacheWrite(countries, provinces) {
+		try {
+			window.localStorage.setItem(GLOBE_CACHE_KEY, JSON.stringify({ at: Date.now(), countries: countries, provinces: provinces }));
+		} catch (error) {
+			// A full quota just means the next visit loads them again.
+		}
+	}
+
+	function globeAdopt(countries, provinces) {
+		GLOBE_DATA = countries || {};
+		layer.provinceSource = provinces || {};
+	}
+
 	function globeLoad() {
 		if (GLOBE_DATA || globe.loading) return Promise.resolve();
 		globe.loading = true;
+		var saved = globeCacheRead();
+		if (saved) globeAdopt(saved.countries, saved.provinces);
 		return api('/globe')
 			.then(function (data) {
-				GLOBE_DATA = (data && data.countries) || {};
-				layer.provinceSource = (data && data.provinces) || {};
+				globeAdopt(data && data.countries, data && data.provinces);
+				globeCacheWrite(GLOBE_DATA, layer.provinceSource);
 				globe.loading = false;
 			})
 			.catch(function () {
 				globe.loading = false;
-				globe.failed = true;
+				if (!GLOBE_DATA) globe.failed = true;
 			});
 	}
 
@@ -494,9 +525,12 @@ export const APP_JS_GLOBE = String.raw`
 			for (var p = 0; p < polys.length; p++) {
 				var ring = polys[p];
 				var n = ring.length / 2;
+				// Zoomed out, a country is a few dozen pixels across: every other
+				// point draws the same outline for half the work.
+				var stride = radius < 260 && n > 30 ? 2 : 1;
 				var visible = false;
 				ctx.beginPath();
-				for (var i = 0; i < n; i++) {
+				for (var i = 0; i < n; i += stride) {
 					var point = globeProject(ring[i * 2], ring[i * 2 + 1], radius, cx, cy);
 					if (point[2] > 0) visible = true;
 					if (i === 0) ctx.moveTo(point[0], point[1]);
@@ -1492,6 +1526,7 @@ export const APP_JS_GLOBE = String.raw`
 	function globeFocusCountry(countryId, keepView) {
 		if (!countryId) return;
 		state.globeFocus = { countryId: countryId, nameFa: '', sites: [], silos: [], loading: true };
+		globeWheelClose();
 		globeFocusBar();
 		api('/countries/' + encodeURIComponent(countryId) + '/sites')
 			.then(function (data) {
@@ -2004,6 +2039,7 @@ export const APP_JS_GLOBE = String.raw`
 		radar.lat = anchor[1];
 		radar.on = true;
 		radar.busy = false;
+		globeWheelClose();
 		// Face the station: the globe turns so the dish is in the middle of the view.
 		globe.yaw = -radar.lon;
 		globe.pitch = radar.lat;
@@ -2307,6 +2343,16 @@ export const APP_JS_GLOBE = String.raw`
 		}
 		var delta = globe.last ? Math.min(64, now - globe.last) : 16;
 		globe.last = now;
+		// The sphere drifts on its own, and a slow drift reads fine at 30 frames a
+		// second; a finger on the map, a pinch or the radar stays at full rate so it
+		// tracks directly. delta still covers the skipped time, so the spin keeps
+		// its speed.
+		var busy = !!(globe.drag || globe.pinch || radar.on);
+		if (!busy && globe.lastDraw && now - globe.lastDraw < 30) {
+			globe.raf = window.requestAnimationFrame(globeFrame);
+			return;
+		}
+		globe.lastDraw = now;
 		if (!(globe.width > 0) || !(globe.height > 0)) {
 			globe.raf = window.requestAnimationFrame(globeFrame);
 			return;
@@ -2383,6 +2429,143 @@ export const APP_JS_GLOBE = String.raw`
 		return best;
 	}
 
+	// ---------------------------------------------------------- action wheel
+	// A tap on a country puts its verbs around the finger instead of jumping
+	// straight into the strike sheet: arrows, shield, coin, handshake, barrel and
+	// target, one icon each. The ring is plain DOM over the canvas, so it costs
+	// nothing to draw and never fights with the globe's frame budget.
+
+	var WHEEL_ICON = {
+		attack: '<path d="M5 19 19 5M14 5h5v5M8 12l2 2"/>',
+		ground:
+			'<path d="M12 3l8 3v6c0 5-3.6 8-8 9-4.4-1-8-4-8-9V6z"/><path d="M12 9v6M9.5 12.5 12 15l2.5-2.5"/>',
+		tribute: '<circle cx="12" cy="12" r="8"/><path d="M9 9.5h6M9 14.5h6M12 7v10"/>',
+		treaty: '<path d="M3 11l4-4 4 4-2 2-2-2M21 11l-4-4-4 4 5 5 3-3"/><path d="M9 13l3 3 3-3"/>',
+		trade: '<path d="M12 3s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11z"/>',
+		focus: '<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+		close: '<path d="M7 7l10 10M17 7 7 17"/>',
+	};
+
+	var WHEEL_VERB = [
+		{ id: 'attack', label: 'حمله موشکی', tone: 'is-strike' },
+		{ id: 'ground', label: 'حمله زمینی', tone: 'is-strike' },
+		{ id: 'tribute', label: 'باج‌خواهی', tone: 'is-gold' },
+		{ id: 'treaty', label: 'پیمان و اتحاد', tone: 'is-ok' },
+		{ id: 'trade', label: 'بورس نفت', tone: 'is-gold' },
+		{ id: 'focus', label: 'فوکوس روی کشور', tone: 'is-calm' },
+	];
+
+	/** Which verbs a tapped country offers: never a strike or a pact against yourself. */
+	function globeWheelActions(country, me) {
+		var out = [];
+		var owner = country && country.ownerId ? country.ownerId : null;
+		var mine = !!(owner && me && owner === me.id);
+		var warm = !!(owner && me && owner !== me.id);
+		WHEEL_VERB.forEach(function (verb) {
+			if (verb.id === 'focus') return out.push(verb);
+			if (verb.id === 'trade') return out.push(verb);
+			if (mine) return;
+			if (verb.id === 'tribute' || verb.id === 'treaty') {
+				if (warm) out.push(verb);
+				return;
+			}
+			if (verb.id === 'attack' || verb.id === 'ground') {
+				if (warm) out.push(verb);
+			}
+		});
+		return out;
+	}
+
+	/** Slots are laid out clockwise from the top, evenly, so the ring stays calm. */
+	function globeWheelAngle(index, count) {
+		return -90 + (index * 360) / Math.max(1, count);
+	}
+
+	function globeWheelClose() {
+		globe.wheel = null;
+		var ring = document.getElementById('globe-wheel');
+		if (ring) {
+			ring.hidden = true;
+			ring.innerHTML = '';
+		}
+	}
+
+	function globeWheelClick(event) {
+		var node = event.target && event.target.closest ? event.target.closest('[data-wheel]') : null;
+		if (!node) return;
+		var verb = node.getAttribute('data-wheel');
+		var wheel = globe.wheel;
+		globeWheelClose();
+		if (wheel) globeWheelRun(verb, wheel);
+	}
+
+	function globeWheelOpen(countryId, px, py) {
+		var ring = document.getElementById('globe-wheel');
+		var card = document.getElementById('globe-card');
+		if (!ring || !card || !globe.canvas) return;
+		var country = globeCountryById(countryId) || { id: countryId, nameFa: '' };
+		var actions = globeWheelActions(country, state.me).concat([
+			{ id: 'close', label: 'بستن', tone: 'is-ghost' },
+		]);
+		var canvasBox = globe.canvas.getBoundingClientRect();
+		var cardBox = card.getBoundingClientRect();
+		var span = 2 * 66 + 44;
+		var left = Math.max(span / 2 - 6, Math.min(cardBox.width - span / 2 + 6, canvasBox.left - cardBox.left + px));
+		var top = Math.max(span / 2 - 6, Math.min(canvasBox.height - span / 2 + 6, canvasBox.top - cardBox.top + py));
+		ring.style.left = Math.round(left) + 'px';
+		ring.style.top = Math.round(top) + 'px';
+		var name = country.nameFa || country.name || '';
+		ring.innerHTML =
+			'<span class="globe__wheelcore" aria-hidden="true">' + esc(name.length > 9 ? name.slice(0, 9) + '…' : name) + '</span>' +
+			actions
+				.map(function (verb, index) {
+					var angle = (globeWheelAngle(index, actions.length) * Math.PI) / 180;
+					var x = Math.cos(angle) * 66;
+					var y = Math.sin(angle) * 66;
+					return (
+						'<button type="button" class="globe__wheelbtn ' +
+						verb.tone +
+						'" data-wheel="' +
+						esc(verb.id) +
+						'" style="--wx:' +
+						Math.round(x) +
+						'px;--wy:' +
+						Math.round(y) +
+						'px" aria-label="' +
+						esc(verb.label) +
+						'" title="' +
+						esc(verb.label) +
+						'"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+						WHEEL_ICON[verb.id] +
+						'</svg></button>'
+					);
+				})
+				.join('');
+		ring.hidden = false;
+		globe.wheel = { id: country.id, ownerId: country.ownerId || null, px: px, py: py };
+	}
+
+	/** Sends the player to the panel that owns this verb, with the country picked there. */
+	function globeWheelJump(tab, pick) {
+		if (pick && pick.govTab) state.govTab = pick.govTab;
+		if (pick && pick.tradeSel) state.tradeSel = pick.tradeSel;
+		if (pick && pick.tradeSide) state.tradeSide = pick.tradeSide;
+		state.wheelPick = pick ? Object.assign({ at: Date.now() }, pick) : null;
+		if (typeof selectTab === 'function') selectTab(tab);
+		if (typeof loadTab === 'function') loadTab(tab, false);
+		if (typeof renderTab === 'function') renderTab(tab);
+	}
+
+	function globeWheelRun(verb, wheel) {
+		var country = globeCountryById(wheel.id) || { id: wheel.id, ownerId: wheel.ownerId };
+		if (verb === 'attack') return openAttack(country.id);
+		if (verb === 'focus') return globeFocusCountry(country.id);
+		if (verb === 'ground') return globeWheelJump('war', { select: '#invade-country', value: country.id });
+		if (verb === 'tribute') return globeWheelJump('state', { govTab: 'demands', select: '#demand-target', value: country.ownerId });
+		if (verb === 'treaty') return globeWheelJump('state', { govTab: 'parliament', select: '#treaty-target', value: country.id });
+		if (verb === 'trade') return globeWheelJump('industry', { tradeSel: 'oil', tradeSide: 'sell' });
+	}
+
 	function globeTap(px, py) {
 		if (radar.on) {
 			radarPlaceAt(px, py);
@@ -2395,6 +2578,7 @@ export const APP_JS_GLOBE = String.raw`
 		}
 		var id = globeNearbyHit(px, py);
 		if (!id) {
+			globeWheelClose();
 			var view = globeView();
 			var radius = view.radius;
 			var nx = px - view.cx;
@@ -2403,11 +2587,11 @@ export const APP_JS_GLOBE = String.raw`
 			return;
 		}
 		globe.hover = id;
-		// Tapping any country opens its sheet, your own included: that is where
-		// its sites, its garrisons and the focus view live. The hit carries the
-		// base outline's id, so a room world asks for its own copy of that country.
+		// A tap rings the country with its verbs: strike, invade, tribute, pact,
+		// oil and focus. The hit carries the base outline's id, so a room world
+		// asks for its own copy of that country.
 		var country = globeCountryById(id);
-		openAttack(country ? country.id : id);
+		globeWheelOpen(country ? country.id : id, px, py);
 	}
 
 	function globePointerDown(event) {
@@ -2540,6 +2724,7 @@ export const APP_JS_GLOBE = String.raw`
 				return;
 			}
 			if (globe.drag.moved < globe.drag.slop) return;
+			globeWheelClose();
 			var slack = globe.drag.slop;
 			globe.yaw = globe.drag.yaw + (dx - (dx > 0 ? slack : -slack)) * 0.007;
 			globe.pitch = Math.max(-1.1, Math.min(1.1, globe.drag.pitch + (dy - (dy > 0 ? slack : -slack)) * 0.006));
@@ -2675,6 +2860,7 @@ export const APP_JS_GLOBE = String.raw`
 
 	function globeMount() {
 		globeDestroy();
+		globe.wheel = null;
 		var canvas = document.getElementById('globe-canvas');
 		if (!canvas) return;
 		globe.canvas = canvas;
@@ -2758,6 +2944,8 @@ export const APP_JS_GLOBE = String.raw`
 			canvas.addEventListener('pointermove', globePointerMove);
 			canvas.addEventListener('pointerup', globePointerUp);
 			canvas.addEventListener('pointercancel', globePointerCancel);
+			var wheelRing = document.getElementById('globe-wheel');
+			if (wheelRing) wheelRing.addEventListener('click', globeWheelClick);
 			canvas.addEventListener('pointerleave', function () {
 				globe.hover = null;
 			});

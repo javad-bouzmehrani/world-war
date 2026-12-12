@@ -42,6 +42,7 @@ export const APP_JS_CORE = String.raw`
 		log: null,
 		factories: null,
 		tab: 'command',
+		wheelPick: null,
 		err: {},
 		shopKind: 'mine',
 		qty: {},

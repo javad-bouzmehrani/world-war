@@ -359,6 +359,69 @@ export const APP_CSS = String.raw`
 	border: 1px solid rgba(90, 184, 255, 0.18);
 }
 .globe__stat b { font-family: var(--font-data); color: var(--text); font-weight: 700; }
+.globe__wheel {
+	position: absolute;
+	width: 0;
+	height: 0;
+	z-index: 6;
+	pointer-events: none;
+}
+.globe__wheel[hidden] { display: none; }
+.globe__wheelcore {
+	position: absolute;
+	inset-inline-start: 0;
+	top: 0;
+	transform: translate(-50%, -50%);
+	display: grid;
+	place-items: center;
+	width: 58px;
+	height: 58px;
+	padding: 0 6px;
+	border-radius: 50%;
+	font-size: 9.5px;
+	line-height: 1.25;
+	text-align: center;
+	color: #e7f2ff;
+	background: rgba(8, 16, 28, 0.82);
+	border: 1px solid rgba(90, 184, 255, 0.34);
+	box-shadow: 0 12px 30px rgba(4, 10, 18, 0.6);
+	backdrop-filter: blur(8px);
+	pointer-events: none;
+}
+.globe__wheelbtn {
+	position: absolute;
+	inset-inline-start: var(--wx, 0);
+	top: var(--wy, 0);
+	transform: translate(-50%, -50%);
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	border-radius: 50%;
+	border: 1px solid rgba(148, 180, 214, 0.35);
+	background: rgba(10, 18, 30, 0.9);
+	color: #e8f1fb;
+	cursor: pointer;
+	pointer-events: auto;
+	box-shadow: 0 8px 20px rgba(3, 8, 16, 0.55);
+	backdrop-filter: blur(6px);
+	animation: globeWheelIn 150ms ease-out both;
+}
+.globe__wheelbtn svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.globe__wheelbtn:active { transform: translate(-50%, -50%) scale(0.92); }
+.globe__wheelbtn.is-strike { color: #fda4a4; border-color: rgba(248, 113, 113, 0.55); }
+.globe__wheelbtn.is-gold { color: #fbd38d; border-color: rgba(234, 179, 8, 0.5); }
+.globe__wheelbtn.is-ok { color: #86efac; border-color: rgba(52, 211, 153, 0.5); }
+.globe__wheelbtn.is-calm { color: #93c5fd; border-color: rgba(96, 165, 250, 0.5); }
+.globe__wheelbtn.is-ghost { color: #cbd5e1; }
+@keyframes globeWheelIn {
+	from { opacity: 0; transform: translate(-50%, -50%) scale(0.7); }
+	to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+	.globe__wheelbtn { animation: none; }
+}
 .globe__focusbar {
 	display: flex;
 	flex-wrap: wrap;
