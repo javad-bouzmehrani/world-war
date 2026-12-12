@@ -165,3 +165,7 @@ dist
 .env*
 !.env.example
 .wrangler/
+
+# node server build output and local database
+.node/
+data/
