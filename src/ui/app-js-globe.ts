@@ -35,6 +35,7 @@ export const APP_JS_GLOBE = String.raw`
 		panY: 0,
 		pointers: {},
 		pinch: null,
+		gesture: false,
 		lastTapAt: 0,
 		sitesCache: null
 	};
@@ -2203,12 +2204,20 @@ export const APP_JS_GLOBE = String.raw`
 	function globePointerDown(event) {
 		if (event.button && event.button !== 0) return;
 		if (!globe.canvas) return;
+		// Every finger is captured, not just the first: a finger that slides off the
+		// canvas still reports its lift, so no stale pointer can pin the map.
+		if (globe.canvas.setPointerCapture) {
+			try {
+				globe.canvas.setPointerCapture(event.pointerId);
+			} catch (error) {}
+		}
 		globe.box = globe.canvas.getBoundingClientRect();
 		var point = [event.clientX - globe.box.left, event.clientY - globe.box.top];
 		globe.pointers[event.pointerId] = point;
 		var ids = Object.keys(globe.pointers);
 		if (ids.length >= 2) {
 			globe.drag = null;
+			globe.gesture = true;
 			globe.pinch = globePinchStart(ids);
 			return;
 		}
@@ -2221,11 +2230,6 @@ export const APP_JS_GLOBE = String.raw`
 			moved: 0,
 			slop: touch ? 14 : 8
 		};
-		if (globe.canvas.setPointerCapture) {
-			try {
-				globe.canvas.setPointerCapture(event.pointerId);
-			} catch (error) {}
-		}
 	}
 
 	function globePinchStart(ids) {
@@ -2250,12 +2254,31 @@ export const APP_JS_GLOBE = String.raw`
 		if (globe.pinch) {
 			var a = globe.pointers[globe.pinch.ids[0]];
 			var b = globe.pointers[globe.pinch.ids[1]];
-			if (!a || !b) return;
+			if (!a || !b) {
+				globe.pinch = null;
+				return;
+			}
 			var distance = Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]));
 			var mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-			globe.zoom = Math.max(1, Math.min(globe.zoomMax, (globe.pinch.z0 * distance) / globe.pinch.d0));
-			globe.panX = globe.pinch.panX + (mid[0] - globe.pinch.mid[0]);
-			globe.panY = globe.pinch.panY + (mid[1] - globe.pinch.mid[1]);
+			// Fingers that land almost on top of each other make the ratio explode, so
+			// the pinch only takes over once they are far enough apart, and it starts
+			// counting from there.
+			if (!globe.pinch.armed) {
+				if (distance < 36) return;
+				globe.pinch = globePinchStart(globe.pinch.ids);
+				globe.pinch.armed = true;
+				return;
+			}
+			var next = Math.max(1, Math.min(globe.zoomMax, (globe.pinch.z0 * distance) / globe.pinch.d0));
+			// Zoom around the point between the fingers, the way a map should: the
+			// spot under them stays under them instead of flying off the screen.
+			var view = globeView();
+			var nx = (mid[0] - view.cx) / view.radius;
+			var ny = (mid[1] - view.cy) / view.radius;
+			globe.zoom = next;
+			var after = globeView();
+			globe.panX += mid[0] - (after.cx + nx * after.radius);
+			globe.panY += mid[1] - (after.cy + ny * after.radius);
 			globeClampView();
 			return;
 		}
@@ -2284,15 +2307,38 @@ export const APP_JS_GLOBE = String.raw`
 	}
 
 	function globePointerUp(event) {
+		var known = Object.prototype.hasOwnProperty.call(globe.pointers, event.pointerId);
 		var drag = globe.drag;
-		var wasDrag = drag && drag.moved > drag.slop;
-		var wasPinch = !!globe.pinch;
+		var wasDrag = !!(drag && drag.moved > drag.slop);
+		// A finger that was part of a pinch never counts as a tap, even the last one
+		// to leave: on a phone that tap used to open a sheet and freeze the map.
+		var wasPinch = !!(globe.pinch || globe.gesture);
 		globe.drag = null;
-		globe.pinch = null;
 		delete globe.pointers[event.pointerId];
+		var left = Object.keys(globe.pointers).length;
+		if (left < 2) globe.pinch = null;
 		if (!globe.canvas) return;
 		globe.canvas.style.cursor = 'grab';
-		if (wasDrag || wasPinch) return;
+		if (!known) return;
+		if (wasPinch) {
+			// Keep following the finger that is still down instead of going dead.
+			if (left === 1) {
+				var rest = globe.pointers[Object.keys(globe.pointers)[0]];
+				var box = globe.canvas.getBoundingClientRect();
+				globe.drag = {
+					x: rest[0] + box.left,
+					y: rest[1] + box.top,
+					yaw: globe.yaw,
+					pitch: globe.pitch,
+					moved: 0,
+					slop: 14
+				};
+			} else {
+				globe.gesture = false;
+			}
+			return;
+		}
+		if (wasDrag) return;
 		globe.box = globe.canvas.getBoundingClientRect();
 		var px = event.clientX - globe.box.left;
 		var py = event.clientY - globe.box.top;
@@ -2310,6 +2356,7 @@ export const APP_JS_GLOBE = String.raw`
 		globe.drag = null;
 		globe.pinch = null;
 		if (event && event.pointerId !== undefined) delete globe.pointers[event.pointerId];
+		if (!Object.keys(globe.pointers).length) globe.gesture = false;
 		if (globe.canvas) globe.canvas.style.cursor = 'grab';
 	}
 
