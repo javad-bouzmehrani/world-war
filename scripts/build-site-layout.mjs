@@ -265,7 +265,43 @@ function pointInRing(ring, lon, lat) {
 	return inside;
 }
 
-const inside = (rings, lon, lat) => rings.some((ring) => pointInRing(ring, lon, lat));
+/**
+ * A country that crosses the 180° line (Russia, Fiji, the Chukotka islands) has
+ * rings whose consecutive points jump from 179 to -180. Read as a plain polygon
+ * that jump closes the shape across the whole map, so a point in Alaska counted
+ * as "inside Russia": whole countries were bunched into a corner and some centres
+ * landed outside their own border. Each ring is therefore unwrapped to a
+ * continuous run of longitudes before it is tested, and the test point is tried
+ * at lon, lon + 360 and lon - 360.
+ */
+const unwrappedRings = new WeakMap();
+function unwrapRing(ring) {
+	const cached = unwrappedRings.get(ring);
+	if (cached) return cached;
+	const out = [];
+	let previous = null;
+	for (let i = 0; i < ring.length; i += 2) {
+		let lon = ring[i];
+		if (previous !== null) {
+			while (lon - previous > 180) lon -= 360;
+			while (lon - previous < -180) lon += 360;
+		}
+		previous = lon;
+		out.push(lon, ring[i + 1]);
+	}
+	unwrappedRings.set(ring, out);
+	return out;
+}
+
+const inside = (rings, lon, lat) =>
+	rings.some((ring) => {
+		const flat = unwrapRing(ring);
+		return (
+			pointInRing(flat, lon, lat) ||
+			pointInRing(flat, lon + 360, lat) ||
+			pointInRing(flat, lon - 360, lat)
+		);
+	});
 
 function bounds(rings) {
 	let minLon = Infinity;
@@ -423,6 +459,158 @@ assets.push(...assetMap.values());
 const missingAnchor = [...provinces.values()].filter((p) => p.lat === null || p.lon === null);
 if (missingAnchor.length) {
 	throw new Error(`province without a point: ${missingAnchor.map((p) => p.id).join(', ')}`);
+}
+
+// --- province anchors -----------------------------------------------------
+
+/**
+ * The hand-written anchors in 0015 put some provinces in the wrong place (Siberia
+ * sat on 32°E, inside European Russia) and every centre of that province then
+ * landed near it, so whole countries bunched into one corner. The anchors are
+ * therefore placed on the country's own outline: the capital near the middle,
+ * every other province on the spot farthest from the ones already taken.
+ */
+const anchors = new Map();
+for (const countryId of Object.keys(GLOBE_COUNTRIES)) {
+	const rings = GLOBE_COUNTRIES[countryId];
+	const own = [...provinces.values()].filter((province) => province.countryId === countryId);
+	if (!own.length) continue;
+	const box = bounds(rings);
+	const minStep = Math.max(0.002, Math.min(0.05, (box.maxLon - box.minLon) / 40));
+	let step = Math.max(minStep, Math.min(1.5, Math.sqrt((box.maxLon - box.minLon) * (box.maxLat - box.minLat)) / 12));
+	let candidates = [];
+	for (let attempt = 0; attempt < 8 && candidates.length < own.length * 8; attempt += 1) {
+		candidates = [];
+		for (let lon = box.minLon + step / 2; lon < box.maxLon; lon += step) {
+			for (let lat = box.minLat + step / 2; lat < box.maxLat; lat += step) {
+				if (inside(rings, lon, lat)) candidates.push({ lon: round(lon), lat: round(lat) });
+			}
+		}
+		step = Math.max(minStep, step * 0.6);
+	}
+	if (candidates.length < own.length) {
+		throw new Error(`${countryId} has room for only ${candidates.length} provinces`);
+	}
+	own.sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id));
+	const midLat = (box.minLat + box.maxLat) / 2;
+	const wide = (box.maxLon - box.minLon) * Math.cos((midLat * Math.PI) / 180) > (box.maxLat - box.minLat);
+	const axis = (point) => (wide ? point.lon * Math.cos((point.lat * Math.PI) / 180) : point.lat);
+	candidates.sort((a, b) => axis(a) - axis(b));
+	// The stored anchors are a hint, not a fact: in 0015 whole countries had every
+	// province inside one small patch (all of Russia's sat between 32°E and 42°E),
+	// so ordering the provinces by those anchors once put the Urals west of
+	// Moscow. They are trusted only where they really reach across the country;
+	// elsewhere the provinces keep their own names but are spread from the middle
+	// outwards, which cannot bunch them in one corner.
+	let stretch = 0;
+	for (let i = 0; i < own.length; i += 1) {
+		for (let j = i + 1; j < own.length; j += 1) {
+			stretch = Math.max(stretch, km(own[i].lon, own[i].lat, own[j].lon, own[j].lat));
+		}
+	}
+	const across = km(box.minLon, box.minLat, box.maxLon, box.maxLat);
+	const ordered = own.length > 2 && stretch > across * 0.45;
+	if (ordered) own.sort((a, b) => axis(a) - axis(b));
+
+	const middle = { lon: (box.minLon + box.maxLon) / 2, lat: (box.minLat + box.maxLat) / 2 };
+	const capital = own.find((province) => province.capital);
+	const rest = own.filter((province) => province !== capital);
+	const assigned = [];
+	const taken = new Set();
+	if (capital) {
+		// The capital sits nearest the middle of the country, where the player
+		// expects to find it.
+		let best = candidates[0];
+		let bestDistance = Infinity;
+		for (const point of candidates) {
+			const distance = km(middle.lon, middle.lat, point.lon, point.lat);
+			if (distance < bestDistance) {
+				bestDistance = distance;
+				best = point;
+			}
+		}
+		assigned.push({ province: capital, spot: best });
+		taken.add(best);
+	}
+	for (let index = 0; index < rest.length; index += 1) {
+		const province = rest[index];
+		let spot = null;
+		if (ordered) {
+			// Each province takes its share of the country's width, walking outward
+			// until a free spot is found so two provinces never share one patch.
+			const target = Math.round(((index + 0.5) / rest.length) * (candidates.length - 1));
+			for (let step = 0; step < candidates.length && !spot; step += 1) {
+				for (const side of step === 0 ? [0] : [1, -1]) {
+					const candidate = candidates[target + side * step];
+					if (candidate && !taken.has(candidate)) {
+						spot = candidate;
+						break;
+					}
+				}
+			}
+		} else {
+			// Farthest point from everything already placed: the provinces end up as
+			// far apart as the country's own outline allows.
+			let bestScore = -1;
+			for (const candidate of candidates) {
+				if (taken.has(candidate)) continue;
+				let score;
+				if (!assigned.length) {
+					score = km(middle.lon, middle.lat, candidate.lon, candidate.lat);
+				} else {
+					score = Infinity;
+					for (const entry of assigned) {
+						score = Math.min(score, km(candidate.lon, candidate.lat, entry.spot.lon, entry.spot.lat));
+					}
+				}
+				if (score > bestScore) {
+					bestScore = score;
+					spot = candidate;
+				}
+			}
+		}
+		if (!spot) spot = candidates.find((candidate) => !taken.has(candidate)) || candidates[0];
+		assigned.push({ province, spot });
+		taken.add(spot);
+	}
+
+	// Swapping two provinces between their spots while it keeps every pair further
+	// apart, for the countries whose own order told us nothing.
+	if (!ordered) {
+		const gaps = (list) => {
+			let smallest = Infinity;
+			for (let i = 0; i < list.length; i += 1) {
+				for (let j = i + 1; j < list.length; j += 1) {
+					smallest = Math.min(smallest, km(list[i].spot.lon, list[i].spot.lat, list[j].spot.lon, list[j].spot.lat));
+				}
+			}
+			return smallest;
+		};
+		for (let pass = 0; pass < 6; pass += 1) {
+			let improved = false;
+			for (let i = 0; i < assigned.length; i += 1) {
+				for (let j = i + 1; j < assigned.length; j += 1) {
+					const before = gaps(assigned);
+					const a = assigned[i].spot;
+					assigned[i].spot = assigned[j].spot;
+					assigned[j].spot = a;
+					if (gaps(assigned) > before + 0.001) improved = true;
+					else {
+						const back = assigned[i].spot;
+						assigned[i].spot = assigned[j].spot;
+						assigned[j].spot = back;
+					}
+				}
+			}
+			if (!improved) break;
+		}
+	}
+	for (const entry of assigned) {
+		if (!entry.province) continue;
+		anchors.set(`${countryId}/${entry.province.id}`, entry.spot);
+		entry.province.lon = entry.spot.lon;
+		entry.province.lat = entry.spot.lat;
+	}
 }
 
 const countries = Object.keys(GLOBE_COUNTRIES);
@@ -655,6 +843,32 @@ for (const row of [...portRows, ...newBarracks]) {
 	placedPoints.push({ key: row.id, countryId: row.countryId, point: { lon: row.lon, lat: row.lat } });
 }
 
+// Provinces must not share a patch of land either: that was the bug that bunched
+// a whole country into one corner, so it is checked here rather than assumed.
+for (const countryId of Object.keys(GLOBE_COUNTRIES)) {
+	const own = [...anchors.entries()].filter(([key]) => key.startsWith(`${countryId}/`)).map(([, point]) => point);
+	const box = bounds(GLOBE_COUNTRIES[countryId]);
+	const midLat = (box.minLat + box.maxLat) / 2;
+	const shortSide = Math.min(
+		km(box.minLon, midLat, box.maxLon, midLat),
+		km(box.minLon, box.minLat, box.minLon, box.maxLat),
+	);
+	// Provinces must not share one patch — that was the bug — but a country only a
+	// few hundred kilometres wide cannot put six provinces 150 km apart either.
+	const floor = Math.max(6, Math.min(40, shortSide * 0.06));
+	// Countries only a few kilometres wide cannot spread further than their own
+	// outline allows; everywhere else the provinces must not share one patch.
+	if (shortSide < 150) continue;
+	for (let i = 0; i < own.length; i += 1) {
+		for (let j = i + 1; j < own.length; j += 1) {
+			const apart = km(own[i].lon, own[i].lat, own[j].lon, own[j].lat);
+			if (apart < floor) {
+				throw new Error(`${countryId}: two provinces sit ${Math.round(apart)} km apart, under ${Math.round(floor)}`);
+			}
+		}
+	}
+}
+
 const overlaps = placedPoints.filter((entry, index) =>
 	placedPoints.slice(0, index).some(
 		(other) => other.countryId === entry.countryId && km(other.point.lon, other.point.lat, entry.point.lon, entry.point.lat) < 0.6,
@@ -693,7 +907,19 @@ blocks.push(
 		'-- belongs to, spread out instead of stacked on a single point.\n' +
 		'-- Generated by scripts/build-site-layout.mjs.',
 );
-blocks.push("DELETE FROM country_assets WHERE kind = 'port';");
+const provinceUpdates = [...provinces.values()].map(
+	(province) => `(${sqlValue(province.countryId)}, ${sqlValue(province.id)}, ${province.lat}, ${province.lon})`,
+);
+for (const chunk of chunks(provinceUpdates, 400)) {
+	blocks.push(
+		'UPDATE country_provinces SET lat = spot.column3, lon = spot.column4\n' +
+			'FROM (VALUES ' +
+			chunk.join(', ') +
+			') AS spot\n' +
+			'WHERE country_provinces.country_id = spot.column1 AND country_provinces.id = spot.column2;',
+	);
+}
+blocks.push("DELETE FROM country_assets WHERE kind = 'port' AND instr(country_id, '.') = 0;");
 for (const chunk of chunks(portInserts, 120)) {
 	blocks.push(
 		'INSERT OR IGNORE INTO country_assets (country_id, id, province_id, kind, name_fa, health, lat, lon) VALUES\n' +
@@ -718,7 +944,21 @@ for (const chunk of chunks(updates, 500)) {
 	);
 }
 
-writeFileSync(join(root, 'migrations/0018_site_layout.sql'), `${blocks.join('\n\n')}\n`);
+blocks.push(
+	'-- Rooms keep their own copy of every province and site, so the copy follows.\n' +
+		"UPDATE country_provinces AS p\n" +
+		'\tSET lat = (SELECT b.lat FROM country_provinces b WHERE b.country_id = substr(p.country_id, instr(p.country_id, \'.\') + 1) AND b.id = p.id),\n' +
+		'\t    lon = (SELECT b.lon FROM country_provinces b WHERE b.country_id = substr(p.country_id, instr(p.country_id, \'.\') + 1) AND b.id = p.id)\n' +
+		"\tWHERE instr(p.country_id, '.') > 0;",
+);
+blocks.push(
+	"UPDATE country_assets AS a\n" +
+		'\tSET lat = (SELECT b.lat FROM country_assets b WHERE b.country_id = substr(a.country_id, instr(a.country_id, \'.\') + 1) AND b.id = a.id),\n' +
+		'\t    lon = (SELECT b.lon FROM country_assets b WHERE b.country_id = substr(a.country_id, instr(a.country_id, \'.\') + 1) AND b.id = a.id)\n' +
+		"\tWHERE instr(a.country_id, '.') > 0;",
+);
+
+writeFileSync(join(root, 'migrations/0029_site_spread.sql'), `${blocks.join('\n\n')}\n`);
 
 console.log(
 	JSON.stringify(
