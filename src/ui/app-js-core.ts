@@ -39,7 +39,7 @@ function api(path, options) {
 		return response.json().catch(function () { return {}; }).then(function (body) {
 			if (!response.ok) {
 				var err = new Error(body && body.message ? body.message : 'request failed');
-				err.code = (body && body.error) || (response.status === 401 ? 'unauthorized' : '');
+				err.code = body && body.error ? body.error : '';
 				err.status = response.status;
 				throw err;
 			}
