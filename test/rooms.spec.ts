@@ -174,6 +174,44 @@ describe('rooms', () => {
 		expect(owned?.total).toBe(ROOM_MIN_PLAYERS);
 	});
 
+	it('lets a random room start with no countries dealt and draws the strongest ones on demand', async () => {
+		const owner = await signUp('صاحب روم');
+		const code = (await createRoom(owner)).body.code;
+		for (let index = 0; index < 4; index++) {
+			const guest = await signUp(`مهمان ${index + 1}`);
+			expect((await call(guest, `/api/rooms/${code}/join`, { method: 'POST', body: {} })).status).toBe(200);
+		}
+
+		// The owner holds no country yet, and that must not block a random room.
+		const lobby = await call(owner, `/api/rooms/${code}`);
+		expect(lobby.body.room.me.countryId).toBeNull();
+		expect(lobby.body.canStart).toBe(true);
+		expect(lobby.body.startProblem).toBeNull();
+
+		const drawn = await call(owner, `/api/rooms/${code}/draw`, { method: 'POST' });
+		expect(drawn.status).toBe(200);
+		const seats = drawn.body.seat as { countryId: string | null }[];
+		expect(seats).toHaveLength(ROOM_MIN_PLAYERS);
+		expect(new Set(seats.map((seat) => seat.countryId)).size).toBe(ROOM_MIN_PLAYERS);
+		for (const seat of seats) expect(seat.countryId!.startsWith(`${code}.`)).toBe(true);
+
+		const started = await call(owner, `/api/rooms/${code}/start`, { method: 'POST' });
+		expect(started.status).toBe(200);
+	});
+
+	it('keeps the draw to the room owner and to random rooms', async () => {
+		const owner = await signUp('صاحب روم');
+		const code = (await createRoom(owner)).body.code;
+		const guest = await signUp('مهمان');
+		await call(guest, `/api/rooms/${code}/join`, { method: 'POST', body: {} });
+
+		expect((await call(guest, `/api/rooms/${code}/draw`, { method: 'POST' })).status).toBe(403);
+
+		const picky = await signUp('صاحب اتاق دستی');
+		const pickyCode = (await createRoom(picky, { countryMode: 'choose' })).body.code;
+		expect((await call(picky, `/api/rooms/${pickyCode}/draw`, { method: 'POST' })).status).toBe(409);
+	});
+
 	it('hands the seat back to the player of the running room after a reload', async () => {
 		const signers = await fiveSigners();
 		const owner = signers[0]!;

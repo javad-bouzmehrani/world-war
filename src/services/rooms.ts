@@ -420,6 +420,43 @@ function shuffle<T>(items: T[]): T[] {
 }
 
 /**
+ * The widest and strongest countries go to the room, then the seats without a
+ * country are drawn for them at random — the owner's draw button and the start
+ * button both land here. Passing "redeal" throws the whole old draw away first.
+ */
+async function dealRandomCountries(db: D1Database, room: RoomRow, redeal = false): Promise<RoomMemberRow[]> {
+	if (redeal) await db.prepare('UPDATE room_members SET country_id = NULL WHERE room_id = ?').bind(room.code).run();
+	const { results: seats } = await db
+		.prepare('SELECT * FROM room_members WHERE room_id = ? ORDER BY joined_at, account_id')
+		.bind(room.code)
+		.all<RoomMemberRow>();
+	const countryless = seats.filter((row) => !row.country_id);
+	if (countryless.length === 0) return seats;
+
+	const taken = new Set(seats.map((row) => row.country_id).filter((id): id is string => Boolean(id)));
+	const ranked = (await roomCountries(db, room.code)).sort((a, b) => strengthOf(b) - strengthOf(a));
+	const pool = shuffle(ranked.filter((row) => !taken.has(row.id)).slice(0, countryless.length));
+	if (pool.length < countryless.length) throw conflict('This room does not have enough countries for its commanders');
+
+	for (let index = 0; index < countryless.length; index++) {
+		const seatRow = countryless[index]!;
+		seatRow.country_id = pool[index]!.id;
+		await db.prepare('UPDATE room_members SET country_id = ? WHERE room_id = ? AND account_id = ?').bind(seatRow.country_id, room.code, seatRow.account_id).run();
+	}
+	return seats;
+}
+
+/** The owner's draw button: every seat gets one of the strongest countries of the room, at random. */
+export async function drawRoomCountries(db: D1Database, accountId: string, code: string): Promise<RoomRow> {
+	const room = await requireLobbyRoom(db, code);
+	if (room.owner_account_id !== accountId) throw forbidden('Only the room owner draws the countries');
+	if (room.status === 'running') throw conflict('The game has already started');
+	if (room.country_mode !== 'random') throw conflict('This room picks its countries by hand');
+	await dealRandomCountries(db, room, true);
+	return room;
+}
+
+/**
  * The owner starts the game: every seat gets a country and a commander, and the
  * account's session starts playing that commander.
  */
@@ -442,11 +479,9 @@ export async function startRoom(db: D1Database, accountId: string, code: string,
 		if (missing.length > 0) throw conflict('Every commander needs a country before the game starts');
 		planned = seats.map((seatRow) => ({ seat: seatRow, countryId: seatRow.country_id! }));
 	} else {
-		const ranked = (await roomCountries(db, room.code)).sort((a, b) => strengthOf(b) - strengthOf(a));
-		if (ranked.length < seats.length) throw conflict('This room does not have enough countries for its commanders');
-		// The widest and strongest countries go to the room, then the seats are drawn for them.
-		const dealt = shuffle(ranked.slice(0, seats.length)).map((row) => row.id);
-		planned = seats.map((seatRow, index) => ({ seat: seatRow, countryId: dealt[index]! }));
+		// A random room deals at the draw button or right here, so a countryless owner never blocks the start.
+		const dealtSeats = await dealRandomCountries(db, room);
+		planned = dealtSeats.map((seatRow) => ({ seat: seatRow, countryId: seatRow.country_id! }));
 	}
 
 	for (const { seat: seatRow, countryId } of planned) {
@@ -598,7 +633,8 @@ export async function roomDetail(db: D1Database, accountId: string, code: string
 function startProblem(room: RoomRow, members: number, hasCountryless: boolean): string | null {
 	if (room.status === 'running') return 'بازی این روم شروع شده است';
 	if (members < ROOM_MIN_PLAYERS) return `برای شروع دست‌کم ${ROOM_MIN_PLAYERS} فرمانده لازم است (${members} نفر حاضرند)`;
-	if (hasCountryless) return 'به همه فرمانده‌ها کشور داده نشده است';
+	// A random room hands the countries out when it starts, so a countryless seat only blocks a by-hand room.
+	if (room.country_mode === 'choose' && hasCountryless) return 'به همه فرمانده‌ها کشور داده نشده است';
 	return null;
 }
 

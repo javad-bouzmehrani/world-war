@@ -12,6 +12,7 @@ import { requireObject, stringField } from '../http/validate';
 import {
 	assignCountry,
 	createRoom,
+	drawRoomCountries,
 	joinRoom,
 	leaveRoom,
 	lobbyState,
@@ -79,6 +80,12 @@ export function registerRoomRoutes(router: Router): void {
 		const account = await requireAccount(c);
 		const room = await startRoom(c.env.DB, account.id, c.params.code!, nowSeconds());
 		return json({ room: await roomDetail(c.env.DB, account.id, room.code) });
+	});
+
+	router.post('/api/rooms/:code/draw', async (c) => {
+		const account = await requireAccount(c);
+		await drawRoomCountries(c.env.DB, account.id, c.params.code!);
+		return json(await roomDetail(c.env.DB, account.id, c.params.code!));
 	});
 
 	router.post('/api/rooms/:code/messages', async (c) => {

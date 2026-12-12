@@ -493,11 +493,16 @@ export const APP_JS_ROOMS = String.raw`
 	function roomFootHtml(detail) {
 		var me = detail.room.me;
 		var owner = me && me.role === 'owner';
+		var random = detail.room.countryMode === 'random';
 		var startButton = owner
 			? '<button class="btn" id="room-start" type="button" data-action="room-start"' + (detail.canStart ? '' : ' disabled') + '>شروع بازی</button>'
 			: '<span class="room__wait">برای شروع، صاحب روم باید بزند.</span>';
+		var drawButton =
+			owner && random
+				? '<button class="btn btn--ghost" id="room-draw" type="button" data-action="room-draw">قرعه‌کشی کشورها</button>'
+				: '';
 		return (
-			startButton +
+			startButton + drawButton +
 			'<span class="room__problem">' + esc(detail.startProblem || '') + '</span>' +
 			'<span class="topbar__spacer"></span>' +
 			'<button class="btn btn--ghost btn--small" type="button" data-action="room-leave">' + (owner ? 'بستن روم' : 'خروج از روم') + '</button>'
@@ -770,6 +775,29 @@ export const APP_JS_ROOMS = String.raw`
 		);
 	}
 
+	function drawCurrentRoomCountries() {
+		var code = state.roomCode;
+		if (!code) return;
+		var btn = document.getElementById('room-draw');
+		if (btn) {
+			btn.disabled = true;
+			btn.textContent = 'در حال قرعه‌کشی…';
+		}
+		api('/rooms/' + code + '/draw', { method: 'POST' }).then(
+			function (detail) {
+				toast('کشورها قرعه‌کشی شد', 'ok');
+				renderRoomPage(detail);
+			},
+			function (err) {
+				toast(errText(err), 'error');
+				if (btn) {
+					btn.disabled = false;
+					btn.textContent = 'قرعه‌کشی کشورها';
+				}
+			}
+		);
+	}
+
 	function startCurrentRoom() {
 		var code = state.roomCode;
 		if (!code) return;
@@ -811,6 +839,8 @@ export const APP_JS_ROOMS = String.raw`
 			startCurrentRoom();
 		} else if (action === 'room-leave') {
 			leaveCurrentRoom();
+		} else if (action === 'room-draw') {
+			drawCurrentRoomCountries();
 		} else if (action === 'room-chat-open') {
 			openChat();
 		} else if (action === 'room-chat-close') {
