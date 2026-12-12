@@ -1,13 +1,14 @@
 /**
- * Big provinces for a fast game. The map is cut, not named: each country is sliced
- * by wavy, uneven borders at random angles into a few parts — Iran two, Russia four —
- * and each part is named by direction from the country's centre. No rule keeps a
- * border straight, vertical or centred, and no rule makes the parts equal: a cut
- * takes somewhere between a third and two thirds of the largest part left. Cutting
- * the outline itself gives every part one clean boundary, so the map can draw the
- * division with a single faint line and leave nothing inside a part to mistake for a
- * second one. Built once per isolate, not per request.
+ * Big provinces for a fast game. The map is not sliced by a rule: every country's
+ * borders are written down by hand in `country-cuts.ts` — Iran two parts down the
+ * middle of the plateau, Russia four from the Kara Sea to the Amur — so no two
+ * countries are divided alike and no part is the mirror of its neighbour. Each
+ * border leaves the coast where the map says, wanders over the land and comes back
+ * on the other side; cutting the outline itself gives every part one clean boundary,
+ * and only the stretches of the border that lie over land are drawn, so no line runs
+ * out to sea or over a neighbouring island. Built once per isolate, not per request.
  */
+import { COUNTRY_CUTS, type Cut } from './country-cuts';
 import { MAP_COUNTRIES } from './map-countries';
 import type { ProvinceShape } from './province-data';
 
@@ -37,7 +38,7 @@ function countryArea(rings: readonly Ring[]): number {
 	return area;
 }
 
-/** How many provinces a country gets, from its size: Iran 2, Russia 4. */
+/** How many provinces a country lands in when no borders are written for it. */
 export function provinceTarget(areaKm2: number): number {
 	if (areaKm2 >= 12_000_000) return 4;
 	if (areaKm2 >= 4_000_000) return 3;
@@ -58,11 +59,6 @@ function centroidOf(rings: readonly Ring[]): [number, number] {
 	}
 	if (!count) return [0, 0];
 	return [lon / count, lat / count];
-}
-
-function distance(a: [number, number], b: [number, number]): number {
-	const dLon = (a[0] - b[0]) * Math.cos(((a[1] + b[1]) / 2) * DEG);
-	return Math.hypot(dLon, a[1] - b[1]);
 }
 
 const DIRECTION_NAMES: readonly string[] = [
@@ -98,18 +94,6 @@ function flatRing(points: readonly Point[]): number[] {
 	return ring;
 }
 
-/** Small deterministic PRNG so every isolate cuts a country the same way. */
-function makeRandom(seed: number): () => number {
-	let state = seed >>> 0;
-	return () => {
-		state = (state + 0x6d2b79f5) >>> 0;
-		let t = state;
-		t = Math.imul(t ^ (t >>> 15), t | 1);
-		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-	};
-}
-
 function hashSeed(text: string): number {
 	let hash = 2166136261;
 	for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
@@ -121,6 +105,9 @@ type Frame = { scale: number; cos: number; sin: number; ref: number };
 /** One run of an outline with the border it was closed by. */
 type Piece = { points: Point[]; seam: Point[] };
 type CutSide = { rings: Ring[]; lines: Ring[] };
+
+/** The shape of one hand-written border: how far it bows and how it turns. */
+type Border = { amp: number; bend: number; turns: number; phase: number };
 
 /**
  * Turns a lon/lat into the cut frame. Longitude is taken nearest the frame's
@@ -158,13 +145,108 @@ function insideRing(poly: readonly [number, number][], along: number, across: nu
 }
 
 /**
- * The border between two parts: a wavy arc that leaves the coastline exactly where
- * the straight cut met it and comes back at the other side. Both parts of a cut ask
- * for the same arc, so the line they share is one line, not two that nearly meet.
- * The wave has three scales, so no border is straight, vertical or like its
- * neighbour's, and it fades out at both ends; wherever the wave would leave the
- * land it is pulled back onto the straight cut, so no border runs out to sea or
- * over a neighbouring island.
+ * How far the land reaches along the cut, at one point of the crossing: the near
+ * and far edge of the outline there, or null when that point of the crossing is
+ * open water. A ring can be crossed in more than one place — Baja and the mainland
+ * at the same height — so the stretch nearest the border so far is taken, and the
+ * border keeps to the piece of land it is already on instead of leaping a bay.
+ */
+function landSpan(
+	poly: readonly [number, number][],
+	across: number,
+	near: number
+): [number, number] | null {
+	const cuts: number[] = [];
+	for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+		const xi = poly[i][0];
+		const yi = poly[i][1];
+		const xj = poly[j][0];
+		const yj = poly[j][1];
+		if (yi > across === yj > across) continue;
+		cuts.push(xi + ((xj - xi) * (across - yi)) / (yj - yi));
+	}
+	if (cuts.length < 2) return null;
+	cuts.sort((a, b) => a - b);
+	let best: [number, number] | null = null;
+	let bestGap = Number.POSITIVE_INFINITY;
+	for (let i = 0; i + 1 < cuts.length; i += 2) {
+		const span: [number, number] = [cuts[i], cuts[i + 1]];
+		const gap = near < span[0] ? span[0] - near : near > span[1] ? near - span[1] : 0;
+		if (gap < bestGap) {
+			bestGap = gap;
+			best = span;
+		}
+	}
+	return best;
+}
+
+/** True when the point lies on the land of any of these outlines, in plain degrees. */
+function onLand(rings: readonly Ring[], point: Point): boolean {
+	for (const ring of rings) {
+		const poly = ringPoints(ring);
+		let inside = false;
+		for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+			const xi = poly[i][0];
+			const yi = poly[i][1];
+			const xj = poly[j][0];
+			const yj = poly[j][1];
+			if (
+				yi > point[1] !== yj > point[1] &&
+				point[0] < ((xj - xi) * (point[1] - yi)) / (yj - yi) + xi
+			) {
+				inside = !inside;
+			}
+		}
+		if (inside) return true;
+	}
+	return false;
+}
+
+/**
+ * The border written for one cut, read into a frame: a line that leaves the coast
+ * at `from`, crosses the country and comes back at `to`. The line itself is the
+ * axis the parts are told apart by; the border's bow and waves are measured in the
+ * same frame so they can be written as fractions of the line's own length.
+ */
+function cutFrame(
+	cut: Cut,
+	centre: [number, number]
+): { frame: Frame; level: number; width: number; border: Border } | null {
+	const scale = Math.cos(centre[1] * DEG);
+	const ax = cut.from[0] * scale;
+	const ay = cut.from[1];
+	const dx = cut.to[0] * scale - ax;
+	const dy = cut.to[1] - ay;
+	const length = Math.hypot(dx, dy);
+	if (!(length > 0.001)) return null;
+	const frame: Frame = {
+		scale,
+		cos: dy / length,
+		sin: -dx / length,
+		ref: (cut.from[0] + cut.to[0]) / 2
+	};
+	const level = ax * frame.cos + ay * frame.sin;
+	const phase = ((hashSeed(`${cut.from[0]}:${cut.from[1]}:${cut.to[0]}:${cut.to[1]}`) % 997) / 997) * Math.PI * 2;
+	return {
+		frame,
+		level,
+		width: length,
+		border: {
+			amp: (cut.wave ?? 0.03) * length,
+			bend: (cut.bend ?? 0) * length,
+			turns: cut.turns ?? 1.2,
+			phase
+		}
+	};
+}
+
+/**
+ * The border between two parts: it leaves the coastline exactly where the cut met
+ * it and comes back at the other side. Both parts of a cut ask for the same border,
+ * so the line they share is one line, not two that nearly meet. The bow fades out at
+ * both ends and the waves ride on it, so no border is straight or like its
+ * neighbour's; wherever the border would leave the land it is pulled back onto the
+ * cut, so no line runs out to sea.
  */
 function borderArc(
 	from: number,
@@ -172,51 +254,62 @@ function borderArc(
 	frame: Frame,
 	level: number,
 	width: number,
-	seed: string,
+	border: Border,
 	poly: readonly [number, number][]
 ): Point[] {
 	const low = Math.min(from, to);
 	const span = Math.abs(to - from);
 	if (!(span > 0.0001)) return [];
-	const rng = makeRandom(hashSeed(`${seed}:${Math.round(low * 100)}:${Math.round(span * 100)}`));
-	const amp = width * (0.022 + 0.018 * rng());
-	const cycles = 0.9 + 0.8 * rng();
-	const phase = rng() * Math.PI * 2;
 	const wave = (t: number) => {
 		const envelope = Math.sin(Math.PI * t);
+		const turn = 2 * Math.PI * border.turns * t + border.phase;
 		return (
-			amp *
 			envelope *
-			(Math.sin(2 * Math.PI * cycles * t + phase) +
-				0.3 * Math.sin(2 * Math.PI * cycles * 2.7 * t + phase * 1.7) +
-				0.1 * Math.sin(2 * Math.PI * cycles * 6.3 * t + phase * 2.3))
+			(border.bend +
+				border.amp *
+					(Math.sin(turn) +
+						0.35 * Math.sin(2.3 * turn + 1.7) +
+						0.12 * Math.sin(5.1 * turn + 2.9)))
 		);
 	};
-	const steps = Math.max(10, Math.min(60, Math.round(span / 0.6)));
+	const steps = Math.max(10, Math.min(60, Math.round((span / Math.max(width, 0.001)) * 24) + 10));
+	const margin = width * 0.004;
 	const points: Point[] = [];
+	// Where the border meets the coast is where it stands until it reaches land again.
+	let held: [number, number] | null = [level, from];
 	for (let step = 1; step < steps; step++) {
 		const u = step / steps;
 		const t = from < to ? u : 1 - u;
 		const across = low + span * t;
-		let offset = wave(t);
-		let point = unproject(level + offset, across, frame);
-		if (!insideRing(poly, level + offset, across)) {
-			let near = 0;
-			let far = 1;
-			for (let probe = 0; probe < 8; probe++) {
-				const mid = (near + far) / 2;
-				if (insideRing(poly, level + offset * mid, across)) near = mid;
-				else far = mid;
-			}
-			offset *= near;
-			point = unproject(level + offset, across, frame);
+		// How far the land reaches along the cut at this point of the crossing: the
+		// border is held inside that reach, so it can never be drawn over water or
+		// wander onto a neighbouring island, and it can never fold back on itself.
+		const near = held ? held[0] : level;
+		const reach = landSpan(poly, across, near);
+		// The cut is over a bay, a strait, or across to another lobe of the same
+		// country. The border stays on the land it last stood on rather than leaping
+		// the water, which would draw a line over the sea and pull the sea into one
+		// of the parts; and it may only move within the land it can reach from where
+		// it stands, so it never crosses itself.
+		const reachable = !!reach && near >= reach[0] - margin && near <= reach[1] + margin;
+		if (!reach || !reachable) {
+			if (held) points.push(unproject(held[0], held[1], frame));
+			continue;
 		}
-		points.push(point);
+		const least = reach[0] + margin;
+		const most = reach[1] - margin;
+		if (least > most) {
+			if (held) points.push(unproject(held[0], held[1], frame));
+			continue;
+		}
+		const along = Math.min(most, Math.max(least, level + wave(t)));
+		held = [along, across];
+		points.push(unproject(along, across, frame));
 	}
 	return points;
 }
 
-/** Where a ring edge meets the straight cut, found by halving the edge. */
+/** Where a ring edge meets the cut, found by halving the edge. */
 function edgeCrossing(a: Point, b: Point, aBelow: boolean, frame: Frame, level: number): Point {
 	let lo = 0;
 	let hi = 1;
@@ -233,9 +326,9 @@ function edgeCrossing(a: Point, b: Point, aBelow: boolean, frame: Frame, level: 
 }
 
 /**
- * Splits one ring across a straight cut line, then closes every stretch with the
- * wavy border arc instead of the line itself. A ring can be crossed several times,
- * so every stretch that stays on one side becomes its own piece.
+ * Splits one ring across the cut, then closes every stretch with the border arc
+ * instead of the line itself. A ring can be crossed several times, so every stretch
+ * that stays on one side becomes its own piece.
  */
 function splitRing(
 	points: readonly Point[],
@@ -296,17 +389,31 @@ function frameArea(points: readonly Point[], frame: Frame): number {
 	return Math.abs(sum) / 2;
 }
 
-/** Keeps only the stretches of a border that lie over land, so no line crosses water. */
+/**
+ * Keeps only the stretches of a border that lie over land, so no line crosses water.
+ * The land tested is every outline of the part being cut, not just the one the line
+ * was drawn on: a border that wanders onto an island of the same country is still
+ * a border over land.
+ */
 function landStretches(
 	seam: readonly Point[],
-	poly: readonly [number, number][],
+	outlines: readonly (readonly [number, number][])[],
 	frame: Frame
 ): Ring[] {
 	const stretches: Ring[] = [];
 	let run: Point[] = [];
-	for (const point of seam) {
+	const overLand = (point: Point) => {
 		const [along, across] = project(point, frame);
-		if (insideRing(poly, along, across)) run.push(point);
+		return outlines.some((poly) => insideRing(poly, along, across));
+	};
+	for (const point of seam) {
+		const last = run[run.length - 1];
+		// A border that pinches at a strait has two points on the coast and water
+		// between them: the step itself is over the sea, so the stretch ends there
+		// instead of drawing a line across the water.
+		const land =
+			overLand(point) && (!last || overLand([(last[0] + point[0]) / 2, (last[1] + point[1]) / 2]));
+		if (land) run.push(point);
 		else {
 			if (run.length >= 2) stretches.push(flatRing(run));
 			run = [];
@@ -317,142 +424,121 @@ function landStretches(
 }
 
 /**
- * Cuts one group of rings in two. The angle and the height are drawn at random, and
- * a few draws are tried so the cut lands on a line that runs over land: a line
- * across a bay would leave a border drawn over open water and parts joined only by
- * sea. The best of those draws is the one used.
+ * The part a cut belongs to: the first land the border walks over, starting at its
+ * middle and stepping outwards. An island country's border can start over open
+ * water, and its middle is then no use; the land it does cross is what it divides.
  */
-function cutPiece(
-	rings: readonly Ring[],
-	rng: () => number,
-	centre: [number, number],
-	seed: string
-): [CutSide, CutSide] {
-	const outlines = rings.map((ring) => ringPoints(ring));
-	const ref = centre[0];
-	let best: {
-		frame: Frame;
-		level: number;
-		width: number;
-		score: number;
-		poly: readonly [number, number][];
-	} | null = null;
-	for (let draw = 0; draw < 12; draw++) {
-		const angle = rng() * Math.PI;
-		const frame: Frame = {
-			scale: Math.cos(centre[1] * DEG),
-			cos: Math.cos(angle),
-			sin: Math.sin(angle),
-			ref
-		};
-		let low = Infinity;
-		let high = -Infinity;
-		let acrossLow = Infinity;
-		let acrossHigh = -Infinity;
-		let poly: readonly [number, number][] = [];
-		let bodyArea = -1;
-		for (const points of outlines) {
-			const projected = points.map((point) => project(point, frame));
-			const area = frameArea(points, frame);
-			if (area > bodyArea) {
-				bodyArea = area;
-				poly = projected;
-			}
-			for (const [along, across] of projected) {
-				if (along < low) low = along;
-				if (along > high) high = along;
-				if (across < acrossLow) acrossLow = across;
-				if (across > acrossHigh) acrossHigh = across;
-			}
-		}
-		if (!(high > low)) continue;
-		const width = high - low;
-		const level = low + (0.35 + 0.3 * rng()) * width;
-		let onLand = 0;
-		const probes = 24;
-		for (let probe = 0; probe < probes; probe++) {
-			const across = acrossLow + ((acrossHigh - acrossLow) * (probe + 0.5)) / probes;
-			if (insideRing(poly, level, across)) onLand++;
-		}
-		const score = onLand / probes;
-		if (!best || score > best.score) best = { frame, level, width, score, poly };
+function anchorPart(cut: Cut, parts: readonly (readonly Ring[])[]): number {
+	const steps = 24;
+	const order: number[] = [0];
+	for (let step = 1; step <= steps; step++) order.push(-step, step);
+	for (const step of order) {
+		const t = 0.5 + step / (steps * 2);
+		if (t <= 0 || t >= 1) continue;
+		const point: Point = [
+			cut.from[0] + (cut.to[0] - cut.from[0]) * t,
+			cut.from[1] + (cut.to[1] - cut.from[1]) * t
+		];
+		const index = parts.findIndex((piece) => onLand(piece, point));
+		if (index >= 0) return index;
 	}
-	if (!best) return [{ rings: [...rings], lines: [] }, { rings: [], lines: [] }];
-	// A line that spends most of its length over water is no division at all; giving
-	// nothing back makes the caller try another line.
-	if (best.score < 0.5) return [{ rings: [...rings], lines: [] }, { rings: [], lines: [] }];
-	const { frame, level, width } = best;
-	const below: CutSide = { rings: [], lines: [] };
-	const above: CutSide = { rings: [], lines: [] };
+	return -1;
+}
+
+/**
+ * Cuts one part in two along a border written by hand. Islands and small add-ons go
+ * whole to the nearer side — cutting them would leave specks and let a border wander
+ * over a neighbouring island — and a cut that would leave a sliver instead of a part
+ * is refused, so the caller keeps the part whole.
+ */
+function cutPart(
+	rings: readonly Ring[],
+	cut: { frame: Frame; level: number; width: number; border: Border },
+	seed: string
+): [CutSide, CutSide] | null {
+	const { frame, level, width, border: shape } = cut;
+	const outlines = rings.map((ring) => ringPoints(ring));
+	const projected = outlines.map((points) => points.map((point) => project(point, frame)));
 	let totalFrame = 0;
 	for (const points of outlines) totalFrame += frameArea(points, frame);
+	if (!(totalFrame > 0)) return null;
+	const below: CutSide = { rings: [], lines: [] };
+	const above: CutSide = { rings: [], lines: [] };
 	// A cut that clips a bay can leave a speck of a piece; drawing it would show a
 	// stray line inside a part, so specks are left out.
 	const keep = totalFrame * 0.006;
-	for (const points of outlines) {
-		const poly = points.map((point) => project(point, frame));
+	let belowFrame = 0;
+	let aboveFrame = 0;
+	outlines.forEach((points, index) => {
+		const poly = projected[index];
 		// Islands and small add-ons go whole to the nearer side: cutting them would
 		// leave specks and let a border wander over a neighbouring island.
 		if (frameArea(points, frame) < totalFrame * 0.03) {
 			let sum = 0;
 			for (const pair of poly) sum += pair[0];
-			(sum / poly.length <= level ? below : above).rings.push(flatRing(points));
-			continue;
+			if (sum / poly.length <= level) {
+				below.rings.push(flatRing(points));
+				belowFrame += frameArea(points, frame);
+			} else {
+				above.rings.push(flatRing(points));
+				aboveFrame += frameArea(points, frame);
+			}
+			return;
 		}
-		const border = (from: number, to: number) => borderArc(from, to, frame, level, width, seed, poly);
-		const pieces = splitRing(points, frame, level, border);
+		const arc = (from: number, to: number) =>
+			borderArc(from, to, frame, level, width, shape, poly);
+		const pieces = splitRing(points, frame, level, arc);
 		for (const piece of pieces.below) {
-			if (frameArea(piece.points, frame) < keep) continue;
+			const size = frameArea(piece.points, frame);
+			if (size < keep) continue;
 			below.rings.push(flatRing(piece.points));
-			below.lines.push(...landStretches(piece.seam, poly, frame));
+			below.lines.push(...landStretches(piece.seam, projected, frame));
+			belowFrame += size;
 		}
 		for (const piece of pieces.above) {
-			if (frameArea(piece.points, frame) < keep) continue;
+			const size = frameArea(piece.points, frame);
+			if (size < keep) continue;
 			above.rings.push(flatRing(piece.points));
-			above.lines.push(...landStretches(piece.seam, poly, frame));
+			above.lines.push(...landStretches(piece.seam, projected, frame));
+			aboveFrame += size;
 		}
-	}
+	});
+	// A border that leaves one side with less than a sixth of the part is not a
+	// division but a shaving; the part stays whole instead.
+	if (belowFrame < totalFrame * 0.15 || aboveFrame < totalFrame * 0.15) return null;
 	return [below, above];
 }
 
 /**
- * Cuts a country into parts with wavy lines at random angles. Each cut takes the
- * largest part and splits it somewhere between a third and two thirds of its
- * width, so parts differ in size the way drawn borders do; no rule puts the line
- * straight, vertical or through the middle.
+ * Cuts a country along the borders written for it, one after another. Each border is
+ * applied to the part it crosses first, so the order written in `COUNTRY_CUTS` is the
+ * order the map is drawn in: Russia's first line separates Europe from Siberia, and
+ * the next two divide what is left.
  */
 function splitCountry(
 	rings: readonly Ring[],
-	target: number,
-	centre: [number, number],
-	seedText: string
+	countryId: string,
+	centre: [number, number]
 ): ProvinceShape[] {
 	const whole: ProvinceShape = { name: 'استان یکپارچه', rings: [...rings] };
-	const total = countryArea(rings);
-	if (target <= 1 || total <= 0) return [whole];
-	const rng = makeRandom(hashSeed(seedText));
-	const pieces: Ring[][] = [[...rings]];
+	const cuts = COUNTRY_CUTS[countryId];
+	if (!cuts?.length) return [whole];
+	if (!(countryArea(rings) > 0)) return [whole];
+	const parts: Ring[][] = [[...rings]];
 	const lines: Ring[][] = [[]];
-	let tries = 0;
-	while (pieces.length < target && tries < target * 6) {
-		tries++;
-		let at = 0;
-		let biggest = -1;
-		for (let i = 0; i < pieces.length; i++) {
-			const size = countryArea(pieces[i]);
-			if (size > biggest) {
-				biggest = size;
-				at = i;
-			}
-		}
-		const [one, other] = cutPiece(pieces[at], rng, centre, `${seedText}:${tries}`);
-		if (countryArea(one.rings) < total * 0.05 || countryArea(other.rings) < total * 0.05) continue;
-		pieces.splice(at, 1, one.rings, other.rings);
-		lines.splice(at, 1, one.lines, other.lines);
+	for (const cut of cuts) {
+		const built = cutFrame(cut, centre);
+		if (!built) continue;
+		const index = anchorPart(cut, parts);
+		if (index < 0) continue;
+		const result = cutPart(parts[index], built, `${countryId}:${index}`);
+		if (!result) continue;
+		parts.splice(index, 1, result[0].rings, result[1].rings);
+		lines.splice(index, 1, result[0].lines, result[1].lines);
 	}
-	if (pieces.length < 2) return [whole];
+	if (parts.length < 2) return [whole];
 	const used = new Map<string, number>();
-	const parts = pieces.map((piece, index) => {
+	return parts.map((piece, index) => {
 		const part: ProvinceShape = {
 			name: directionName(centre, centroidOf(piece)),
 			rings: piece,
@@ -463,22 +549,14 @@ function splitCountry(
 		if (seen > 0) part.name = `${part.name} ${seen + 1}`;
 		return part;
 	});
-	return parts;
 }
-
 
 function build(): Record<string, readonly ProvinceShape[]> {
 	const grouped: Record<string, readonly ProvinceShape[]> = {};
 	for (const countryId of Object.keys(MAP_COUNTRIES)) {
 		const outlines = MAP_COUNTRIES[countryId];
 		if (!outlines.length) continue;
-		const centre = centroidOf(outlines);
-		grouped[countryId] = splitCountry(
-			outlines,
-			provinceTarget(countryArea(outlines)),
-			centre,
-			countryId
-		);
+		grouped[countryId] = splitCountry(outlines, countryId, centroidOf(outlines));
 	}
 	return grouped;
 }
