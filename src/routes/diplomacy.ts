@@ -5,6 +5,7 @@
  */
 
 import { requirePlayer } from '../auth';
+import type { PlayerRow } from '../db';
 import { TREATY_KINDS, type TreatyKind } from '../config';
 import { badRequest } from '../http/errors';
 import { idempotent } from '../http/idempotency';
@@ -39,31 +40,35 @@ const RESOLUTION_KINDS = ['sanction', 'ceasefire', 'condemn', 'aid', 'expel'];
 
 const now = () => Math.floor(Date.now() / 1000);
 
+export async function diplomacyDesk(db: D1Database, player: PlayerRow, now_: number): Promise<Record<string, unknown>> {
+	const capital = await capitalProfile(db, player);
+	if (!capital) throw badRequest('You hold no country, so you have no diplomacy');
+
+	const { results: relations } = await db
+		.prepare('SELECT * FROM diplomacy_relations WHERE observer_id = ? ORDER BY trust DESC')
+		.bind(capital.countryId)
+		.all();
+
+	return {
+		country: capital.countryId,
+		worldStanding: player.world_standing,
+		warWith: await warWith(db, capital.countryId),
+		relations,
+		treaties: await treatiesOf(db, capital.countryId),
+		sanctionsOnUs: await listSanctions(db, capital.countryId),
+		sanctionsByUs: (await listSanctions(db)).filter((sanction) => sanction.imposed_by === capital.countryId),
+		resolutions: await listResolutions(db, true),
+		networks: await runNetworks(db, player, now_),
+	};
+}
+
 export function registerDiplomacyRoutes(router: Router): void {
 	// The whole picture from one player's seat: relations of their capital,
 	// treaties, sanctions, open resolutions, networks and world standing.
 	router.get('/api/diplomacy', async (c) => {
 		const player = await requirePlayer(c);
 		const now_ = now();
-		const capital = await capitalProfile(c.env.DB, player);
-		if (!capital) throw badRequest('You hold no country, so you have no diplomacy');
-
-		const { results: relations } = await c.env.DB
-			.prepare('SELECT * FROM diplomacy_relations WHERE observer_id = ? ORDER BY trust DESC')
-			.bind(capital.countryId)
-			.all();
-
-		return json({
-			country: capital.countryId,
-			worldStanding: player.world_standing,
-			warWith: await warWith(c.env.DB, capital.countryId),
-			relations,
-			treaties: await treatiesOf(c.env.DB, capital.countryId),
-			sanctionsOnUs: await listSanctions(c.env.DB, capital.countryId),
-			sanctionsByUs: (await listSanctions(c.env.DB)).filter((sanction) => sanction.imposed_by === capital.countryId),
-			resolutions: await listResolutions(c.env.DB, true),
-			networks: await runNetworks(c.env.DB, player, now_),
-		});
+		return json(await diplomacyDesk(c.env.DB, player, now_));
 	});
 
 	// What country A thinks of country B.

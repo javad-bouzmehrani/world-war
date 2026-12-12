@@ -821,6 +821,30 @@ treasury cannot pay.
 
 ## Statecraft: parliament, alliances, blackmail, cyber
 
+### `GET /api/dashboard`
+
+The whole state tab in one request, so opening it costs one quota unit instead of eleven: the
+parliament, the alliances, the blackmail desk, the cyber menu, diplomacy, the bank, the market, the
+people and the tax preview, under those keys. Blocks the player cannot see (no capital, no diplomacy,
+a loan desk that fails) come back as `null` instead of failing the whole response.
+
+```json
+{
+  "parliament": { "countryId": "iran", "seatsTotal": 100, "parties": [] },
+  "blocs": { "blocs": [], "mine": null },
+  "demands": { "…": "demandDesk" },
+  "cyber": { "operations": [{ "id": "…", "titleFa": "…", "chance": 0.4, "cost": 12 }] },
+  "diplomacy": { "country": "iran", "worldStanding": 0, "relations": [] },
+  "bank": { "money": 750000000, "debt": 0 },
+  "market": { "inflationBp": 150, "items": [] },
+  "people": { "population": 123217342, "happiness": 44 },
+  "tax": { "…": "taxPreview" }
+}
+```
+
+Each block is the body its own endpoint returns, so `GET /api/parliament`, `/api/bank`, `/api/people`
+and the rest still answer exactly the same and can be used on their own.
+
 ### `GET /api/parliament` or `GET /api/parliament/:countryId`
 
 The chamber: parties and their seats (always 100), the mood, the laws on the books, and the laws

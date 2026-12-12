@@ -1967,15 +1967,17 @@ export const APP_JS_VIEWS = String.raw`
 		return Promise.all([
 			state.countries ? Promise.resolve() : fetchCountries(),
 			state.me ? Promise.resolve() : fetchMe().catch(function () {}),
-			api('/parliament').then(function (data) { state.parliament = data; }),
-			api('/blocs').then(function (data) { state.blocs = data; }),
-			api('/demands').then(function (data) { state.demands = data; }),
-			api('/cyber').then(function (data) { state.cyberOps = data.operations || []; }).catch(function () { state.cyberOps = []; }),
-			api('/diplomacy').then(function (data) { state.diplomacy = data; }).catch(function () { state.diplomacy = null; }),
-			api('/bank').then(function (data) { state.bank = data; }).catch(function () { state.bank = null; }),
-			api('/market').then(function (data) { state.marketQuotes = data; }).catch(function () { state.marketQuotes = null; }),
-			api('/people').then(function (data) { state.people = data; }).catch(function () { state.people = null; }),
-			fetchTaxPreview().catch(function () { state.taxPreview = null; })
+			api('/dashboard').then(function (data) {
+				state.parliament = data.parliament;
+				state.blocs = data.blocs;
+				state.demands = data.demands;
+				state.cyberOps = (data.cyber && data.cyber.operations) || [];
+				state.diplomacy = data.diplomacy || null;
+				state.bank = data.bank || null;
+				state.marketQuotes = data.market || null;
+				state.people = data.people || null;
+				state.taxPreview = data.tax || null;
+			})
 		]).then(function () {
 			if (!state.economy) state.economy = {};
 			state.economy.bank = state.bank || {};

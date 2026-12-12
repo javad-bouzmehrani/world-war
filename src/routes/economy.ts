@@ -5,6 +5,7 @@
 
 import { requirePlayer } from '../auth';
 import { TAX_RATE_MAX_CENTS } from '../config';
+import type { PlayerRow } from '../db';
 import { json } from '../http/responses';
 import type { Router } from '../http/router';
 import { intField, requireObject } from '../http/validate';
@@ -14,15 +15,28 @@ import { marketQuotes } from '../services/market';
 import { buildPlayerView } from '../services/players';
 import { taxPreview } from '../services/taxes';
 
+export async function bankDesk(db: D1Database, player: PlayerRow, now: number): Promise<Record<string, unknown>> {
+	const accrued = await accrueIncome(db, player, now);
+	const status = await loanStatus(db, accrued.debt, accrued.incomePerDay);
+	return { ...status, money: accrued.player.money };
+}
+
+export function taxDesk(
+	db: D1Database,
+	player: PlayerRow,
+	cents: number,
+	now: number,
+): ReturnType<typeof taxPreview> {
+	return taxPreview(db, player, cents, now);
+}
+
 export function registerEconomyRoutes(router: Router): void {
 	router.get('/api/market', async (c) => json(await marketQuotes(c.env.DB, Math.floor(Date.now() / 1000))));
 
 	router.get('/api/bank', async (c) => {
 		const player = await requirePlayer(c);
 		const now = Math.floor(Date.now() / 1000);
-		const accrued = await accrueIncome(c.env.DB, player, now);
-		const status = await loanStatus(c.env.DB, accrued.debt, accrued.incomePerDay);
-		return json({ ...status, money: accrued.player.money });
+		return json(await bankDesk(c.env.DB, player, now));
 	});
 
 	router.post('/api/bank/borrow', async (c) => {
@@ -53,7 +67,7 @@ export function registerEconomyRoutes(router: Router): void {
 		const raw = c.url.searchParams.get('cents');
 		const asked = raw === null ? NaN : Number(raw);
 		const cents = Number.isFinite(asked) ? asked : player.tax_rate_cents;
-		return json(await taxPreview(c.env.DB, player, cents, now));
+		return json(await taxDesk(c.env.DB, player, cents, now));
 	});
 
 	router.post('/api/policy/tax', async (c) => {

@@ -5,6 +5,7 @@
 
 import { requirePlayer } from '../auth';
 import { CYBER_OPERATION_COST } from '../config';
+import type { PlayerRow } from '../db';
 import { idempotent } from '../http/idempotency';
 import { json } from '../http/responses';
 import type { Router } from '../http/router';
@@ -30,17 +31,32 @@ import {
 	tributesOf,
 } from '../services/statecraft';
 
+/** The cyber menu: what each operation costs and how often it lands. */
+export function cyberDesk(): {
+	operations: { id: keyof typeof CYBER_KINDS; titleFa: string; chance: number; cost: number }[];
+} {
+	return {
+		operations: (Object.keys(CYBER_KINDS) as (keyof typeof CYBER_KINDS)[]).map((kind) => ({
+			id: kind,
+			titleFa: CYBER_KINDS[kind].titleFa,
+			chance: CYBER_KINDS[kind].chance,
+			cost: CYBER_OPERATION_COST[kind] ?? 0,
+		})),
+	};
+}
+
+export function blocsDesk(db: D1Database): Promise<{ blocs: unknown; mine: null }> {
+	return blocsView(db).then((blocs) => ({ blocs, mine: null }));
+}
+
+export function demandsDesk(db: D1Database, player: PlayerRow, now: number): Promise<Record<string, unknown>> {
+	return demandDesk(db, player, now).then(async (desk) => ({ ...desk, tributes: await tributesOf(db, player) }));
+}
+
 export function registerStatecraftRoutes(router: Router): void {
 	router.get('/api/cyber', async (c) => {
 		await requirePlayer(c);
-		return json({
-			operations: (Object.keys(CYBER_KINDS) as (keyof typeof CYBER_KINDS)[]).map((kind) => ({
-				id: kind,
-				titleFa: CYBER_KINDS[kind].titleFa,
-				chance: CYBER_KINDS[kind].chance,
-				cost: CYBER_OPERATION_COST[kind] ?? 0,
-			})),
-		});
+		return json(cyberDesk());
 	});
 
 	router.get('/api/parliament', async (c) => {
@@ -79,8 +95,7 @@ export function registerStatecraftRoutes(router: Router): void {
 
 	router.get('/api/blocs', async (c) => {
 		await requirePlayer(c);
-		const blocs = await blocsView(c.env.DB);
-		return json({ blocs, mine: null });
+		return json(await blocsDesk(c.env.DB));
 	});
 
 	router.post('/api/blocs', async (c) => {
@@ -119,7 +134,7 @@ export function registerStatecraftRoutes(router: Router): void {
 	router.get('/api/demands', async (c) => {
 		const player = await requirePlayer(c);
 		const now = Math.floor(Date.now() / 1000);
-		return json({ ...(await demandDesk(c.env.DB, player, now)), tributes: await tributesOf(c.env.DB, player) });
+		return json(await demandsDesk(c.env.DB, player, now));
 	});
 
 	router.post('/api/demands', async (c) => {
