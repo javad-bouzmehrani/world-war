@@ -38,6 +38,23 @@ describe('relations and treaties', () => {
 		expect((await api('/api/diplomacy/relations/iran/japan')).body.trust).toBe(10);
 	});
 
+	it('shows the trust the other powers hold on the main screen', async () => {
+		const iran = await join('Ali', 'iran');
+		await join('Sara', 'japan');
+
+		expect((await api('/api/me', { token: iran.token })).body.trust).toBe(0);
+
+		await api('/api/diplomacy/treaties', {
+			method: 'POST',
+			token: iran.token,
+			body: { kind: 'non-aggression', targetId: 'japan' },
+		});
+
+		const after = await api('/api/me', { token: iran.token });
+		expect(after.body.trust).toBe(10);
+		expect(after.body.trustTies).toBe(1);
+	});
+
 	it('refuses a defense pact with a country it does not trust', async () => {
 		const iran = await join('Ali', 'iran');
 		await join('Sara', 'brazil');

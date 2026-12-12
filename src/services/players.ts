@@ -143,6 +143,9 @@ export interface PlayerView {
 	tributes: { payerId: string; receiverId: string; perDay: number; remainingDays: number }[];
 	/** The warehouse: silos built, how many airframes they hold, and how many you own. */
 	storage: { silos: number; capacity: number; missiles: number };
+	/** How the other powers rate this player: mean trust over their ties, and ties count. */
+	trust: number;
+	trustTies: number;
 	/** The server's clock when this view was built: the client flies missiles by it. */
 	now: number;
 }
@@ -180,6 +183,10 @@ export async function buildPlayerView(db: D1Database, player: PlayerRow, now: nu
 	const capitalId = accrued.player.capital_country_id ?? countries[0]?.id ?? null;
 	const capitalRow = countries.find((country) => country.id === capitalId) ?? null;
 	const capitalProfile = capitalId ? profiles.get(capitalId) : undefined;
+	const standing = await trustOf(
+		db,
+		countries.map((country) => country.id),
+	);
 
 	return {
 		id: accrued.player.id,
@@ -238,6 +245,8 @@ export async function buildPlayerView(db: D1Database, player: PlayerRow, now: nu
 		},
 		tributes: await tributesOf(db, accrued.player),
 		storage: await storageOf(db, accrued.player.id),
+		trust: standing.trust,
+		trustTies: standing.trustTies,
 		now,
 	};
 }
@@ -259,6 +268,19 @@ async function storageOf(
 		.bind(playerId)
 		.first<{ n: number }>();
 	return { silos: silos?.silos ?? 0, capacity: silos?.capacity ?? 0, missiles: missiles?.n ?? 0 };
+}
+
+/** Mean trust the other powers hold towards this player, over the ties they have. */
+async function trustOf(db: D1Database, countryIds: string[]): Promise<{ trust: number; trustTies: number }> {
+	if (!countryIds.length) return { trust: 0, trustTies: 0 };
+	const marks = countryIds.map(() => '?').join(', ');
+	const row = await db
+		.prepare(
+			`SELECT AVG(trust) AS mean, COUNT(*) AS ties FROM diplomacy_relations WHERE observer_id IN (${marks}) AND subject_id NOT IN (${marks})`,
+		)
+		.bind(...countryIds, ...countryIds)
+		.first<{ mean: number | null; ties: number }>();
+	return { trust: Math.round(row?.mean ?? 0), trustTies: row?.ties ?? 0 };
 }
 
 /**

@@ -472,6 +472,8 @@ select.input { appearance: none; padding-inline-end: var(--s6); }
 .hud__label { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 600; color: var(--faint); letter-spacing: 0.2px; }
 .hud__value { font-size: var(--fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
 .hud__rate { font-size: 10px; font-weight: 600; color: var(--ok); font-variant-numeric: tabular-nums; }
+.hud__trust { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hud__trust::before { content: "· "; }
 .wallet__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 
 .main { position: relative; z-index: 1; width: 100%; max-width: 1180px; margin-inline: auto; padding: var(--s4) var(--s4) calc(var(--nav-h) + var(--s6) + env(safe-area-inset-bottom)); }

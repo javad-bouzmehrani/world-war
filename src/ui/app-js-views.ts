@@ -119,8 +119,10 @@ export const APP_JS_VIEWS = String.raw`
 			'<div class="hero">' +
 			'<span class="eyebrow">خزانه تو</span>' +
 			'<div class="hero__money" data-live-money aria-live="off">—</div>' +
-			'<p class="hero__line"><span class="live-dot" aria-hidden="true"></span><span>درآمد زنده از معدن‌ها</span>' +
-			'<span aria-hidden="true">·</span><span>روزی <b class="num">' + esc(money(me.incomePerDay)) + '</b></span></p>' +
+			'<p class="hero__line"><span class="live-dot" aria-hidden="true"></span><span>درآمد زنده هر ساعت</span>' +
+			'<b class="num">' + esc(money(hourlyIncome(me))) + '</b>' +
+			'<span aria-hidden="true">·</span><span>اعتماد <b class="num">' + fmt.format(me.trust || 0) + '</b></span>' +
+			'</p>' +
 			'<div class="hero__actions">' +
 			'<button class="btn btn--primary" type="button" data-go="map">حمله به یک کشور</button>' +
 			'<button class="btn btn--ghost" type="button" data-go="shop">خرید معدن و موشک</button>' +

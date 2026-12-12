@@ -37,7 +37,7 @@ ${style}
 	<span class="topbar__spacer"></span>
 	<div class="hud" id="wallet" hidden>
 		<div class="hud__money">
-			<span class="hud__label"><span class="wallet__dot" aria-hidden="true"></span>خزانه</span>
+			<span class="hud__label"><span class="wallet__dot" aria-hidden="true"></span>خزانه<span class="hud__trust" id="hud-trust" hidden></span></span>
 			<span class="hud__value num" data-live-money aria-label="موجودی">—</span>
 		</div>
 		<span class="hud__rate num" id="hud-rate" hidden></span>

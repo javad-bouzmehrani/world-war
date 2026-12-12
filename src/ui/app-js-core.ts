@@ -226,8 +226,18 @@ export const APP_JS_CORE = String.raw`
 
 	function currentMoney() {
 		if (!state.me) return 0;
-		var rate = (state.me.incomePerDay || 0) / DAY_SECONDS;
-		return state.moneyBase + rate * Math.max(0, serverNow() - state.moneyAt);
+		var rate = netPerDay(state.me) / DAY_SECONDS;
+		return Math.max(0, state.moneyBase + rate * Math.max(0, serverNow() - state.moneyAt));
+	}
+
+	/** What the treasury actually gains in a day, after upkeep and interest. */
+	function netPerDay(me) {
+		if (!me) return 0;
+		return typeof me.netPerDay === 'number' ? me.netPerDay : me.incomePerDay || 0;
+	}
+
+	function hourlyIncome(me) {
+		return Math.round(netPerDay(me) / 24);
 	}
 
 	function syncClock(me) {
@@ -239,10 +249,15 @@ export const APP_JS_CORE = String.raw`
 		paintClock();
 		var rate = document.getElementById('hud-rate');
 		if (rate) {
-			var daily = me.incomePerDay || 0;
-			rate.hidden = !daily;
-			rate.textContent = daily ? 'روزی ' + money(daily) : '';
+			var hourly = hourlyIncome(me);
+			rate.hidden = !hourly;
+			rate.textContent = hourly ? 'ساعتی ' + money(hourly) : '';
 		}
+		var trust = document.getElementById('hud-trust');
+		if (trust) {
+			var mark = typeof me.trust === 'number' ? me.trust : null;
+			trust.hidden = mark === null;
+			trust.textContent = mark === null ? '' : 'اعتماد ' + fmt.format(mark);		}
 	}
 
 	function paintMoney() {

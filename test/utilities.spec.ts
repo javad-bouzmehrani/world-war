@@ -30,7 +30,9 @@ describe('the water, power and gas network', () => {
 		expect(bought.body.spent).toBeGreaterThan(0);
 
 		const after = await me(player.token);
-		expect(after.body.money).toBe(before.body.money - bought.body.spent);
+		// The clock runs between the two reads: a second of income may land on top.
+		const drift = before.body.money - bought.body.spent - after.body.money;
+		expect(Math.abs(drift)).toBeLessThanOrEqual(10_000);
 		expect(after.body.utilityIncomePerDay).toBeGreaterThan(0);
 		expect(after.body.utilities.mood).toBeGreaterThan(0);
 		expect(after.body.incomePerDay).toBeGreaterThan(before.body.incomePerDay);
