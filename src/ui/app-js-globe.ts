@@ -37,6 +37,7 @@ var DEG = Math.PI / 180;
 var HORIZON = 0.02;
 var ZOOM_MIN = 1;
 var ZOOM_MAX = 5;
+var PART_TONE = 'rgba(255,255,255,0.1)';
 
 var ALPHA64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-';
 
@@ -146,43 +147,7 @@ function drawSphere(ctx) {
 	ctx.fill();
 }
 
-function drawCountries(ctx) {
-	var shapes = GLOBE.shapes;
-	if (!shapes) return;
-	for (var id in shapes) {
-		var country = STATE.byId[id];
-		var rings = shapes[id];
-		ctx.beginPath();
-		for (var r = 0; r < rings.length; r++) {
-			var ring = rings[r];
-			for (var i = 0; i < ring.length; i += 2) {
-				var point = project(ring[i], ring[i + 1]);
-				if (i === 0) ctx.moveTo(point[0], point[1]);
-				else ctx.lineTo(point[0], point[1]);
-			}
-			ctx.closePath();
-		}
-		ctx.fillStyle = GLOBE.fills[id] || colourOf(country);
-		ctx.fill('evenodd');
-		ctx.lineWidth = 0.8;
-		ctx.strokeStyle = 'rgba(190,220,255,0.32)';
-		ctx.stroke();
-	}
-	drawSelection(ctx);
-}
-
-/**
- * The tapped part, marked with a soft white rim and nothing else: no fill change,
- * no colour shift. The rim fades in and out with the glow value, so a tap reads
- * as a quiet acknowledgement rather than a highlight.
- */
-function drawSelection(ctx) {
-	var chosen = GLOBE.selected;
-	if (!chosen || GLOBE.glow <= 0.02) return;
-	var list = GLOBE.provinceRings && GLOBE.provinceRings[chosen.country];
-	var rings = list && list[chosen.index];
-	if (!rings) return;
-	var glow = GLOBE.glow;
+function pathRings(ctx, rings) {
 	ctx.beginPath();
 	for (var r = 0; r < rings.length; r++) {
 		var ring = rings[r];
@@ -193,15 +158,62 @@ function drawSelection(ctx) {
 		}
 		ctx.closePath();
 	}
+}
+
+function drawCountries(ctx) {
+	var shapes = GLOBE.shapes;
+	if (!shapes) return;
+	var groups = GLOBE.provinceRings;
+	for (var id in shapes) {
+		var country = STATE.byId[id];
+		var fill = GLOBE.fills[id] || colourOf(country);
+		pathRings(ctx, shapes[id]);
+		ctx.fillStyle = fill;
+		ctx.fill('nonzero');
+		// Painting the seam in the same colour keeps the hundreds of rings that
+		// make up one country from reading as separate pieces.
+		ctx.strokeStyle = fill;
+		ctx.lineWidth = 1;
+		ctx.stroke();
+		var list = groups && groups[id];
+		if (list && list.length > 1) {
+			// A country cut into parts shows which part is which by tone, with no
+			// lines inside the country: every second part is a shade lighter.
+			for (var p = 1; p < list.length; p += 2) {
+				pathRings(ctx, list[p]);
+				ctx.fillStyle = PART_TONE;
+				ctx.fill('nonzero');
+				ctx.strokeStyle = PART_TONE;
+				ctx.stroke();
+			}
+		}
+		pathRings(ctx, shapes[id]);
+		ctx.lineWidth = 0.8;
+		ctx.strokeStyle = 'rgba(190,220,255,0.32)';
+		ctx.stroke();
+	}
+	drawSelection(ctx);
+}
+
+/**
+ * The tapped part, marked with a soft white rim and nothing else: no fill change,
+ * no colour shift. The rim is the halo of the part's own silhouette, so the seams
+ * inside it stay quiet and only the outer edge turns white; it fades in and out
+ * with the glow value, so a tap reads as a quiet acknowledgement.
+ */
+function drawSelection(ctx) {
+	var chosen = GLOBE.selected;
+	if (!chosen || GLOBE.glow <= 0.02) return;
+	var list = GLOBE.provinceRings && GLOBE.provinceRings[chosen.country];
+	var rings = list && list[chosen.index];
+	if (!rings) return;
+	var glow = GLOBE.glow;
+	pathRings(ctx, rings);
 	ctx.save();
-	ctx.lineJoin = 'round';
-	ctx.fillStyle = 'rgba(255,255,255,' + 0.06 * glow + ')';
-	ctx.fill('evenodd');
-	ctx.shadowColor = 'rgba(255,255,255,' + 0.5 * glow + ')';
-	ctx.shadowBlur = 20 * glow;
-	ctx.lineWidth = 2;
-	ctx.strokeStyle = 'rgba(255,255,255,' + 0.9 * glow + ')';
-	ctx.stroke();
+	ctx.fillStyle = 'rgba(255,255,255,' + 0.05 * glow + ')';
+	ctx.shadowColor = 'rgba(255,255,255,' + 0.62 * glow + ')';
+	ctx.shadowBlur = 22 * glow;
+	ctx.fill('nonzero');
 	ctx.restore();
 }
 
