@@ -1314,6 +1314,27 @@ export const APP_JS_VIEWS = String.raw`
 		if (!list.length) {
 			return '<div class="globe3d globe3d--empty"><p class="muted">اول کشور هدف را انتخاب کن تا استان‌هایش روی کره بیاید.</p></div>';
 		}
+		// A real map of the country's own provinces when the globe data is loaded:
+		// the ball below is the fallback while it is still arriving.
+		var map = globeCountryMapSvg(state.warForm.country, state.warForm.province);
+		if (map) {
+			var mapChips = list
+				.map(function (province) {
+					var picked = state.warForm.province === province.id;
+					return (
+						'<button class="chip chip--pick' + (picked ? ' is-picked' : '') + '" type="button" data-action="pick-province" ' +
+						'data-province="' + esc(province.id) + '">' + esc(province.nameFa) + '</button>'
+					);
+				})
+				.join('');
+			var mapChosen = list.filter(function (province) { return province.id === state.warForm.province; })[0];
+			return (
+				'<div class="pmap">' + map + '</div>' +
+				'<p class="small muted">روی خشکی همان استانی که می‌خواهی بزن؛ فهرست زیر هم راه دوم است.</p>' +
+				'<div class="globe3d__legend">' + mapChips + '</div>' +
+				(mapChosen ? '<p class="muted">استان انتخاب‌شده: <strong>' + esc(mapChosen.nameFa) + '</strong></p>' : '')
+			);
+		}
 		var spin = Number(state.globeSpin) || 0;
 		var count = list.length;
 		var pins = list
@@ -1489,6 +1510,18 @@ export const APP_JS_VIEWS = String.raw`
 			'<div class="screen-head"><div><h1>حمله زمینی</h1><p>استان‌ها، زیرساخت، حمله زمینی و گزارش‌ها.</p></div></div>' +
 			seg + warMissilesHtml() + (state.warTab === 'reports' ? '<div id="war-reports"></div>' : warFrontBody());
 		if (state.warTab === 'reports') renderBattles(document.getElementById('war-reports'));
+		// Reaching the war desk before the map tab leaves the outline data unfetched.
+		if (
+			state.warTab !== 'reports' &&
+			(state.provincePicker || []).length &&
+			state.warMapTried !== (state.warForm.country || '') &&
+			!globeCountryMapSvg(state.warForm.country, state.warForm.province)
+		) {
+			state.warMapTried = state.warForm.country || '';
+			globeMapWarm(function () {
+				if (state.tab === 'war') renderWar();
+			});
+		}
 		if (state.warTimer) window.clearInterval(state.warTimer);
 		if ((state.missiles || []).length) state.warTimer = window.setInterval(paintWarArrivals, 1000);
 	}

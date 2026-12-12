@@ -764,6 +764,62 @@ select.input { appearance: none; padding-inline-end: var(--s6); }
 
 .chip--pick.is-picked { background: rgba(255, 209, 102, 0.18); color: #ffe6a8; }
 
+/* The target country's real provinces on the war desk: every region is a button. */
+.pmap {
+	margin: var(--s4) 0 var(--s3);
+	padding: var(--s2);
+	border-radius: var(--r4);
+	background: radial-gradient(circle at 50% 20%, rgba(90, 150, 255, 0.10), transparent 70%), rgba(8, 16, 30, 0.55);
+}
+
+.pmap__svg { display: block; width: 100%; height: auto; max-height: 340px; }
+
+.pmap__prov path {
+	fill: rgba(120, 170, 255, 0.16);
+	stroke: rgba(150, 200, 255, 0.55);
+	stroke-width: 0.7;
+	stroke-linejoin: round;
+	cursor: pointer;
+	transition: fill 120ms ease-out;
+}
+
+.pmap__prov:hover path { fill: rgba(140, 190, 255, 0.30); }
+
+.pmap__prov.is-picked path {
+	fill: rgba(255, 209, 102, 0.42);
+	stroke: #ffd166;
+	stroke-width: 1.2;
+}
+
+.pmap__dot {
+	fill: rgba(120, 170, 255, 0.35);
+	stroke: rgba(150, 200, 255, 0.8);
+	stroke-width: 1;
+	cursor: pointer;
+}
+
+.pmap__prov.is-picked .pmap__dot { fill: rgba(255, 209, 102, 0.85); }
+
+.pmap__prov text {
+	fill: #dbe8ff;
+	font-size: 7px;
+	text-anchor: middle;
+	dominant-baseline: middle;
+	paint-order: stroke;
+	stroke: rgba(4, 10, 20, 0.85);
+	stroke-width: 1.6px;
+	pointer-events: none;
+}
+
+.pmap__prov.is-picked text { fill: #ffe6a8; font-weight: 700; }
+
+.globe__siteprov {
+	margin-inline-start: 4px;
+	font-style: normal;
+	font-size: 9px;
+	opacity: 0.7;
+}
+
 @media (max-width: 520px) {
 	/* The game header has to hold the mark, the treasury, the rate, the clock and
 	   two buttons at 390px; stacking them by shrinking is what collided before. */

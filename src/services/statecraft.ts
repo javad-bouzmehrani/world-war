@@ -27,9 +27,11 @@ import {
 	DEMAND_MAX_DAYS,
 	DEMAND_MISSED_STANDING,
 } from '../config';
+import { baseCountryId } from '../country-ids';
 import { findCountry, findPlayer, type PlayerRow } from '../db';
 import { badRequest, conflict, insufficientFunds, notFound } from '../http/errors';
 import { declareWar } from './combat';
+import { countryGeo } from './country-geo';
 import { changeWorldStanding, relationOf, setAtWar, setTrust } from './diplomacy';
 import { peopleOf } from './people';
 import { capitalProfile, profileOfCountry, type CountryProfile } from './profiles';
@@ -1081,18 +1083,14 @@ export interface GeoPoint {
 
 export async function distanceKm(db: D1Database, fromCountryId: string, toCountryId: string): Promise<number | null> {
 	if (fromCountryId === toCountryId) return 0;
-	const { results } = await db
-		.prepare('SELECT country_id AS countryId, lat, lon FROM country_geo WHERE country_id IN (?, ?)')
-		.bind(fromCountryId, toCountryId)
-		.all<GeoPoint>();
-	const from = results.find((point) => point.countryId === fromCountryId);
-	const to = results.find((point) => point.countryId === toCountryId);
+	const from = await countryGeo(db, fromCountryId);
+	const to = await countryGeo(db, toCountryId);
 	if (!from || !to) return null;
 	return haversine(from, to);
 }
 
 /** Great-circle distance, because an army marches over a ball, not a map. */
-export function haversine(a: GeoPoint, b: GeoPoint): number {
+export function haversine(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
 	const radius = 6371;
 	const toRad = (value: number) => (value * Math.PI) / 180;
 	const dLat = toRad(b.lat - a.lat);

@@ -390,7 +390,7 @@ export const APP_CSS = String.raw`
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
-	max-width: 140px;
+	max-width: 200px;
 	border: 1px solid rgba(90, 184, 255, 0.2);
 	background: rgba(12, 26, 42, 0.7);
 	color: #dbeafe;

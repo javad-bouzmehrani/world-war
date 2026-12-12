@@ -14,9 +14,11 @@ import {
 	LAND_BORDERS,
 	type GroundModeSpec,
 } from '../config';
+import { baseCountryId } from '../country-ids';
 import { findCountry, listInventory, type PlayerRow } from '../db';
 import { badRequest, conflict, insufficientFunds, notFound } from '../http/errors';
 import { hasPort } from '../sea-route';
+import { countryGeo } from './country-geo';
 import { servicesFor } from './infrastructure';
 import { satelliteOf } from './logistics';
 import { peopleOf, mobilization } from './people';
@@ -90,16 +92,14 @@ export function travelSeconds(mode: GroundModeSpec, km: number): number {
 }
 
 async function geoOf(db: D1Database, countryId: string): Promise<{ lat: number; lon: number } | null> {
-	const row = await db
-		.prepare('SELECT lat, lon FROM country_geo WHERE country_id = ?')
-		.bind(countryId)
-		.first<{ lat: number; lon: number }>();
-	return row ?? null;
+	return countryGeo(db, countryId);
 }
 
 function borderOf(from: string, to: string): boolean {
 	// The border table is exported for freight; the same borders hold armies.
-	return (LAND_BORDERS[from] ?? []).includes(to) || (LAND_BORDERS[to] ?? []).includes(from);
+	const a = baseCountryId(from);
+	const b = baseCountryId(to);
+	return (LAND_BORDERS[a] ?? []).includes(b) || (LAND_BORDERS[b] ?? []).includes(a);
 }
 
 function tanksInInventory(inventory: { itemId: string; quantity: number }[]): number {

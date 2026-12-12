@@ -5,6 +5,7 @@ import {
 } from '../config';
 import type { PlayerRow } from '../db';
 import { badRequest, conflict, insufficientFunds, notFound } from '../http/errors';
+import { countryGeo } from './country-geo';
 
 /**
  * Missile silos. Every bought missile needs somewhere to hide: silos fill up
@@ -49,12 +50,9 @@ function siloPoint(baseLat: number, baseLon: number, seed: string): { lat: numbe
 }
 
 async function countryPoint(db: D1Database, countryId: string): Promise<{ lat: number; lon: number }> {
-	const row = await db
-		.prepare('SELECT lat, lon FROM country_geo WHERE country_id = ?')
-		.bind(countryId)
-		.first<{ lat: number; lon: number }>();
-	if (!row) throw notFound('Country geometry not found');
-	return row;
+	const point = await countryGeo(db, countryId);
+	if (!point) throw notFound('Country geometry not found');
+	return point;
 }
 
 export async function silosOfPlayer(db: D1Database, playerId: string): Promise<SiloRow[]> {

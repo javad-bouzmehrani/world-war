@@ -2,6 +2,7 @@
  * Ships go where there is water: shortest sea lane between two real ports over a
  * 0.25° land mask, found with A* and cached per country pair.
  */
+import { baseCountryId } from './country-ids';
 import { SEA_GRID_COLUMNS, SEA_GRID_ROWS, SEA_GRID_STEP, SEA_LAND_BITS } from './sea-grid';
 
 export interface GeoPoint {
@@ -52,7 +53,7 @@ export const SEA_PORTS: Readonly<Record<string, GeoPoint>> = {
 };
 
 export function hasPort(countryId: string): boolean {
-	return Object.prototype.hasOwnProperty.call(SEA_PORTS, countryId);
+	return Object.prototype.hasOwnProperty.call(SEA_PORTS, baseCountryId(countryId));
 }
 
 const rad = Math.PI / 180;

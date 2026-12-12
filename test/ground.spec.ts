@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:test';
+import { countryGeo } from '../src/services/country-geo';
 import { api, buy, join, useFreshDatabase } from './helpers';
+
+const ROOM_SAMPLE_CODE = '48213';
 
 async function firstProvince(countryId: string): Promise<string> {
 	const response = await api(`/api/countries/${countryId}/provinces`);
@@ -116,5 +119,26 @@ describe('ground offensives', () => {
 		expect(watching.body.contacts[0].countryId).toBe('');
 		expect(watching.body.contacts[0].route).toBeNull();
 		expect(watching.body.contacts[0].progress).toBeGreaterThanOrEqual(0);
+	});
+});
+
+describe('country coordinates in a room world', () => {
+	useFreshDatabase();
+
+	it('finds a room country through its base id', async () => {
+		// A room keys its copy of the map as `<code>.iraq`; the coordinate sheet
+		// only knows `iraq`, and an army route must not go missing over that.
+		const geo = await countryGeo(env.DB, `${ROOM_SAMPLE_CODE}.iraq`);
+		expect(geo?.lat).toBeCloseTo(33.3, 1);
+		expect(geo?.lon).toBeCloseTo(44.4, 1);
+	});
+
+	it('falls back to the outline for a country the sheet never listed', async () => {
+		const geo = await countryGeo(env.DB, `${ROOM_SAMPLE_CODE}.japan`);
+		expect(geo).not.toBeNull();
+		expect(geo!.lat).toBeGreaterThan(30);
+		expect(geo!.lat).toBeLessThan(46);
+		expect(geo!.lon).toBeGreaterThan(129);
+		expect(geo!.lon).toBeLessThan(146);
 	});
 });

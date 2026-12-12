@@ -30,6 +30,37 @@ export function inRing(lon: number, lat: number, ring: readonly number[]): boole
 	return inside;
 }
 
+/**
+ * The middle of a country, taken from the outline the globe draws. A room keys
+ * its countries as `48213.iran` while the coordinate sheet lists the base ids,
+ * so this is what keeps an army's route from going missing there.
+ */
+export function countryCenter(countryId: string): GeoPoint | null {
+	const rings = GLOBE_COUNTRIES[baseCountryId(countryId)] ?? [];
+	let best: { span: number; lon: number; lat: number } | null = null;
+	for (const ring of rings) {
+		let minLon = Infinity;
+		let maxLon = -Infinity;
+		let minLat = Infinity;
+		let maxLat = -Infinity;
+		for (let i = 0; i < ring.length; i += 2) {
+			minLon = Math.min(minLon, ring[i]);
+			maxLon = Math.max(maxLon, ring[i]);
+			minLat = Math.min(minLat, ring[i + 1]);
+			maxLat = Math.max(maxLat, ring[i + 1]);
+		}
+		const span = (maxLon - minLon) * (maxLat - minLat);
+		if (!best || span > best.span) {
+			best = {
+				span,
+				lon: Math.round(((minLon + maxLon) / 2) * ROUND) / ROUND,
+				lat: Math.round(((minLat + maxLat) / 2) * ROUND) / ROUND,
+			};
+		}
+	}
+	return best ? { lat: best.lat, lon: best.lon } : null;
+}
+
 /** True when the point falls inside any part of the country, islands included. */
 export function insideCountry(countryId: string, lon: number, lat: number): boolean {
 	return (GLOBE_COUNTRIES[baseCountryId(countryId)] ?? []).some((ring) => inRing(lon, lat, ring));

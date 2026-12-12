@@ -875,6 +875,193 @@ export const APP_JS_GLOBE = String.raw`
 		return shapes;
 	}
 
+	/**
+	 * Fetches what the war desk's province map is drawn from, then calls back once.
+	 * A player who opens the war tab first has neither the outlines nor the
+	 * province centres, and the map would silently stay a fallback ball.
+	 */
+	function globeMapWarm(done) {
+		if (layer.data && layer.provinceSource) {
+			done();
+			return;
+		}
+		if (globe.warm) return;
+		globe.warm = true;
+		var start = Date.now();
+		globeLayerLoad(true);
+		globeLoad().then(function () {
+			var tick = function () {
+				if ((layer.data && layer.provinceSource) || Date.now() - start > 6000) {
+					globe.warm = false;
+					done();
+					return;
+				}
+				window.setTimeout(tick, 250);
+			};
+			tick();
+		});
+	}
+
+	/**
+	 * The war desk's map of one country: its real provinces as clickable ground.
+	 * A spinning ball of pins stood here before, so Herat could sit above Kabul
+	 * and the only target was a pin the size of a fingernail; here every province
+	 * keeps the area it really covers and the whole area is the button.
+	 */
+	function globeCountryMapSvg(countryId, pickedId) {
+		var shapes = globeProvinceShapes();
+		if (!shapes || !shapes.length) return '';
+		var list = state.provincePicker || [];
+		if (!list.length) return '';
+		var spots = globeProvinceSpots();
+		if (!spots) return '';
+		var base = globeBaseId(countryId);
+		var placed = spots[countryId] || spots[base];
+		if (!placed || !placed.length) return '';
+		var own = [];
+		for (var i = 0; i < shapes.length; i += 1) {
+			if (shapes[i].country === base || shapes[i].country === countryId) own.push(shapes[i]);
+		}
+		if (!own.length) return '';
+
+		var minLon = Infinity;
+		var maxLon = -Infinity;
+		var minLat = Infinity;
+		var maxLat = -Infinity;
+		for (var s = 0; s < own.length; s += 1) {
+			for (var r = 0; r < own[s].rings.length; r += 1) {
+				var ring = own[s].rings[r];
+				for (var k = 0; k < ring.length; k += 2) {
+					if (ring[k] < minLon) minLon = ring[k];
+					if (ring[k] > maxLon) maxLon = ring[k];
+					if (ring[k + 1] < minLat) minLat = ring[k + 1];
+					if (ring[k + 1] > maxLat) maxLat = ring[k + 1];
+				}
+			}
+		}
+		if (!isFinite(minLon) || !isFinite(minLat)) return '';
+		var midLat = (minLat + maxLat) / 2;
+		var squeeze = Math.max(0.15, Math.cos(midLat));
+		var spanX = Math.max(1e-6, (maxLon - minLon) * squeeze);
+		var spanY = Math.max(1e-6, maxLat - minLat);
+		var WIDTH = 320;
+		var PAD = 4;
+		var height = Math.min(300, Math.max(110, (WIDTH * spanY) / spanX));
+
+		var px = function (lon) {
+			return PAD + (((lon - minLon) * squeeze) / spanX) * (WIDTH - PAD * 2);
+		};
+		var py = function (lat) {
+			return PAD + ((maxLat - lat) / spanY) * (height - PAD * 2);
+		};
+		var pathOf = function (shape) {
+			var d = '';
+			for (var a = 0; a < shape.rings.length; a += 1) {
+				var points = shape.rings[a];
+				for (var b = 0; b < points.length; b += 2) {
+					d += (b === 0 ? 'M' : 'L') + px(points[b]).toFixed(1) + ' ' + py(points[b + 1]).toFixed(1);
+				}
+				d += 'Z';
+			}
+			return d;
+		};
+
+		// Every real region goes to the province whose own centre is nearest, the
+		// same way the globe colours an occupied province, so the map and the ball
+		// never disagree about who holds what.
+		var chunks = {};
+		for (var p = 0; p < list.length; p += 1) chunks[list[p].id] = '';
+		for (var s2 = 0; s2 < own.length; s2 += 1) {
+			var shape = own[s2];
+			var best = null;
+			var bestGap = Infinity;
+			for (var q = 0; q < placed.length; q += 1) {
+				var at = placed[q].at;
+				var dx = Math.cos(shape.lat) * (shape.lon - at[0]);
+				var dy = shape.lat - at[1];
+				var gap = dx * dx + dy * dy;
+				if (gap < bestGap) {
+					bestGap = gap;
+					best = placed[q].province;
+				}
+			}
+			if (best && chunks[best.id] !== undefined) chunks[best.id] += pathOf(shape);
+		}
+
+		var labels = list.length <= 12;
+		var centres = list.map(function (province) {
+			var at = null;
+			for (var m = 0; m < placed.length; m += 1) {
+				if (placed[m].province.id === province.id) at = placed[m].at;
+			}
+			return at;
+		});
+		// Province names sit a few units apart in a small country, so a label is
+		// drawn only where it does not land on one already drawn; the picked and
+		// the capital always keep theirs, and every shape stays a tap target.
+		var taken = [];
+		var place = function (province, picked) {
+			if (!labels && !picked) return '';
+			var at = centres[list.indexOf(province)];
+			var x = at ? px(at[0]) : WIDTH / 2;
+			var base = at ? py(at[1]) : height / 2;
+			var fits = function (y) {
+				for (var t = 0; t < taken.length; t += 1) {
+					if (Math.abs(taken[t][0] - x) < 40 && Math.abs(taken[t][1] - y) < 8) return false;
+				}
+				return true;
+			};
+			var y = null;
+			for (var o = 0; o < 5; o += 1) {
+				var candidate = base + (o === 0 ? 0 : o % 2 ? 9 * Math.ceil(o / 2) : -9 * Math.ceil(o / 2));
+				if (fits(candidate)) {
+					y = candidate;
+					break;
+				}
+			}
+			if (y === null) {
+				// The picked province keeps its name even over a neighbour's.
+				if (!picked) return '';
+				y = base;
+			}
+			taken.push([x, y]);
+			return (
+				'<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '">' +
+				esc(province.nameFa) + (province.isCapital ? ' ★' : '') +
+				'</text>'
+			);
+		};
+		var body = '';
+		var order = list.slice().sort(function (left, right) {
+			var rank = function (province) {
+				if (province.id === pickedId) return 0;
+				return province.isCapital ? 1 : 2;
+			};
+			return rank(left) - rank(right);
+		});
+		for (var n = 0; n < order.length; n += 1) {
+			var province = order[n];
+			var picked = province.id === pickedId;
+			var spot = centres[list.indexOf(province)];
+			var name = esc(province.nameFa) + (province.isCapital ? ' ★' : '');
+			body +=
+				'<g class="pmap__prov' + (picked ? ' is-picked' : '') + '" data-action="pick-province" ' +
+				'data-province="' + esc(province.id) + '" aria-label="' + name + '">' +
+				(chunks[province.id]
+					? '<path d="' + chunks[province.id] + '"></path>'
+					: '<circle class="pmap__dot" cx="' + (spot ? px(spot[0]).toFixed(1) : WIDTH / 2) + '" cy="' +
+						(spot ? py(spot[1]).toFixed(1) : height / 2) + '" r="9"></circle>') +
+				place(province, picked) +
+				'</g>';
+		}
+		return (
+			'<svg class="pmap__svg" viewBox="0 0 ' + WIDTH + ' ' + height.toFixed(1) + '" ' +
+			'preserveAspectRatio="xMidYMid meet" role="group" aria-label="نقشهٔ استان‌ها">' +
+			body +
+			'</svg>'
+		);
+	}
+
 	function globeAssignProvinces(shapes, spots) {
 		if (layer.shapesTick === layer.loadedAt) return;
 		layer.shapesTick = layer.loadedAt;
@@ -1434,24 +1621,16 @@ export const APP_JS_GLOBE = String.raw`
 				'<span>انبار موشکی · ' + fmt.format(silo.stored) + '/' + fmt.format(silo.capacity) + '</span>' +
 				'</button>';
 		}
-		var counts = {};
-		for (var k = 0; k < sorted.length; k += 1) {
-			var key = sorted[k].kind + '|' + sorted[k].nameFa;
-			counts[key] = (counts[key] || 0) + 1;
-		}
-		var shown = {};
 		for (var j = 0; j < sorted.length; j++) {
 			var site = sorted[j];
-			// Two seeds wrote the same site twice; the list says "×2" instead of
-			// repeating the name, so the country's key points stay readable.
-			var nameKey = site.kind + '|' + site.nameFa;
-			if (shown[nameKey]) continue;
-			shown[nameKey] = true;
-			var times = counts[nameKey] > 1 ? ' ×' + counts[nameKey] : '';
+			// One chip per site: several provinces call their airport just "فرودگاه",
+			// and collapsing them into "×5" left the other four with no way in.
 			chips +=
 				'<button type="button" class="globe__site" data-action="open-site" data-site="' + esc(site.id) + '">' +
 				'<i style="background:' + (SITE_COLORS[site.kind] || '#94a3b8') + '"></i>' +
-				'<span>' + esc(site.nameFa) + times + '</span>' +
+				'<span>' + esc(site.nameFa) +
+				(site.provinceFa ? '<em class="globe__siteprov">' + esc(site.provinceFa) + '</em>' : '') +
+				'</span>' +
 				'</button>';
 		}
 		var servicesLine = '';
@@ -1670,7 +1849,9 @@ export const APP_JS_GLOBE = String.raw`
 		if (!focus || !focus.sites.length) return null;
 		var view = globeView();
 		var best = null;
-		var bestDistance = 22 * 22;
+		// A marker is about eight pixels wide on a phone, so the tap area around it
+		// is a third of a finger rather than the glyph itself.
+		var bestDistance = 30 * 30;
 		var placed = globe.sitesPlaced || [];
 		for (var i = 0; i < placed.length; i++) {
 			var site = placed[i];

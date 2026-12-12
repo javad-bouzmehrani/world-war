@@ -32,6 +32,7 @@ import type { PlayerRow } from '../db';
 import { worldOf } from '../country-ids';
 import { conflict, insufficientFunds, notFound } from '../http/errors';
 import { hasPort, seaRoute } from '../sea-route';
+import { countryGeo } from './country-geo';
 import { servicesFor } from './infrastructure';
 import { COMMODITIES, COMMODITY_BY_ID } from './industry';
 
@@ -550,10 +551,5 @@ export async function logisticsView(db: D1Database, player: PlayerRow, now: numb
 }
 
 export async function countryPoint(db: D1Database, countryId: string): Promise<GeoPoint | null> {
-	const row = await db
-		.prepare('SELECT lat, lon FROM country_geo WHERE country_id = ?')
-		.bind(countryId)
-		.first<{ lat: number; lon: number }>();
-	if (!row) return null;
-	return { lat: row.lat, lon: row.lon };
+	return countryGeo(db, countryId);
 }
