@@ -3,7 +3,9 @@
  * whole backend follows: prices, income and combat are never hard-coded elsewhere.
  */
 
-export const STARTING_MONEY = 500_000_000;
+export const STARTING_MONEY = 750_000_000;
+/** Every source of income pays this much more, so the treasury grows faster. */
+export const INCOME_BOOST_PCT = 50;
 export const INCOME_OFFLINE_CAP_SECONDS = 24 * 60 * 60;
 export const COUNTRY_MAX_INTEGRITY = 5_000;
 export const COUNTRY_REGEN_PER_DAY = 1_500;
@@ -510,7 +512,9 @@ export const BATTERY_LOSS_DAMAGE_SHARE = 0.1;
  * remembers an unprovoked war.
  */
 export const TRUST_MIN = -100;
-export const TRUST_MAX = 100;
+/** A power nobody has met yet starts fully trusted, and pacts can push it higher. */
+export const TRUST_START = 100;
+export const TRUST_MAX = 150;
 export const TRUST_DRIFT_PER_DAY = 2;
 export const TRUST_ALLY_THRESHOLD = 60;
 export const TRUST_HOSTILE_THRESHOLD = -40;

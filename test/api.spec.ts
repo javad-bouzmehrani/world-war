@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import { STARTING_MONEY } from '../src/config';
 import { api, buy, freezeIncome, join, pendingGoogleAccount, stock, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
@@ -66,12 +67,12 @@ describe('health and catalog', () => {
 });
 
 describe('signing up with a Google account', () => {
-	it('creates a player with 500M and the chosen country', async () => {
+	it('creates a player with the starting treasury and the chosen country', async () => {
 		const player = await join('Alireza', 'iran');
 
 		const me = await api('/api/me', { token: player.token });
 		expect(me.status).toBe(200);
-		expect(me.body.money).toBe(500_000_000);
+		expect(me.body.money).toBe(STARTING_MONEY);
 		// The client flies missiles by the server's clock, so the view carries it.
 		expect(Math.abs(me.body.now - Math.floor(Date.now() / 1000))).toBeLessThan(60);
 		expect(me.body.countries).toHaveLength(1);
@@ -137,7 +138,7 @@ describe('economy', () => {
 		const purchase = await buy(player.token, 'mine_gold', 1);
 		expect(purchase.status).toBe(201);
 		expect(purchase.body.cost).toBe(100_000_000);
-		expect(purchase.body.player.money).toBe(400_000_000);
+		expect(purchase.body.player.money).toBe(STARTING_MONEY - 100_000_000);
 		// The mine pays no more: it digs gold into the warehouse instead.
 		expect(purchase.body.player.mineIncomePerDay).toBe(fed.mineIncomePerDay);
 
@@ -178,13 +179,13 @@ describe('economy', () => {
 		// Twelve hours of mine income plus the capital's tax, within a second of drift.
 		const halfDay = Math.floor(me.body.incomePerDay / 2);
 		const oneSecond = Math.ceil(me.body.incomePerDay / 86_400);
-		expect(me.body.money).toBeGreaterThanOrEqual(400_000_000 + halfDay - 5_000);
-		expect(me.body.money).toBeLessThanOrEqual(400_000_000 + halfDay + oneSecond);
+		expect(me.body.money).toBeGreaterThanOrEqual(STARTING_MONEY - 100_000_000 + halfDay - 5_000);
+		expect(me.body.money).toBeLessThanOrEqual(STARTING_MONEY - 100_000_000 + halfDay + oneSecond);
 	});
 
 	it('refuses a purchase the player cannot afford', async () => {
 		const player = await join('Alireza', 'iran');
-		const purchase = await buy(player.token, 'mine_diamond', 1);
+		const purchase = await buy(player.token, 'mine_diamond', 2);
 		expect(purchase.status).toBe(402);
 		expect(purchase.body.error.code).toBe('insufficient_funds');
 	});

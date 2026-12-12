@@ -1,5 +1,5 @@
 import { hashToken, newPlayerToken } from '../auth';
-import { STARTING_MONEY, TAX_RATE_DEFAULT_CENTS } from '../config';
+import { STARTING_MONEY, TAX_RATE_DEFAULT_CENTS, TRUST_START } from '../config';
 import { findCountry, findPlayer, listInventory, type CountryRow, type PlayerRow } from '../db';
 import { conflict, notFound, unauthorized } from '../http/errors';
 import type { Effects } from './country-effects';
@@ -272,7 +272,7 @@ async function storageOf(
 
 /** Mean trust the other powers hold towards this player, over the ties they have. */
 async function trustOf(db: D1Database, countryIds: string[]): Promise<{ trust: number; trustTies: number }> {
-	if (!countryIds.length) return { trust: 0, trustTies: 0 };
+	if (!countryIds.length) return { trust: TRUST_START, trustTies: 0 };
 	const marks = countryIds.map(() => '?').join(', ');
 	const row = await db
 		.prepare(
@@ -280,7 +280,8 @@ async function trustOf(db: D1Database, countryIds: string[]): Promise<{ trust: n
 		)
 		.bind(...countryIds, ...countryIds)
 		.first<{ mean: number | null; ties: number }>();
-	return { trust: Math.round(row?.mean ?? 0), trustTies: row?.ties ?? 0 };
+	// A power nobody has met yet is trusted outright: the world starts friendly.
+	return { trust: Math.round(row?.mean ?? TRUST_START), trustTies: row?.ties ?? 0 };
 }
 
 /**

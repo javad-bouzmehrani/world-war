@@ -26,6 +26,7 @@ import {
 	TRUST_HOSTILE_THRESHOLD,
 	TRUST_MAX,
 	TRUST_MIN,
+	TRUST_START,
 	TREATY_KINDS,
 	TREATY_PROPOSAL_FEE,
 	TREATY_TERMS,
@@ -127,9 +128,9 @@ export async function relationOf(db: D1Database, observerId: string, subjectId: 
 	await db
 		.prepare(
 			`INSERT OR IGNORE INTO diplomacy_relations (observer_id, subject_id, trust, at_war, updated_at)
-			 VALUES (?, ?, 0, 0, ?)`,
+			 VALUES (?, ?, ?, 0, ?)`,
 		)
-		.bind(observerId, subjectId, now)
+		.bind(observerId, subjectId, TRUST_START, now)
 		.run();
 	const created = await db
 		.prepare('SELECT * FROM diplomacy_relations WHERE observer_id = ? AND subject_id = ?')
@@ -153,19 +154,20 @@ export async function setTrust(db: D1Database, aId: string, bId: string, trust: 
 }
 
 /**
- * Trust drifts back toward zero, and treaties that are no longer paid for lapse:
- * called from the economy heartbeat with the countries of one player.
+ * Trust drifts back toward its starting value, and treaties that are no longer
+ * paid for lapse: called from the economy heartbeat with the countries of one player.
  */
 export async function tickDiplomacy(db: D1Database, countryIds: string[], now: number): Promise<void> {
 	if (countryIds.length === 0) return;
 	const days = 1;
 	for (const countryId of countryIds) {
 		const { results: rows } = await db
-			.prepare('SELECT * FROM diplomacy_relations WHERE observer_id = ? AND trust != 0')
-			.bind(countryId)
+			.prepare('SELECT * FROM diplomacy_relations WHERE observer_id = ? AND trust != ?')
+			.bind(countryId, TRUST_START)
 			.all<RelationRow>();
 		for (const row of rows) {
-			const drift = Math.sign(0 - row.trust) * Math.min(Math.abs(row.trust), TRUST_DRIFT_PER_DAY * days);
+			const gap = TRUST_START - row.trust;
+			const drift = Math.sign(gap) * Math.min(Math.abs(gap), TRUST_DRIFT_PER_DAY * days);
 			if (drift !== 0) {
 				await db
 					.prepare('UPDATE diplomacy_relations SET trust = trust + ?, updated_at = ? WHERE observer_id = ? AND subject_id = ?')

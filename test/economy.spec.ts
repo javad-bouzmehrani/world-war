@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { UPKEEP_PER_DAY } from '../src/config';
+import { STARTING_MONEY, UPKEEP_PER_DAY } from '../src/config';
 import { api, buy, freezeIncome, join, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
@@ -59,9 +59,9 @@ describe('army salaries', () => {
 
 	it('turns an unpaid salary bill into debt instead of free units', async () => {
 		const player = await join('Ali', 'iran');
-		// 100 heavy missiles cost more a day than the country collects.
+		// 400 heavy missiles cost many times what the country collects in a day.
 		await env.DB.prepare('INSERT INTO inventory (player_id, item_id, quantity) VALUES (?, ?, ?)')
-			.bind(player.id, 'missile_3', 100)
+			.bind(player.id, 'missile_3', 400)
 			.run();
 		await env.DB.prepare('UPDATE players SET money = 0, last_income_at = ? WHERE id = ?')
 			.bind(Math.floor(Date.now() / 1000) - DAY, player.id)
@@ -71,7 +71,7 @@ describe('army salaries', () => {
 
 		expect(state.body.money).toBe(0);
 		expect(state.body.debt).toBeGreaterThan(0);
-		expect(state.body.upkeepPerDay).toBe(100 * UPKEEP_PER_DAY.missile_3);
+		expect(state.body.upkeepPerDay).toBe(400 * UPKEEP_PER_DAY.missile_3);
 	});
 });
 
@@ -83,13 +83,13 @@ describe('the World Bank', () => {
 		const loan = await api('/api/bank/borrow', { method: 'POST', token: player.token, body: { amount: 100_000_000 } });
 
 		expect(loan.status).toBe(201);
-		expect(loan.body.money).toBe(600_000_000);
+		expect(loan.body.money).toBe(STARTING_MONEY + 100_000_000);
 		expect(loan.body.debt).toBe(100_000_000);
 		expect(loan.body.rateBpPerDay).toBeGreaterThanOrEqual(30);
 		expect(loan.body.loans).toHaveLength(1);
 
 		const state = await me(player.token);
-		expect(state.body.money).toBe(600_000_000);
+		expect(state.body.money).toBe(STARTING_MONEY + 100_000_000);
 		expect(state.body.debt).toBe(100_000_000);
 		expect(state.body.creditLimit).toBeGreaterThan(0);
 	});
@@ -137,7 +137,7 @@ describe('the World Bank', () => {
 		const seconds = Math.ceil((Date.now() - startedAt) / 1000) + 1;
 		expect(repayment.body.debt).toBeGreaterThanOrEqual(60_000_000);
 		expect(repayment.body.debt).toBeLessThanOrEqual(60_000_000 + perSecond * seconds);
-		expect(repayment.body.money).toBe(560_000_000);
+		expect(repayment.body.money).toBe(STARTING_MONEY + 60_000_000);
 	});
 });
 

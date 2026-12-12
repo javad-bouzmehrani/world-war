@@ -1,6 +1,12 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { DECLARED_WAR_STANDING_COST, SANCTION_COST_PER_LEVEL, SURPRISE_ATTACK_STANDING_COST } from '../src/config';
+import {
+	DECLARED_WAR_STANDING_COST,
+	SANCTION_COST_PER_LEVEL,
+	STARTING_MONEY,
+	SURPRISE_ATTACK_STANDING_COST,
+	TRUST_START,
+} from '../src/config';
 import { api, buy, freezeIncome, join, stock, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
@@ -12,14 +18,14 @@ async function standing(token: string) {
 }
 
 describe('relations and treaties', () => {
-	it('starts every pair of strangers at zero trust', async () => {
+	it('starts every pair of strangers fully trusted', async () => {
 		await join('Ali', 'iran');
 		await join('Sara', 'japan');
 
 		const relation = await api('/api/diplomacy/relations/iran/japan');
 
 		expect(relation.status).toBe(200);
-		expect(relation.body.trust).toBe(0);
+		expect(relation.body.trust).toBe(TRUST_START);
 		expect(relation.body.at_war).toBe(0);
 	});
 
@@ -35,14 +41,14 @@ describe('relations and treaties', () => {
 
 		expect(treaty.status).toBe(201);
 		expect(treaty.body.kind).toBe('non-aggression');
-		expect((await api('/api/diplomacy/relations/iran/japan')).body.trust).toBe(10);
+		expect((await api('/api/diplomacy/relations/iran/japan')).body.trust).toBe(TRUST_START + 10);
 	});
 
 	it('shows the trust the other powers hold on the main screen', async () => {
 		const iran = await join('Ali', 'iran');
 		await join('Sara', 'japan');
 
-		expect((await api('/api/me', { token: iran.token })).body.trust).toBe(0);
+		expect((await api('/api/me', { token: iran.token })).body.trust).toBe(TRUST_START);
 
 		await api('/api/diplomacy/treaties', {
 			method: 'POST',
@@ -51,13 +57,20 @@ describe('relations and treaties', () => {
 		});
 
 		const after = await api('/api/me', { token: iran.token });
-		expect(after.body.trust).toBe(10);
+		expect(after.body.trust).toBe(TRUST_START + 10);
 		expect(after.body.trustTies).toBe(1);
 	});
 
 	it('refuses a defense pact with a country it does not trust', async () => {
 		const iran = await join('Ali', 'iran');
 		await join('Sara', 'brazil');
+		// The world opens friendly, so this pair has to be soured before the desk says no.
+		await env.DB.prepare(
+			`INSERT INTO diplomacy_relations (observer_id, subject_id, trust, at_war, updated_at) VALUES (?, ?, ?, 0, 0)
+			 ON CONFLICT (observer_id, subject_id) DO UPDATE SET trust = excluded.trust`,
+		)
+			.bind('iran', 'brazil', 10)
+			.run();
 
 		const refused = await api('/api/diplomacy/treaties', {
 			method: 'POST',
@@ -81,6 +94,7 @@ describe('relations and treaties', () => {
 		const broken = await api(`/api/diplomacy/treaties/${signed.body.id}/break`, { method: 'POST', token: iran.token });
 
 		expect(broken.body.status).toBe('broken');
+		// Betrayal is absolute: the pair drops to the bottom of the trust scale, wherever it stood.
 		expect((await api('/api/diplomacy/relations/iran/japan')).body.trust).toBe(-50);
 		expect(await standing(iran.token)).toBe(before - 15);
 	});
@@ -108,7 +122,7 @@ describe('sanctions', () => {
 			Math.round(before.mineIncomePerDay * 0.88),
 		);
 		const iranMoney = (await api('/api/me', { token: iran.token })).body.money;
-		expect(iranMoney).toBe(500_000_000 - 2 * SANCTION_COST_PER_LEVEL);
+		expect(iranMoney).toBe(STARTING_MONEY - 2 * SANCTION_COST_PER_LEVEL);
 	});
 
 	it("lets the sender lift its own sanction but nobody else's", async () => {

@@ -121,7 +121,7 @@ describe('the sheet in the API', () => {
 		const me = await api('/api/me', { token: player.token });
 
 		// France's diplomatic influence pays 24% of the starting money up front.
-		expect(me.body.money).toBe(620_000_000);
+		expect(me.body.money).toBe(930_000_000);
 	});
 });
 

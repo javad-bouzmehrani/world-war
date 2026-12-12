@@ -258,7 +258,11 @@ export const APP_JS_CORE = String.raw`
 		if (trust) {
 			var mark = typeof me.trust === 'number' ? me.trust : null;
 			trust.hidden = mark === null;
-			trust.textContent = mark === null ? '' : 'اعتماد ' + fmt.format(mark);		}
+			trust.textContent = mark === null ? '' : 'اعتماد ' + fmt.format(mark);
+			trust.className =
+				'hud__trust' +
+				(mark === null ? '' : mark >= 120 ? ' is-trusted' : mark >= 60 ? ' is-warm' : mark <= -20 ? ' is-hostile' : ' is-cool');
+		}
 	}
 
 	function paintMoney() {

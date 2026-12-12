@@ -2,6 +2,7 @@ import {
 	CONSUMER_BASKET,
 	COUNTRY_REGEN_PER_DAY,
 	HAPPINESS_START,
+	INCOME_BOOST_PCT,
 	INCOME_OFFLINE_CAP_SECONDS,
 	SECONDS_PER_DAY,
 	UPKEEP_PER_DAY,
@@ -226,7 +227,11 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 		news.upkeepPct ?? 0,
 	);
 
-	const grossPerDay = mineIncomePerDay + taxPerDay + tribute.perDay + (services?.incomePerDay ?? 0) + utilityIncome;
+	// What the country digs and what its own centres sell pay more, so a player earns faster.
+	const boosted = (value: number) => applyPct(value, INCOME_BOOST_PCT);
+	const mineIncome = boosted(mineIncomePerDay);
+	const siteIncome = boosted(services?.incomePerDay ?? 0);
+	const grossPerDay = mineIncome + taxPerDay + tribute.perDay + siteIncome + utilityIncome;
 	const netPerDay = grossPerDay - upkeepPerDay;
 	const offlineCapSeconds = Math.round(applyPct(INCOME_OFFLINE_CAP_SECONDS, effects.offlineCapPct));
 	const elapsed = Math.min(Math.max(now - player.last_income_at, 0), offlineCapSeconds);
@@ -286,9 +291,9 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 	return {
 		player: { ...player, money, debt, last_income_at: settled ? now : player.last_income_at },
 		incomePerDay: grossPerDay,
-		mineIncomePerDay,
+		mineIncomePerDay: mineIncome,
 		taxPerDay,
-		siteIncomePerDay: services?.incomePerDay ?? 0,
+		siteIncomePerDay: siteIncome,
 		utilityIncomePerDay: utilityIncome,
 		utilities,
 		services,

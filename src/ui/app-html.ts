@@ -16,7 +16,7 @@ export function appShell(style: string, script: string, nonce = ''): string {
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="جنگ جهانی">
 <meta property="og:title" content="جنگ جهانی · اتاق فرمان">
-<meta property="og:description" content="با حساب گوگل وارد شو، ۵۰۰ میلیون دلار سرمایه بگیر، معدن طلا بخر و کشور هم‌کلاسی‌ات را تصرف کن.">
+<meta property="og:description" content="با حساب گوگل وارد شو، ۷۵۰ میلیون دلار سرمایه بگیر، معدن طلا بخر و کشور هم‌کلاسی‌ات را تصرف کن.">
 <meta property="og:locale" content="fa_IR">
 <meta name="twitter:card" content="summary">
 <title>جنگ جهانی · اتاق فرمان</title>
@@ -60,7 +60,7 @@ ${style}
 		<div class="gate__intro">
 			<span class="eyebrow">اتاق فرمان · فصل اول جنگ جهانی</span>
 			<h1 id="gate-title" class="gate__title">کشورت را بساز، همین امشب حمله کن.</h1>
-			<p class="gate__body">با حساب گوگل وارد شو، ۵۰۰ میلیون دلار سرمایه بگیر، معدن طلا بخر و با موشک کشور هم‌کلاسی‌ات را تصرف کن.</p>
+			<p class="gate__body">با حساب گوگل وارد شو، ۷۵۰ میلیون دلار سرمایه بگیر، معدن طلا بخر و با موشک کشور هم‌کلاسی‌ات را تصرف کن.</p>
 			<ul class="gate__points">
 				<li>هر حساب گوگل یک فرمانده و یک کشور دارد؛ رمز عبورت را خودت انتخاب می‌کنی.</li>
 				<li>معدن، درآمد لحظه‌ای می‌دهد؛ حتی وقتی آفلاین هستی، تا سقف ۲۴ ساعت.</li>
@@ -96,7 +96,7 @@ ${style}
 			<div class="gate__card-head">
 				<span class="eyebrow">شروع فرماندهی</span>
 				<h2>ورود به میدان</h2>
-				<p class="small muted">با حساب گوگل وارد شو؛ کشور و ۵۰۰ میلیون دلار سرمایه همان لحظه مال تو می‌شود.</p>
+				<p class="small muted">با حساب گوگل وارد شو؛ کشور و ۷۵۰ میلیون دلار سرمایه همان لحظه مال تو می‌شود.</p>
 			</div>
 			<a class="btn btn--google btn--block" id="google-btn" href="/api/auth/google/start" rel="nofollow">
 				<svg class="btn__icon" viewBox="0 0 48 48" width="20" height="20" aria-hidden="true" focusable="false">

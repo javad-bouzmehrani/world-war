@@ -1114,7 +1114,7 @@ export const APP_JS_VIEWS = String.raw`
 			return (
 				'<div class="row row--tight"><div class="row__body"><div class="row__title">' + esc(countryNameOf(row.subject_id)) + '</div>' +
 				'<div class="row__meta">' + (row.at_war ? 'در جنگ' : 'آتش‌بس') + ' · اعتماد ' + fmt.format(trust) + '</div>' +
-				barRow((trust + 100) / 2, trust >= 20 ? 'ok' : trust <= -20 ? 'danger' : '') + '</div></div>'
+				barRow(((trust + 100) / 250) * 100, trust >= 20 ? 'ok' : trust <= -20 ? 'danger' : '') + '</div></div>'
 			);
 		}).join('');
 		var treaties = (data.treaties || []).map(function (row) {

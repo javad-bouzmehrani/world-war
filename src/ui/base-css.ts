@@ -473,6 +473,10 @@ select.input { appearance: none; padding-inline-end: var(--s6); }
 .hud__value { font-size: var(--fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
 .hud__rate { font-size: 10px; font-weight: 600; color: var(--ok); font-variant-numeric: tabular-nums; }
 .hud__trust { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hud__trust.is-trusted { color: var(--ok); }
+.hud__trust.is-warm { color: var(--warn); }
+.hud__trust.is-cool { color: var(--muted); }
+.hud__trust.is-hostile { color: var(--danger); }
 .hud__trust::before { content: "· "; }
 .wallet__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 

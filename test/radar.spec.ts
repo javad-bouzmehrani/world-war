@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import { STARTING_MONEY } from '../src/config';
 import { api, buy, freezeIncome, join, landStrikes, useFreshDatabase } from './helpers';
 
 useFreshDatabase();
@@ -110,7 +111,7 @@ describe('what the dish does when a salvo crosses it', () => {
 		await freezeIncome(victim.id, attacker.id);
 		const placed = await place(victim.token, 35.7, 51.4, 'defense_3');
 		expect(placed.status).toBe(201);
-		expect(await moneyOf(victim.token)).toBe(420_000_000);
+		expect(await moneyOf(victim.token)).toBe(STARTING_MONEY - 80_000_000);
 
 		await buy(attacker.token, 'missile_1', 6);
 		const fired = await api('/api/attacks', {
@@ -126,7 +127,7 @@ describe('what the dish does when a salvo crosses it', () => {
 		expect(battle.radar.spent).toBe(150_000_000);
 		expect(battle.intercepted).toBeGreaterThan(0);
 		// Paid for on the spot: the treasury is lighter and the shelf is fuller.
-		expect(await moneyOf(victim.token)).toBe(270_000_000);
+		expect(await moneyOf(victim.token)).toBe(STARTING_MONEY - 230_000_000);
 		expect(await stockOf(victim.token, 'defense_3')).toBe(1);
 	});
 
@@ -172,6 +173,6 @@ describe('what the dish does when a salvo crosses it', () => {
 		const battle = (report.body.battles ?? []).at(-1);
 		expect(battle.radar).toBeNull();
 		// Starting balance, less the 40M it took to found the alliance and the dish.
-		expect(await moneyOf(victim.token)).toBe(380_000_000);
+		expect(await moneyOf(victim.token)).toBe(STARTING_MONEY - 120_000_000);
 	});
 });

@@ -23,6 +23,7 @@ import {
 	SURPRISE_TRUST_COST,
 	WAR_DECLARATION_NOTICE_SECONDS,
 	TRUST_HOSTILE_THRESHOLD,
+	TRUST_START,
 } from '../config';
 import { NEUTRAL_EFFECTS, applyPct } from './country-effects';
 import { changeWorldStanding, relationOf, setAtWar, setTrust } from './diplomacy';
@@ -165,7 +166,7 @@ export async function shrinkTrust(db: D1Database, aId: string, bId: string, poin
 		.prepare('SELECT trust FROM diplomacy_relations WHERE observer_id = ? AND subject_id = ?')
 		.bind(aId, bId)
 		.first<{ trust: number }>();
-	await setTrust(db, aId, bId, (row?.trust ?? 0) - Math.abs(points), now);
+	await setTrust(db, aId, bId, (row?.trust ?? TRUST_START) - Math.abs(points), now);
 }
 
 export interface BattleOutcome {
