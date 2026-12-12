@@ -2,76 +2,80 @@
  * The borders between parts are drawn here, one list per country: each line
  * leaves the coast at `from` and comes back at `to`, so no two countries are cut
  * the same way and no rule decides the angle, the height or the size of the parts.
- * `bend` bows the line sideways and `wave` gives it the small turns a drawn border
- * has; both are fractions of the cut's own length, so a long border and a short one
- * look alike in character without one of them swinging wider than its country.
- * The endpoints are approximate — they are pulled onto the country's own coast
- * before cutting — so a line can be written from the map instead of from the data.
+ * The lines are written diagonally across each country, corner to corner, because a
+ * border that runs north-south or east-west reads as a grid drawn on the planet.
+ * `bend` bows the line sideways and `wave` gives it the turns, the straight stretches
+ * and the small kinks a line drawn by hand has; both are fractions of the cut's own
+ * length, so a long border and a short one look alike in character without one of
+ * them swinging wider than its country. The endpoints are approximate — they are
+ * pulled onto the country's own coast before cutting — so a line can be written from
+ * the map instead of from the data.
  */
 export type Cut = {
 	from: readonly [number, number];
 	to: readonly [number, number];
 	/** Sideways bow at the middle of the line, as a fraction of its length. */
 	bend?: number;
-	/** Waviness, as a fraction of the line's length. */
+	/** Roughness, as a fraction of the line's length. */
 	wave?: number;
-	/** How many turns the wave makes. */
+	/** How many turns the roughness makes along the line. */
 	turns?: number;
 };
 
 export const COUNTRY_CUTS: Readonly<Record<string, readonly Cut[]>> = {
-	// The desert west against the east, down the middle of the plateau.
-	iran: [{ from: [52.6, 39.6], to: [53.4, 26.9], bend: 0.05, wave: 0.04, turns: 1.3 }],
-	// Anatolia: the Black Sea coast down to the Mediterranean, bowed west.
-	turkey: [{ from: [35.2, 42.0], to: [36.3, 36.0], bend: -0.06, wave: 0.035, turns: 1.2 }],
-	// The peninsula split along the escarpment, from the Red Sea to the Gulf.
-	'saudi-arabia': [{ from: [38.2, 24.2], to: [50.2, 27.0], bend: 0.05, wave: 0.03, turns: 1.0 }],
-	// Upper and Lower Egypt, from the Libyan border to the Red Sea.
-	egypt: [{ from: [25.2, 29.2], to: [33.6, 27.6], bend: -0.05, wave: 0.03, turns: 1.1 }],
-	// European Russia, west Siberia, east Siberia, and the far east.
+	// The north-west corner to the Makran coast: the plateau split on the diagonal.
+	iran: [{ from: [48.6, 30.2], to: [61.2, 36.6], bend: 0.08, wave: 0.05, turns: 1.15 }],
+	// The Aegean corner up to the far end of the Black Sea coast, south-west to north-east.
+	turkey: [{ from: [30.5, 36.5], to: [41.3, 41.2], bend: -0.07, wave: 0.05, turns: 1.25 }],
+	// The Jordan border down to the Empty Quarter: the peninsula cut on the diagonal.
+	'saudi-arabia': [{ from: [34.9, 29.4], to: [55.5, 22.1], bend: 0.06, wave: 0.045, turns: 1.1 }],
+	// Siwa to the Red Sea, north-west to south-east, the Nile valley on one side.
+	egypt: [{ from: [26.2, 31.5], to: [33.6, 22.4], bend: -0.06, wave: 0.045, turns: 1.2 }],
+	// Kola to the south Urals, the Kara Sea up to the Amur, then the far east.
 	russia: [
-		{ from: [60.0, 70.5], to: [58.5, 50.6], bend: 0.04, wave: 0.025, turns: 1.4 },
-		{ from: [100.0, 76.0], to: [98.0, 50.2], bend: -0.05, wave: 0.03, turns: 1.2 },
-		{ from: [140.0, 72.0], to: [136.0, 48.4], bend: 0.05, wave: 0.03, turns: 1.3 }
+		{ from: [30.5, 69.4], to: [60.0, 51.2], bend: 0.06, wave: 0.035, turns: 1.4 },
+		{ from: [64.0, 72.5], to: [110.0, 50.2], bend: -0.07, wave: 0.04, turns: 1.25 },
+		{ from: [116.0, 73.8], to: [152.0, 59.2], bend: 0.06, wave: 0.04, turns: 1.2 }
 	],
-	// East of the Mississippi, the mountain west, and the Pacific slope.
+	// The Pacific coast to Florida, then the mountain west off the southern half.
 	'united-states': [
-		{ from: [-97.5, 48.9], to: [-97.4, 25.9], bend: 0.03, wave: 0.025, turns: 1.2 },
-		{ from: [-117.0, 49.0], to: [-111.0, 31.4], bend: -0.05, wave: 0.03, turns: 1.1 }
+		{ from: [-124.4, 47.6], to: [-80.6, 25.6], bend: 0.05, wave: 0.035, turns: 1.2 },
+		{ from: [-104.0, 49.0], to: [-119.0, 31.6], bend: -0.06, wave: 0.04, turns: 1.1 }
 	],
-	// The east down the Manitoba line, then the west between coast and prairie.
+	// The Yukon down to Newfoundland, then the prairie line across the west.
 	canada: [
-		{ from: [-102.0, 49.0], to: [-95.0, 69.0], bend: 0.04, wave: 0.025, turns: 1.1 },
-		{ from: [-130.0, 63.0], to: [-95.0, 52.0], bend: 0.05, wave: 0.03, turns: 1.2 }
+		{ from: [-139.0, 67.0], to: [-63.0, 48.0], bend: 0.05, wave: 0.03, turns: 1.15 },
+		{ from: [-118.0, 52.0], to: [-62.0, 44.0], bend: 0.06, wave: 0.035, turns: 1.2 }
 	],
-	// The north against the centre and south, from the Pacific to the Gulf.
-	mexico: [{ from: [-106.0, 24.0], to: [-97.0, 21.0], bend: 0.02, wave: 0.02, turns: 1.0 }],
+	// Baja to the Yucatan, the north against the length of the country.
+	mexico: [{ from: [-112.0, 32.5], to: [-88.0, 18.5], bend: 0.05, wave: 0.03, turns: 1.1 }],
+	// The Amazon mouth to the north-east coast, then the south off the Atlantic side.
 	brazil: [
-		{ from: [-70.0, -4.2], to: [-35.0, -5.2], bend: -0.04, wave: 0.025, turns: 1.3 },
-		{ from: [-55.0, -20.0], to: [-39.0, -16.0], bend: 0.05, wave: 0.03, turns: 1.1 }
+		{ from: [-70.0, 2.0], to: [-40.0, -24.0], bend: -0.05, wave: 0.035, turns: 1.3 },
+		{ from: [-57.0, -30.0], to: [-38.5, -12.5], bend: 0.06, wave: 0.04, turns: 1.2 }
 	],
-	// Patagonia under the Pampas, from the Andes to the Atlantic.
-	argentina: [{ from: [-70.4, -33.0], to: [-57.6, -36.6], bend: 0.04, wave: 0.025, turns: 1.0 }],
-	// The west against the east, then the east across the Yangtze.
+	// The Andes corner down to the Atlantic: Patagonia under the Pampas.
+	argentina: [{ from: [-70.2, -33.5], to: [-57.8, -30.0], bend: 0.06, wave: 0.03, turns: 1.1 }],
+	// Cashmere to the east coast, then the northern half off the rest.
 	china: [
-		{ from: [96.0, 45.0], to: [104.0, 23.2], bend: -0.05, wave: 0.025, turns: 1.3 },
-		{ from: [105.0, 32.0], to: [122.0, 32.4], bend: 0.03, wave: 0.025, turns: 1.1 }
+		{ from: [80.0, 45.0], to: [121.0, 30.0], bend: -0.06, wave: 0.035, turns: 1.25 },
+		{ from: [88.0, 49.0], to: [120.0, 40.0], bend: 0.05, wave: 0.03, turns: 1.1 }
 	],
-	// The western half against the eastern, drawn down the Deccan.
-	india: [{ from: [77.0, 32.4], to: [77.6, 8.2], bend: 0.04, wave: 0.03, turns: 1.2 }],
-	// From Karachi to Kashmir, the Indus plain against the plateau.
-	pakistan: [{ from: [66.6, 24.9], to: [74.0, 34.4], bend: -0.02, wave: 0.012, turns: 1.1 }],
-	// The west third, then the north-east coast against the south-east.
+	// Gujarat to the north-east frontier, the Deccan split corner to corner.
+	india: [{ from: [72.8, 21.0], to: [95.0, 27.0], bend: 0.06, wave: 0.04, turns: 1.2 }],
+	// The Makran coast up to Kashmir, the Indus plain against the plateau.
+	pakistan: [{ from: [61.6, 25.0], to: [76.5, 35.2], bend: -0.03, wave: 0.022, turns: 1.15 }],
+	// The south-west corner to Cape York, then the south-east off the centre.
 	australia: [
-		{ from: [129.0, -14.2], to: [129.0, -31.5], bend: 0.05, wave: 0.03, turns: 1.2 },
-		{ from: [147.0, -19.0], to: [144.0, -37.4], bend: -0.04, wave: 0.025, turns: 1.1 }
+		{ from: [114.0, -34.0], to: [146.0, -19.0], bend: 0.05, wave: 0.035, turns: 1.2 },
+		{ from: [122.0, -16.0], to: [141.0, -31.0], bend: -0.05, wave: 0.035, turns: 1.15 }
 	],
-	// Sumatra and Java with the west of Borneo, against Sulawesi and Papua.
-	indonesia: [{ from: [117.0, 6.0], to: [117.0, -9.0], bend: 0.03, wave: 0.02, turns: 1.0 }],
-	// The Cape against the high veld and the east coast.
-	'south-africa': [{ from: [20.0, -34.6], to: [32.4, -26.0], bend: 0.05, wave: 0.03, turns: 1.0 }],
-	// The south against the north, from the Benin border to Lake Chad.
-	nigeria: [{ from: [4.5, 8.0], to: [13.6, 9.6], bend: -0.04, wave: 0.03, turns: 1.1 }],
-	// From the Gulf of Aqaba up the Jordan valley to the Syrian border.
-	palestine: [{ from: [37.4, 29.3], to: [39.6, 36.2], bend: 0.04, wave: 0.025, turns: 1.1 }]
+	// Sumatra's north down to Papua: the archipelago split along its own length.
+	indonesia: [{ from: [96.0, 4.5], to: [140.0, -4.0], bend: 0.05, wave: 0.03, turns: 1.1 }],
+	// The south-west coast up to the Mocambique border, the Cape off the high veld.
+	'south-africa': [{ from: [17.0, -29.5], to: [32.8, -27.5], bend: 0.05, wave: 0.035, turns: 1.1 }],
+	// The Benin coast up to Lake Chad, the delta from the Sahel.
+	nigeria: [{ from: [3.4, 6.4], to: [14.6, 12.5], bend: -0.04, wave: 0.03, turns: 1.1 }],
+	// Gaza up the Jordan valley to the Syrian border.
+	palestine: [{ from: [34.4, 31.3], to: [35.7, 33.2], bend: 0.04, wave: 0.025, turns: 1.1 }]
 };

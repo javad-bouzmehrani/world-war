@@ -106,8 +106,47 @@ type Frame = { scale: number; cos: number; sin: number; ref: number };
 type Piece = { points: Point[]; seam: Point[] };
 type CutSide = { rings: Ring[]; lines: Ring[] };
 
-/** The shape of one hand-written border: how far it bows and how it turns. */
-type Border = { amp: number; bend: number; turns: number; phase: number };
+/** The shape of one hand-written border: how far it bows and how rough it runs. */
+type Border = { amp: number; bend: number; turns: number; seed: number; start: number; span: number };
+
+/** A pseudo-random value in [-1, 1) for one node of the noise, fixed by the seed. */
+function nodeValue(index: number, seed: number): number {
+	let hash = Math.imul(index ^ seed, 2246822519);
+	hash = Math.imul(hash ^ (hash >>> 13), 3266489917);
+	hash ^= hash >>> 16;
+	return ((hash >>> 0) / 4294967296) * 2 - 1;
+}
+
+/**
+ * Value noise: a run of random heights joined up, so it climbs and falls like a
+ * drawn line. `sharp` joins the nodes with straight segments instead of rounding
+ * them, which gives the corners a hand-drawn edge rather than a rolling curve.
+ */
+function noise(x: number, seed: number, sharp: boolean): number {
+	const node = Math.floor(x);
+	const part = x - node;
+	const blend = sharp ? part : part * part * (3 - 2 * part);
+	return nodeValue(node, seed) * (1 - blend) + nodeValue(node + 1, seed) * blend;
+}
+
+/**
+ * Several sizes of noise added up: long swells, turns the size of a province, and
+ * the small jitter of a line drawn by hand. The finest layer is joined straight,
+ * so the border keeps sharp little kinks instead of looking like a wave.
+ */
+function fractal(x: number, seed: number, octaves: number): number {
+	let sum = 0;
+	let size = 1;
+	let total = 0;
+	let step = 1;
+	for (let octave = 0; octave < octaves; octave++) {
+		sum += size * noise(x * step + octave * 13.7, seed + octave * 1013, octave === octaves - 1);
+		total += size;
+		size *= 0.57;
+		step *= 2.13;
+	}
+	return total > 0 ? sum / total : 0;
+}
 
 /**
  * Turns a lon/lat into the cut frame. Longitude is taken nearest the frame's
@@ -226,23 +265,43 @@ function cutFrame(
 		ref: (cut.from[0] + cut.to[0]) / 2
 	};
 	const level = ax * frame.cos + ay * frame.sin;
-	const phase = ((hashSeed(`${cut.from[0]}:${cut.from[1]}:${cut.to[0]}:${cut.to[1]}`) % 997) / 997) * Math.PI * 2;
+	const acr = project([cut.from[0], cut.from[1]], frame)[1];
+	const acrEnd = project([cut.to[0], cut.to[1]], frame)[1];
+	const seed = hashSeed(`${cut.from[0]}:${cut.from[1]}:${cut.to[0]}:${cut.to[1]}`);
 	return {
 		frame,
 		level,
 		width: length,
 		border: {
-			amp: (cut.wave ?? 0.03) * length,
+			// Roughness is measured against the border's own length and pushed up so a
+			// written border reads as a line drawn over the map, not a shallow arc.
+			amp: (cut.wave ?? 0.03) * length * 3.2,
 			bend: (cut.bend ?? 0) * length,
 			turns: cut.turns ?? 1.2,
-			phase
+			seed,
+			start: Math.min(acr, acrEnd),
+			span: Math.max(Math.abs(acrEnd - acr), 0.001)
 		}
 	};
 }
 
 /**
- * The border between two parts: it leaves the coastline exactly where the cut met
- * it and comes back at the other side. Both parts of a cut ask for the same border,
+ * A border that comes up against the coast is squeezed along it over a short band
+ * instead of being cut flat there, so the line keeps turning near the shore and no
+ * stretch of it looks ruled with a straight edge.
+ */
+function squash(value: number, low: number, high: number, band: number): number {
+	const room = high - low;
+	const b = Math.min(band, room / 2);
+	if (!(b > 1e-6)) return Math.min(high, Math.max(low, value));
+	if (value < low + b) return low + b * Math.exp(Math.max(-40, (value - low - b) / b));
+	if (value > high - b) return high - b * Math.exp(Math.max(-40, (high - b - value) / b));
+	return value;
+}
+
+/**
+ * The border between two parts: it leaves the coastline exactly where the cut met it
+ * and comes back at the other side. Both parts of a cut ask for the same border,
  * so the line they share is one line, not two that nearly meet. The bow fades out at
  * both ends and the waves ride on it, so no border is straight or like its
  * neighbour's; wherever the border would leave the land it is pulled back onto the
@@ -255,31 +314,64 @@ function borderArc(
 	level: number,
 	width: number,
 	border: Border,
-	poly: readonly [number, number][]
+	poly: readonly [number, number][],
+	stops: readonly number[]
 ): Point[] {
 	const low = Math.min(from, to);
 	const span = Math.abs(to - from);
 	if (!(span > 0.0001)) return [];
-	const wave = (t: number) => {
-		const envelope = Math.sin(Math.PI * t);
-		const turn = 2 * Math.PI * border.turns * t + border.phase;
+	// The two sides ask for this border in opposite directions. It is always drawn from
+	// the low crossing up, and turned around for the side that asks the other way, so
+	// both sides of one cut share exactly the same line and their fills meet.
+	if (from > to) return borderArc(to, from, frame, level, width, border, poly, stops).reverse();
+	const edges = [...new Set<number>([low, ...stops, to])].sort((a, b) => a - b);
+	// The noise is read at the crossing itself, not at a fraction of this stretch, so two
+	// pieces that meet along it are drawn by the same line wherever their ends fall.
+	const reachOf = (across: number) => {
+		let index = 0;
+		while (index + 2 < edges.length && edges[index + 1]! < across) index++;
+		const lo = edges[index] ?? low;
+		const hi = edges[index + 1] ?? to;
+		const spread = Math.abs(hi - lo);
+		return { lo, hi, spread };
+	};
+	const wave = (across: number) => {
+		const { lo, hi, spread } = reachOf(across);
+		// The border is pinned to the coast at both ends of a stretch. Where the cut grazes
+		// the shore and crosses it twice, that pinch is a stretch of its own, so the parts
+		// still meet on the sand instead of one of them passing over the other.
+		const u = spread > 1e-9 ? Math.min(1, Math.max(0, (across - lo) / spread)) : 0;
+		const envelope = Math.min(1, 4 * u, 4 * (1 - u));
+		const amp = Math.min(border.amp, spread * 0.46);
+		const phase = ((across - border.start) / border.span) * border.turns;
+		// One long bow over the whole line, so a border leans across the country instead of
+		// running straight from coast to coast; the ends stay on the sand it meets.
+		const bow = Math.sin(Math.PI * Math.min(1, Math.max(0, (across - low) / span)));
+		// How hard the line is shaken right here: quiet stretches read as a drawn line,
+		// then the border breaks into bays and kinks, then it calms down again.
+		const calm = 0.1 + 2.2 * (0.5 + 0.5 * noise(phase * 3.4 + 1.7, border.seed ^ 0x2c1b3d, false));
+		const swell = fractal(phase * 2.4, border.seed ^ 0x5bd1, 2);
+		const bays = fractal(phase * 5.9 + 2.7, border.seed ^ 0xa7f1, 3);
+		const jitter = fractal(phase * 19 + 5.9, border.seed ^ 0x51ed, 3);
 		return (
 			envelope *
-			(border.bend +
-				border.amp *
-					(Math.sin(turn) +
-						0.35 * Math.sin(2.3 * turn + 1.7) +
-						0.12 * Math.sin(5.1 * turn + 2.9)))
+			(border.bend * 1.6 * bow + calm * amp * (0.75 * swell + 1.05 * bays + 0.85 * jitter))
 		);
 	};
-	const steps = Math.max(10, Math.min(60, Math.round((span / Math.max(width, 0.001)) * 24) + 10));
-	const margin = width * 0.004;
+	// A point every sixteenth of a degree of the crossing, so the small kinks of a hand
+	// are drawn instead of averaged away; the cap keeps a continent's border from costing
+	// pages.
+	const steps = Math.max(40, Math.min(340, Math.round(span / 0.06) + 10));
+	// The border is kept a little way inside the coast, not laid on it: a line that
+	// grazes the shore leaves the outline crossing it again and again, and the slivers
+	// between those crossings are too small to fill.
+	const margin = width * 0.02;
 	const points: Point[] = [];
 	// Where the border meets the coast is where it stands until it reaches land again.
 	let held: [number, number] | null = [level, from];
+	let last: number | null = null;
 	for (let step = 1; step < steps; step++) {
-		const u = step / steps;
-		const t = from < to ? u : 1 - u;
+		const t = step / steps;
 		const across = low + span * t;
 		// How far the land reaches along the cut at this point of the crossing: the
 		// border is held inside that reach, so it can never be drawn over water or
@@ -302,7 +394,13 @@ function borderArc(
 			if (held) points.push(unproject(held[0], held[1], frame));
 			continue;
 		}
-		const along = Math.min(most, Math.max(least, level + wave(t)));
+		// A pen cannot turn on a coin: the border may only move so far between two points of
+		// the crossing, which turns the sharpest spikes into sharp corners a hand would draw.
+		const stride = (span / steps) * 1.3;
+		let along = squash(level + wave(across), least, most, (most - least) * 0.3);
+		if (last !== null) along = last + Math.max(-stride, Math.min(stride, along - last));
+		along = Math.min(most, Math.max(least, along));
+		last = along;
 		held = [along, across];
 		points.push(unproject(along, across, frame));
 	}
@@ -326,21 +424,61 @@ function edgeCrossing(a: Point, b: Point, aBelow: boolean, frame: Frame, level: 
 }
 
 /**
- * Splits one ring across the cut, then closes every stretch with the border arc
- * instead of the line itself. A ring can be crossed several times, so every stretch
- * that stays on one side becomes its own piece.
+ * Cuts one seam to the stretch between two crossings, in the direction asked. Every
+ * piece of a ring takes its border from the same seam, so two pieces that meet along
+ * a stretch of it are cut by one line and their fills leave no gap between them.
+ */
+function sliceSeam(seam: readonly Point[], frame: Frame, from: number, to: number): Point[] {
+	if (seam.length < 2) return [];
+	const first = project(seam[0]!, frame)[1];
+	const last = project(seam[seam.length - 1]!, frame)[1];
+	const span = last - first;
+	if (!(Math.abs(span) > 0.0001)) return [];
+	const indexOf = (across: number) => ((across - first) / span) * (seam.length - 1);
+	const at = (index: number): Point => {
+		const held = Math.min(seam.length - 1, Math.max(0, index));
+		const low = Math.floor(held);
+		const high = Math.min(seam.length - 1, low + 1);
+		const part = held - low;
+		const a = seam[low]!;
+		const b = seam[high]!;
+		return [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part];
+	};
+	const top = seam.length - 1;
+	const start = Math.min(top, Math.max(0, indexOf(from)));
+	const end = Math.min(top, Math.max(0, indexOf(to)));
+	const points: Point[] = [at(start)];
+	if (end >= start) {
+		for (let index = Math.ceil(start); index <= Math.floor(end); index++) points.push(seam[index]!);
+	} else {
+		for (let index = Math.floor(start); index >= Math.ceil(end); index--) points.push(seam[index]!);
+	}
+	points.push(at(end));
+	// Both ends of a stretch are the same crossing read twice; keep one of each.
+	return points.filter((point, index) => {
+		if (index === 0) return true;
+		const before = points[index - 1]!;
+		return Math.abs(before[0] - point[0]) > 1e-9 || Math.abs(before[1] - point[1]) > 1e-9;
+	});
+}
+
+/**
+ * Splits one ring across the cut, then closes every stretch with the border instead of
+ * the line itself. A ring can be crossed several times, so every stretch that stays on
+ * one side becomes its own piece.
  */
 function splitRing(
 	points: readonly Point[],
 	frame: Frame,
 	level: number,
-	border: (from: number, to: number) => Point[]
+	border: (from: number, to: number, stops: readonly number[]) => Point[]
 ): { below: Piece[]; above: Piece[] } {
 	const below: Piece[] = [];
 	const above: Piece[] = [];
 	const n = points.length;
 	if (n < 3) return { below, above };
 	const side = points.map((point) => project(point, frame)[0] <= level);
+	const acrossOf = (point: Point) => project(point, frame)[1];
 	let start = -1;
 	for (let i = 0; i < n; i++) {
 		if (side[i] !== side[(i + 1) % n]) {
@@ -353,8 +491,9 @@ function splitRing(
 		(side[0] ? below : above).push({ points: whole, seam: [] });
 		return { below, above };
 	}
+	type Run = { points: Point[]; entry: number; exit: number; below: boolean };
+	const runs: Run[] = [];
 	// Begin at the crossing on the starting edge, so every run has an entry point.
-	const acrossOf = (point: Point) => project(point, frame)[1];
 	const first = edgeCrossing(points[start], points[(start + 1) % n], side[start], frame, level);
 	let entry = acrossOf(first);
 	let runBelow = side[(start + 1) % n];
@@ -369,11 +508,25 @@ function splitRing(
 		const cross = edgeCrossing(a, b, side[i], frame, level);
 		const exit = acrossOf(cross);
 		run.push(cross);
-		const seam = border(exit, entry);
-		if (run.length >= 4) (runBelow ? below : above).push({ points: run.concat(seam), seam });
+		if (run.length >= 4) runs.push({ points: run, entry, exit, below: runBelow });
 		entry = exit;
 		runBelow = side[j];
 		run = [cross];
+	}
+	if (!runs.length) return { below, above };
+	// One seam over the whole crossing, then cut to each stretch: a piece that only
+	// touches part of the crossing still lies on the same line as its neighbours.
+	let lowest = Infinity;
+	let highest = -Infinity;
+	for (const piece of runs) {
+		lowest = Math.min(lowest, piece.entry, piece.exit);
+		highest = Math.max(highest, piece.entry, piece.exit);
+	}
+	const seam = border(lowest, highest, runs.flatMap((piece) => [piece.entry, piece.exit]));
+	for (const piece of runs) {
+		const slice = sliceSeam(seam, frame, piece.exit, piece.entry);
+		const whole = piece.points.concat(slice);
+		(piece.below ? below : above).push({ points: whole, seam: slice });
 	}
 	return { below, above };
 }
@@ -454,7 +607,8 @@ function anchorPart(cut: Cut, parts: readonly (readonly Ring[])[]): number {
 function cutPart(
 	rings: readonly Ring[],
 	cut: { frame: Frame; level: number; width: number; border: Border },
-	seed: string
+	seed: string,
+	floor: number
 ): [CutSide, CutSide] | null {
 	const { frame, level, width, border: shape } = cut;
 	const outlines = rings.map((ring) => ringPoints(ring));
@@ -485,27 +639,31 @@ function cutPart(
 			}
 			return;
 		}
-		const arc = (from: number, to: number) =>
-			borderArc(from, to, frame, level, width, shape, poly);
+		const arc = (from: number, to: number, stops: readonly number[]) =>
+			borderArc(from, to, frame, level, width, shape, poly, stops);
 		const pieces = splitRing(points, frame, level, arc);
 		for (const piece of pieces.below) {
 			const size = frameArea(piece.points, frame);
-			if (size < keep) continue;
+			if (!(size > 0)) continue;
+			// Every piece is kept so the two fills meet; only a piece too small to see is
+			// left without its border line, so no stray stroke shows inside a part.
 			below.rings.push(flatRing(piece.points));
-			below.lines.push(...landStretches(piece.seam, projected, frame));
+			if (size >= keep) below.lines.push(...landStretches(piece.seam, projected, frame));
 			belowFrame += size;
 		}
 		for (const piece of pieces.above) {
 			const size = frameArea(piece.points, frame);
-			if (size < keep) continue;
+			if (!(size > 0)) continue;
 			above.rings.push(flatRing(piece.points));
-			above.lines.push(...landStretches(piece.seam, projected, frame));
+			if (size >= keep) above.lines.push(...landStretches(piece.seam, projected, frame));
 			aboveFrame += size;
 		}
 	});
 	// A border that leaves one side with less than a sixth of the part is not a
-	// division but a shaving; the part stays whole instead.
-	if (belowFrame < totalFrame * 0.15 || aboveFrame < totalFrame * 0.15) return null;
+	// division but a shaving; the part stays whole instead. The same holds against the
+	// country as a whole, so a chain of cuts cannot shave off a strip too small to tap.
+	const least = Math.max(totalFrame * 0.15, floor);
+	if (belowFrame < least || aboveFrame < least) return null;
 	return [below, above];
 }
 
@@ -531,7 +689,11 @@ function splitCountry(
 		if (!built) continue;
 		const index = anchorPart(cut, parts);
 		if (index < 0) continue;
-		const result = cutPart(parts[index], built, `${countryId}:${index}`);
+		// How small a side may be, measured against the whole country in this cut's
+		// own frame: 12% of the country, so no part of it is a strip too small to use.
+		let countryFrame = 0;
+		for (const ring of rings) countryFrame += frameArea(ringPoints(ring), built.frame);
+		const result = cutPart(parts[index], built, `${countryId}:${index}`, countryFrame * 0.12);
 		if (!result) continue;
 		parts.splice(index, 1, result[0].rings, result[1].rings);
 		lines.splice(index, 1, result[0].lines, result[1].lines);
