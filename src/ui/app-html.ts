@@ -91,7 +91,9 @@ ${FONT_PRELOAD}
 			</button>
 		</div>
 
-		<aside class="sheet" id="sheet" hidden></aside>
+		<aside class="sheet" id="sheet" hidden>
+			<div id="sheet-provinces" hidden></div>
+		</aside>
 	</main>
 
 	<div class="toast" id="toast" role="status" hidden></div>
