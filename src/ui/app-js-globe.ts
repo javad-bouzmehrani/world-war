@@ -91,8 +91,35 @@ export const APP_JS_GLOBE = String.raw`
 
 	function globeCountryById(id) {
 		var list = state.countries || [];
-		for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
-		return null;
+		if (globe.countryIndexList !== list) {
+			globe.countryIndexList = list;
+			globe.countryIndex = {};
+			for (var i = 0; i < list.length; i++) globe.countryIndex[list[i].id] = list[i];
+			// A room hands out its own copies of the map (19633.russia) while the
+			// outlines and provinces are keyed by the base country, so index both.
+			for (var k = 0; k < list.length; k++) {
+				var cut = String(list[k].id).indexOf('.');
+				if (cut < 0) continue;
+				var base = String(list[k].id).slice(cut + 1);
+				if (!globe.countryIndex[base]) globe.countryIndex[base] = list[k];
+			}
+		}
+		return (globe.countryIndex && globe.countryIndex[id]) || null;
+	}
+
+	/** Copies a ring lookup's base entry to the room's own id (19633.russia). */
+	function globeAliasKeys(map, flag) {
+		var list = state.countries || [];
+		if (!map || globe[flag] === list) return map;
+		globe[flag] = list;
+		for (var i = 0; i < list.length; i++) {
+			var id = String(list[i].id);
+			var cut = id.indexOf('.');
+			if (cut < 0 || map[id]) continue;
+			var base = id.slice(cut + 1);
+			if (map[base]) map[id] = map[base];
+		}
+		return map;
 	}
 
 	function globeColorOf(country) {
@@ -140,6 +167,25 @@ export const APP_JS_GLOBE = String.raw`
 		});
 		globe.rings = cache;
 		return cache;
+	}
+
+	/** Rings of a country id, whatever room prefixes it (19633.russia). */
+	function globeRingOf(id) {
+		var rings = globeRings();
+		if (!rings) return null;
+		if (rings[id]) return rings[id];
+		var text = String(id || '');
+		var cut = text.indexOf('.');
+		return cut < 0 ? null : rings[text.slice(cut + 1)] || null;
+	}
+
+	function globeCentroidOf(id) {
+		var centers = globeCentroids();
+		if (!centers) return null;
+		if (centers[id]) return centers[id];
+		var text = String(id || '');
+		var cut = text.indexOf('.');
+		return cut < 0 ? null : centers[text.slice(cut + 1)] || null;
 	}
 
 	function globeResize() {
@@ -253,6 +299,7 @@ export const APP_JS_GLOBE = String.raw`
 		globe.centroids = out;
 		return out;
 	}
+
 
 	function globeDistance(lat1, lon1, lat2, lon2) {
 		var dLat = lat2 - lat1;
@@ -634,9 +681,7 @@ export const APP_JS_GLOBE = String.raw`
 	}
 
 	function globeAnchorOf(id) {
-		var centers = globeCentroids();
-		if (!centers || !centers[id]) return null;
-		return centers[id];
+		return globeCentroidOf(id);
 	}
 
 	function globeArcPoints(from, to, steps) {
@@ -1303,7 +1348,7 @@ export const APP_JS_GLOBE = String.raw`
 		// The outline is what has to fill the screen: a country is bigger than the
 		// handful of sites it happens to name.
 		var rings = globeRings();
-		var polys = rings && rings[focus.countryId];
+		var polys = rings && globeRingOf(focus.countryId);
 		if (polys) {
 			for (var p = 0; p < polys.length; p += 1) {
 				var ring = polys[p];
@@ -1512,7 +1557,7 @@ export const APP_JS_GLOBE = String.raw`
 		if (!focus) return;
 		var sites = focus.sites || [];
 		var rings = globeRings();
-		var outline = rings && rings[focus.countryId];
+		var outline = rings && globeRingOf(focus.countryId);
 		var placed = [];
 		var gap = 15 / Math.max(1, radius);
 		// The spread is laid out once, at the zoom the focus opened with, and the
@@ -1756,8 +1801,7 @@ export const APP_JS_GLOBE = String.raw`
 			toast('کشوری نداری که رادار در آن بگذاری.', 'error');
 			return;
 		}
-		var rings = globeRings() || {};
-		var anchor = globeAnchor(rings[list[0].id] || []) || [0, 0];
+		var anchor = globeAnchor(globeRingOf(list[0].id) || []) || [0, 0];
 		radar.lon = anchor[0];
 		radar.lat = anchor[1];
 		radar.on = true;
@@ -2309,9 +2353,11 @@ export const APP_JS_GLOBE = String.raw`
 				break;
 			}
 		}
-		if (!mineId || !centers[mineId]) return null;
-		globe.yaw = -centers[mineId][0];
-		globe.pitch = Math.max(-1, Math.min(1, centers[mineId][1]));
+		if (!mineId) return null;
+		var anchor = globeCentroidOf(mineId);
+		if (!anchor) return null;
+		globe.yaw = -anchor[0];
+		globe.pitch = Math.max(-1, Math.min(1, anchor[1]));
 		return mineId;
 	}
 

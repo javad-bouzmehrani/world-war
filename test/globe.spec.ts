@@ -41,6 +41,10 @@ interface GlobeHarness {
 	focusSites: (sites: Record<string, unknown>[]) => void;
 	placed: () => { lon: number; lat: number; site: { id: string; nameFa: string } }[];
 	siteAt: (x: number, y: number) => { id: string; nameFa: string } | null;
+	setCountries: (list: { id: string; nameFa?: string; ownerId?: string | null }[]) => void;
+	color: (id: string) => string;
+	ringOf: (id: string) => number[][] | null;
+	centroidOf: (id: string) => [number, number] | null;
 }
 
 function harness(data: Record<string, number[][]>): GlobeHarness {
@@ -123,7 +127,11 @@ function harness(data: Record<string, number[][]>): GlobeHarness {
 				globeDrawSites(stubCtx(), v.cx, v.cy, v.radius);
 			},
 			placed: function () { return globe.sitesPlaced || []; },
-			siteAt: function (x, y) { return globeNearbySite(x, y); }
+			siteAt: function (x, y) { return globeNearbySite(x, y); },
+			setCountries: function (list) { state.countries = list; },
+			color: function (id) { return globeColorOf(globeCountryById(id)); },
+			ringOf: function (id) { return globeRingOf(id); },
+			centroidOf: function (id) { return globeCentroidOf(id); }
 		};`,
 	);
 
@@ -210,6 +218,34 @@ describe('globe data', () => {
 		expect(html).toContain('globe-canvas');
 		expect(html).toContain("api('/globe')");
 		expect(html).toContain('globe__legend');
+	});
+});
+
+describe('globe room worlds', () => {
+	it('colours and finds a room country, whose id carries the room code', async () => {
+		const { countries } = await globe();
+		const view = harness(countries);
+		view.setCountries([
+			{ id: '19633.iran', nameFa: 'ایران', ownerId: 'p2' },
+			{ id: '19633.russia', nameFa: 'روسیه', ownerId: null }
+		]);
+
+		// The outlines are keyed by the base country, so a room id must still reach them.
+		expect(view.color('19633.iran')).toBe(view.color('iran'));
+		expect(view.color('19633.iran')).not.toBe('#3f4650');
+		expect(view.color('19633.russia')).toBe('#3f4650');
+		expect(view.ringOf('19633.iran')).toEqual(view.ringOf('iran'));
+		expect(view.centroidOf('19633.iran')).toEqual(view.centroidOf('iran'));
+	});
+
+	it('keeps the plain ids working after a room list replaces it', async () => {
+		const { countries } = await globe();
+		const view = harness(countries);
+		view.setCountries([{ id: '19633.iran', nameFa: 'ایران', ownerId: 'p2' }]);
+		view.setCountries([{ id: 'iran', nameFa: 'ایران', ownerId: 'p3' }]);
+
+		expect(view.color('iran')).not.toBe('#3f4650');
+		expect(view.ringOf('19633.iran')).toEqual(view.ringOf('iran'));
 	});
 });
 
