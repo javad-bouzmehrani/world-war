@@ -51,9 +51,14 @@ export const APP_JS_GLOBE = String.raw`
 		if (!isFinite(globe.panX)) globe.panX = 0;
 		if (!isFinite(globe.panY)) globe.panY = 0;
 		var view = globeView();
-		var slack = view.radius * 0.85;
-		globe.panX = Math.max(-slack, Math.min(slack, globe.panX));
-		globe.panY = Math.max(-slack, Math.min(slack, globe.panY));
+		// Panning was allowed to push the sphere mostly off the canvas, which on a
+		// narrow phone leaves a screen of empty background: the map looks dead
+		// because there is nothing left to see in it. The globe now keeps covering
+		// the canvas, with only a small nudge of slack.
+		var slackX = Math.max(0, view.radius - globe.width * 0.5) + globe.width * 0.06;
+		var slackY = Math.max(0, view.radius - globe.height * 0.5) + globe.height * 0.06;
+		globe.panX = Math.max(-slackX, Math.min(slackX, globe.panX));
+		globe.panY = Math.max(-slackY, Math.min(slackY, globe.panY));
 	}
 
 	function globeZoomAt(nextZoom, px, py) {
@@ -2137,22 +2142,33 @@ export const APP_JS_GLOBE = String.raw`
 		var cx = view.cx;
 		var cy = view.cy;
 
-		globeDrawSphere(ctx, cx, cy, radius);
-		ctx.save();
-		ctx.beginPath();
-		ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-		ctx.clip();
-		globeDrawGraticule(ctx, cx, cy, radius);
-		globeDrawCountries(ctx, cx, cy, radius);
-		if (radar.on) globeDrawRadarZones(ctx, cx, cy, radius);
-		globeDrawProvinces(ctx, cx, cy, radius);
-		globeDrawTraffic(ctx, cx, cy, radius, serverNow());
-		globeDrawShade(ctx, cx, cy, radius);
-		globeDrawSites(ctx, cx, cy, radius);
-		globeDrawOwnRadars(ctx, cx, cy, radius);
-		if (radar.on) globeDrawRadar(ctx, cx, cy, radius);
-		ctx.restore();
-		globeDrawLabel(ctx, cx, cy, radius);
+		// A single bad frame (a gradient built from a non-finite point, a shape the
+		// browser refuses) used to kill requestAnimationFrame for good: the map kept
+		// its last picture and stopped answering to anything at all. One failed
+		// frame is now just one failed frame.
+		try {
+			globeDrawSphere(ctx, cx, cy, radius);
+			ctx.save();
+			ctx.beginPath();
+			ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+			ctx.clip();
+			globeDrawGraticule(ctx, cx, cy, radius);
+			globeDrawCountries(ctx, cx, cy, radius);
+			if (radar.on) globeDrawRadarZones(ctx, cx, cy, radius);
+			globeDrawProvinces(ctx, cx, cy, radius);
+			globeDrawTraffic(ctx, cx, cy, radius, serverNow());
+			globeDrawShade(ctx, cx, cy, radius);
+			globeDrawSites(ctx, cx, cy, radius);
+			globeDrawOwnRadars(ctx, cx, cy, radius);
+			if (radar.on) globeDrawRadar(ctx, cx, cy, radius);
+			ctx.restore();
+			globeDrawLabel(ctx, cx, cy, radius);
+		} catch (error) {
+			try {
+				ctx.restore();
+			} catch (ignored) {}
+			globe.lastError = error;
+		}
 
 		globe.raf = window.requestAnimationFrame(globeFrame);
 	}
@@ -2263,7 +2279,27 @@ export const APP_JS_GLOBE = String.raw`
 		globe.box = globe.canvas.getBoundingClientRect();
 		var px = event.clientX - globe.box.left;
 		var py = event.clientY - globe.box.top;
-		if (globe.pointers[event.pointerId]) globe.pointers[event.pointerId] = [px, py];
+		// A finger that is moving is a finger that is down, even if its pointerdown
+		// never reached us (the browser dropped the event, the page was hidden, the
+		// gesture was handed over). Without this the map stayed deaf: the stored
+		// finger was gone, so no move was ever accepted again.
+		if (!globe.pointers[event.pointerId]) {
+			if (Object.keys(globe.pointers).length > 2) globe.pointers = {};
+			globe.pointers[event.pointerId] = [px, py];
+			var fresh = Object.keys(globe.pointers);
+			globe.pinch = fresh.length >= 2 ? globePinchStart(fresh) : null;
+			globe.drag = {
+				x: event.clientX,
+				y: event.clientY,
+				yaw: globe.yaw,
+				pitch: globe.pitch,
+				moved: 0,
+				at: Date.now(),
+				slop: event.pointerType === 'mouse' ? 8 : 16
+			};
+			return;
+		}
+		globe.pointers[event.pointerId] = [px, py];
 		if (globe.pinch) {
 			var a = globe.pointers[globe.pinch.ids[0]];
 			var b = globe.pointers[globe.pinch.ids[1]];

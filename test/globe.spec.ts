@@ -33,6 +33,13 @@ interface GlobeHarness {
 	provinceAt: (lon: number, lat: number, shapes: { rings: Float64Array[] }[]) => boolean;
 	drawProvinces: (ctx: Record<string, unknown>) => void;
 	setZoom: (zoom: number) => void;
+	clampedPan: (
+		width: number,
+		height: number,
+		zoom: number,
+		panX: number,
+		panY: number
+	) => { panX: number; panY: number; radius: number };
 	shadeStops: (zoom: number) => { at: number; color: string }[];
 	setFilters: (next: Record<string, boolean>) => void;
 	relocate: (id: string, lon: number, lat: number, port: boolean) => [number, number];
@@ -95,6 +102,15 @@ function harness(data: Record<string, number[][]>): GlobeHarness {
 				globeDrawProvinces(ctx, v.cx, v.cy, v.radius);
 			},
 			setZoom: function (z) { globe.zoom = z; },
+			clampedPan: function (width, height, zoom, panX, panY) {
+				globe.width = width;
+				globe.height = height;
+				globe.zoom = zoom;
+				globe.panX = panX;
+				globe.panY = panY;
+				globeClampView();
+				return { panX: globe.panX, panY: globe.panY, radius: globeView().radius };
+			},
 			shadeStops: function (z) {
 				globe.zoom = z;
 				var sets = [];
@@ -474,6 +490,25 @@ describe('globe geometry', () => {
 		viewer.drawProvinces(ctx as unknown as Record<string, unknown>);
 		expect(calls.strokes).toBeGreaterThan(20);
 		expect(calls.points).toBeGreaterThan(200);
+	});
+
+	it('keeps the globe over the canvas however far a pinch drags it', async () => {
+		const { countries } = await globe();
+		const viewer = harness(countries);
+
+		for (const zoom of [1.4, 2, 5, 20]) {
+			const out = viewer.clampedPan(330, 380, zoom, 9000, -9000);
+			const cx = 330 / 2 + out.panX;
+			const cy = 380 / 2 + out.panY;
+			expect(cx - out.radius).toBeLessThanOrEqual(330 * 0.08);
+			expect(cx + out.radius).toBeGreaterThanOrEqual(330 * 0.92);
+			expect(cy - out.radius).toBeLessThanOrEqual(380 * 0.08);
+			expect(cy + out.radius).toBeGreaterThanOrEqual(380 * 0.92);
+		}
+
+		const flat = viewer.clampedPan(330, 380, 1, 9000, 9000);
+		expect(Math.abs(flat.panX)).toBeLessThan(30);
+		expect(Math.abs(flat.panY)).toBeLessThan(30);
 	});
 
 	it('keeps the globe readable when zoomed in instead of shading it black', async () => {
