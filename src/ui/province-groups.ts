@@ -5,7 +5,7 @@
  * compact groups and names them by direction from the country's centre.
  * Grouping runs once per isolate, not per request.
  */
-import { GLOBE_COUNTRIES } from './globe-data';
+import { MAP_COUNTRIES } from './map-countries';
 import { GLOBE_PROVINCES, type ProvinceShape } from './province-data';
 
 const EARTH_RADIUS_KM = 6371;
@@ -158,9 +158,12 @@ function mergeProvinces(
 
 function build(): Record<string, readonly ProvinceShape[]> {
 	const grouped: Record<string, readonly ProvinceShape[]> = {};
-	for (const countryId of Object.keys(GLOBE_PROVINCES)) {
-		const provinces = GLOBE_PROVINCES[countryId];
-		const outlines = GLOBE_COUNTRIES[countryId] ?? [];
+	for (const countryId of Object.keys(MAP_COUNTRIES)) {
+		// The Palestinian territories only ship as part of the Israel division set;
+		// the neighbours folded into the country add no provinces of their own.
+		const provinces = countryId === 'palestine' ? GLOBE_PROVINCES.israel ?? [] : GLOBE_PROVINCES[countryId] ?? [];
+		if (!provinces.length) continue;
+		const outlines = MAP_COUNTRIES[countryId];
 		const centre = centroidOf(outlines);
 		grouped[countryId] = mergeProvinces(provinces, provinceTarget(countryArea(outlines)), centre);
 	}

@@ -304,9 +304,9 @@ async function accountFromTicket(db: D1Database, ticket: string, now: number): P
 
 async function freeCountry(db: D1Database, countryId?: string): Promise<CountryRow> {
 	const country = countryId
-		? await db.prepare('SELECT * FROM countries WHERE id = ?').bind(countryId).first<CountryRow>()
+		? await db.prepare('SELECT * FROM countries WHERE id = ? AND selectable = 1').bind(countryId).first<CountryRow>()
 		: await db
-				.prepare("SELECT * FROM countries WHERE owner_id IS NULL AND instr(id, '.') = 0 ORDER BY RANDOM() LIMIT 1")
+				.prepare("SELECT * FROM countries WHERE owner_id IS NULL AND selectable = 1 AND instr(id, '.') = 0 ORDER BY RANDOM() LIMIT 1")
 				.first<CountryRow>();
 	if (!country) throw countryId ? notFound('That country does not exist') : conflict('No free country is left on the map');
 	if (country.owner_id) throw conflict('That country already has a commander');

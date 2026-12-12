@@ -1,6 +1,6 @@
 import type { Router } from '../http/router';
 import { GROUPED_PROVINCES } from '../ui/province-groups';
-import { GLOBE_COUNTRIES } from '../ui/globe-data';
+import { MAP_COUNTRIES } from '../ui/map-countries';
 import { encodeRing } from '../ui/ring-codec';
 
 /**
@@ -24,7 +24,7 @@ export function registerGlobeRoutes(router: Router): void {
 				rings: province.rings.map((ring) => encodeRing(ring)),
 			}));
 		}
-		const response = new Response(JSON.stringify({ countries: GLOBE_COUNTRIES, provinces: encoded }), {
+		const response = new Response(JSON.stringify({ countries: MAP_COUNTRIES, provinces: encoded }), {
 			headers: {
 				'Content-Type': 'application/json; charset=utf-8',
 				'Cache-Control': 'public, max-age=604800',

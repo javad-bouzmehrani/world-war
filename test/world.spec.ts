@@ -2,6 +2,8 @@ import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { api, useFreshDatabase } from './helpers';
 import { PROVINCE_TOTAL } from '../src/ui/province-groups';
+import { MAP_COUNTRIES } from '../src/ui/map-countries';
+import { PLAYABLE_COUNTRY_IDS } from '../src/ui/playable-countries';
 
 useFreshDatabase();
 
@@ -25,8 +27,13 @@ describe('the globe game', () => {
 		const world = await api('/api/world');
 		expect(world.status).toBe(200);
 		const countries = world.body.countries as { id: string; ownerId: string | null }[];
-		expect(countries.length).toBe(40);
+		expect(countries.length).toBe(PLAYABLE_COUNTRY_IDS.length);
 		expect(countries.every((country) => country.ownerId === null)).toBe(true);
+		const ids = countries.map((country) => country.id);
+		expect(ids).toContain('iran');
+		expect(ids).toContain('palestine');
+		expect(ids).not.toContain('israel');
+		expect(ids).not.toContain('uae');
 		expect(world.body.me).toBeNull();
 	});
 
@@ -80,7 +87,9 @@ describe('the globe game', () => {
 		const globe = await api('/api/globe');
 		expect(globe.status).toBe(200);
 		const countries = globe.body.countries as Record<string, number[][]>;
-		expect(Object.keys(countries).length).toBe(40);
+		expect(Object.keys(countries).length).toBe(Object.keys(MAP_COUNTRIES).length);
+		expect(Object.keys(countries)).toContain('palestine');
+		expect(Object.keys(countries)).not.toContain('israel');
 		for (const rings of Object.values(countries)) {
 			expect(rings.length).toBeGreaterThan(0);
 			expect(rings[0].length).toBeGreaterThan(2);

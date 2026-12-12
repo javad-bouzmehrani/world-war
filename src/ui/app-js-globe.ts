@@ -71,7 +71,7 @@ function hueOf(text) {
 }
 
 function colourOf(country) {
-	if (!country) return 'hsl(212 24% 30%)';
+	if (!country) return 'hsl(210 13% 19%)';
 	if (!country.ownerId) return 'hsl(210 20% 26%)';
 	var hue = hueOf(country.ownerId);
 	return 'hsl(' + hue + ' 62% 46%)';
@@ -247,6 +247,7 @@ function hitTest(px, py) {
 	if (!shapes) return null;
 	var best = null;
 	for (var id in shapes) {
+		if (!STATE.byId[id]) continue;
 		var rings = shapes[id];
 		for (var r = 0; r < rings.length; r++) {
 			var ring = rings[r];
@@ -479,7 +480,7 @@ function enterGlobe() {
 	window.requestAnimationFrame(loop);
 
 	if (!STATE.geometry) {
-		api('/api/globe?v=2').then(function (data) {
+		api('/api/globe?v=3').then(function (data) {
 			STATE.geometry = data;
 			GLOBE.shapes = data.countries || {};
 			GLOBE.provinces = data.provinces || {};

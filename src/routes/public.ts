@@ -86,7 +86,7 @@ export function registerPublicRoutes(router: Router): void {
 		if (!countryId) {
 			return json({ error: 'bad_request', message: 'کشور را مشخص کن' }, { status: 400 });
 		}
-		const claim = await c.env.DB.prepare('UPDATE countries SET owner_id = ? WHERE id = ? AND owner_id IS NULL')
+		const claim = await c.env.DB.prepare('UPDATE countries SET owner_id = ? WHERE id = ? AND owner_id IS NULL AND selectable = 1')
 			.bind(player.id, countryId)
 			.run();
 		if (claim.meta.changes === 0) {

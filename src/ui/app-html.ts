@@ -28,7 +28,7 @@ ${FONT_PRELOAD}
 				<span class="gate__mark" aria-hidden="true">◍</span>
 				<div>
 					<h1 class="gate__title">جنگ جهانی</h1>
-					<p class="gate__sub">یک کره، چهل کشور، شصت‌وچهار استان</p>
+					<p class="gate__sub">یک کره، بیست‌وپنج کشور، چهل‌وهشت استان</p>
 				</div>
 			</div>
 
