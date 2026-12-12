@@ -24,6 +24,10 @@ async function signUp(name: string, email: string): Promise<{ token: string; pla
 
 describe('the globe game', () => {
 	it('serves the map the page draws: one country per row, all of them free', async () => {
+		// A leftover room row lives in the same table and must not show up as a seat.
+		await env.DB.prepare(
+			"INSERT INTO countries (id, name, name_fa, flag, owner_id, integrity, max_integrity, integrity_at, selectable) VALUES ('r1.iran', 'Room Iran', 'روم', '🏳', NULL, 1, 1, 0, 1)"
+		).run();
 		const world = await api('/api/world');
 		expect(world.status).toBe(200);
 		const countries = world.body.countries as { id: string; ownerId: string | null }[];

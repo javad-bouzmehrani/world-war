@@ -70,7 +70,7 @@ export async function listCountries(db: D1Database): Promise<CountrySummary[]> {
 			.prepare(
 				`SELECT c.*, p.name AS owner_name
 				 FROM countries c LEFT JOIN players p ON p.id = c.owner_id
-				 WHERE c.selectable = 1
+				 WHERE c.selectable = 1 AND instr(c.id, '.') = 0
 				 ORDER BY c.name`,
 			)
 			.all<CountryWithOwner>(),
