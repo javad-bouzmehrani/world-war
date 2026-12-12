@@ -518,10 +518,15 @@ export const APP_JS_GLOBE = String.raw`
 	}
 
 	function globeDrawShade(ctx, cx, cy, radius) {
+		// The rim used to be a fixed 62% black. Zoomed in, the sphere is several
+		// times the canvas, so that rim band lands on the whole screen and the map
+		// turns black; the shade therefore thins out with zoom, where the rim is
+		// off screen anyway.
+		var dim = 1 / (1 + Math.max(0, globe.zoom - 1) * 0.55);
 		var shade = ctx.createRadialGradient(cx - radius * 0.38, cy - radius * 0.42, radius * 0.05, cx, cy, radius);
-		shade.addColorStop(0, 'rgba(186, 220, 255, 0.16)');
+		shade.addColorStop(0, 'rgba(186, 220, 255, ' + (0.16 * Math.min(1, dim * 1.8)).toFixed(3) + ')');
 		shade.addColorStop(0.45, 'rgba(8, 16, 26, 0)');
-		shade.addColorStop(1, 'rgba(0, 0, 0, 0.62)');
+		shade.addColorStop(1, 'rgba(0, 0, 0, ' + (0.62 * dim).toFixed(3) + ')');
 		ctx.fillStyle = shade;
 		ctx.beginPath();
 		ctx.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -2117,7 +2122,10 @@ export const APP_JS_GLOBE = String.raw`
 			globe.raf = window.requestAnimationFrame(globeFrame);
 			return;
 		}
-		if (!globe.drag && !globe.pinch && globe.zoom < 1.05) globe.yaw += globe.spin * delta;
+		// Drift keeps going through a light zoom so a slightly zoomed map does not
+		// look frozen, and stops once deep enough that the countries are themselves
+		// moving out from under the finger.
+		if (!globe.drag && !globe.pinch && globe.zoom < 2.2) globe.yaw += globe.spin * delta;
 		if (!layer.loading && (!layer.loadedAt || Date.now() - layer.loadedAt > GLOBE_LAYER_REFRESH_MS)) globeLayerLoad(false);
 		// Missiles fly for seconds, so they get their own quick poll; the heavy
 		// freight snapshot above can stay slow.
@@ -2213,6 +2221,10 @@ export const APP_JS_GLOBE = String.raw`
 		}
 		globe.box = globe.canvas.getBoundingClientRect();
 		var point = [event.clientX - globe.box.left, event.clientY - globe.box.top];
+		// A third finger means at least one earlier lift was lost (the browser
+		// dropped it, or the page was hidden mid-gesture). Left in place that ghost
+		// pointer keeps the pinch alive for ever, which is what froze the map.
+		if (Object.keys(globe.pointers).length > 2) globe.pointers = {};
 		globe.pointers[event.pointerId] = point;
 		var ids = Object.keys(globe.pointers);
 		if (ids.length >= 2) {
@@ -2228,7 +2240,8 @@ export const APP_JS_GLOBE = String.raw`
 			yaw: globe.yaw,
 			pitch: globe.pitch,
 			moved: 0,
-			slop: touch ? 14 : 8
+			at: Date.now(),
+			slop: touch ? 16 : 8
 		};
 	}
 
@@ -2255,7 +2268,18 @@ export const APP_JS_GLOBE = String.raw`
 			var a = globe.pointers[globe.pinch.ids[0]];
 			var b = globe.pointers[globe.pinch.ids[1]];
 			if (!a || !b) {
+				// One of the two fingers vanished mid-pinch. Rather than going dead until
+				// every finger lifts, hand the map back to a plain drag.
 				globe.pinch = null;
+				globe.drag = {
+					x: event.clientX,
+					y: event.clientY,
+					yaw: globe.yaw,
+					pitch: globe.pitch,
+					moved: 0,
+					at: Date.now(),
+					slop: 16
+				};
 				return;
 			}
 			var distance = Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]));
@@ -2264,7 +2288,7 @@ export const APP_JS_GLOBE = String.raw`
 			// the pinch only takes over once they are far enough apart, and it starts
 			// counting from there.
 			if (!globe.pinch.armed) {
-				if (distance < 36) return;
+				if (distance < 18) return;
 				globe.pinch = globePinchStart(globe.pinch.ids);
 				globe.pinch.armed = true;
 				return;
@@ -2331,7 +2355,8 @@ export const APP_JS_GLOBE = String.raw`
 					yaw: globe.yaw,
 					pitch: globe.pitch,
 					moved: 0,
-					slop: 14
+					at: Date.now(),
+					slop: 16
 				};
 			} else {
 				globe.gesture = false;
@@ -2339,6 +2364,10 @@ export const APP_JS_GLOBE = String.raw`
 			return;
 		}
 		if (wasDrag) return;
+		// A finger held down is a press, not a tap. On a phone a steadying thumb or a
+		// slow gesture used to open a country sheet and drop its dark backdrop over
+		// the map, which read as the map locking up.
+		if (drag && drag.at && Date.now() - drag.at > 520) return;
 		globe.box = globe.canvas.getBoundingClientRect();
 		var px = event.clientX - globe.box.left;
 		var py = event.clientY - globe.box.top;

@@ -33,6 +33,7 @@ interface GlobeHarness {
 	provinceAt: (lon: number, lat: number, shapes: { rings: Float64Array[] }[]) => boolean;
 	drawProvinces: (ctx: Record<string, unknown>) => void;
 	setZoom: (zoom: number) => void;
+	shadeStops: (zoom: number) => { at: number; color: string }[];
 	setFilters: (next: Record<string, boolean>) => void;
 	relocate: (id: string, lon: number, lat: number, port: boolean) => [number, number];
 	spread: (id: string, lon: number, lat: number, count: number, gapPx: number, radiusPx: number) => [number, number][];
@@ -94,6 +95,27 @@ function harness(data: Record<string, number[][]>): GlobeHarness {
 				globeDrawProvinces(ctx, v.cx, v.cy, v.radius);
 			},
 			setZoom: function (z) { globe.zoom = z; },
+			shadeStops: function (z) {
+				globe.zoom = z;
+				var sets = [];
+				var ctx = {
+					createRadialGradient: function () {
+						var stops = [];
+						sets.push(stops);
+						return { addColorStop: function (at, color) { stops.push({ at: at, color: color }); } };
+					},
+					beginPath: function () {},
+					arc: function () {},
+					closePath: function () {},
+					fill: function () {},
+					stroke: function () {},
+					save: function () {},
+					restore: function () {},
+					fillStyle: ''
+				};
+				globeDrawShade(ctx, 100, 100, 300);
+				return sets[0];
+			},
 			setFilters: function (next) {
 				Object.keys(next).forEach(function (key) { layer.filters[key] = next[key]; });
 			},
@@ -452,6 +474,25 @@ describe('globe geometry', () => {
 		viewer.drawProvinces(ctx as unknown as Record<string, unknown>);
 		expect(calls.strokes).toBeGreaterThan(20);
 		expect(calls.points).toBeGreaterThan(200);
+	});
+
+	it('keeps the globe readable when zoomed in instead of shading it black', async () => {
+		const { countries } = await globe();
+		const viewer = harness(countries);
+
+		const rim = (zoom: number) => {
+			const stops = viewer.shadeStops(zoom);
+			const last = stops[stops.length - 1].color;
+			return Number(last.slice(last.lastIndexOf(',') + 1, last.lastIndexOf(')')).trim());
+		};
+
+		expect(rim(1)).toBeGreaterThan(0.55);
+		expect(rim(2)).toBeLessThan(0.5);
+		expect(rim(4)).toBeLessThan(0.3);
+		expect(rim(8)).toBeLessThan(0.2);
+		for (let zoom = 1.5; zoom <= 12; zoom += 1.5) {
+			expect(rim(zoom)).toBeLessThan(rim(zoom - 1.5));
+		}
 	});
 
 	it('picks the country facing the player for every one of the 40 countries', async () => {
