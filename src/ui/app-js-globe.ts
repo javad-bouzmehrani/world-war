@@ -37,7 +37,7 @@ var DEG = Math.PI / 180;
 var HORIZON = 0.02;
 var ZOOM_MIN = 1;
 var ZOOM_MAX = 5;
-var PART_TONE = 'rgba(255,255,255,0.1)';
+var PART_LINE = 'rgba(226,240,255,0.22)';
 
 var ALPHA64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-';
 
@@ -177,13 +177,12 @@ function drawCountries(ctx) {
 		ctx.stroke();
 		var list = groups && groups[id];
 		if (list && list.length > 1) {
-			// A country cut into parts shows which part is which by tone, with no
-			// lines inside the country: every second part is a shade lighter.
-			for (var p = 1; p < list.length; p += 2) {
+			// Faint white lines between the parts of a country: the map is cut, not
+			// named, so the lines alone carry the division.
+			ctx.strokeStyle = PART_LINE;
+			ctx.lineWidth = 0.8;
+			for (var p = 0; p < list.length; p++) {
 				pathRings(ctx, list[p]);
-				ctx.fillStyle = PART_TONE;
-				ctx.fill('nonzero');
-				ctx.strokeStyle = PART_TONE;
 				ctx.stroke();
 			}
 		}
@@ -197,9 +196,9 @@ function drawCountries(ctx) {
 
 /**
  * The tapped part, marked with a soft white rim and nothing else: no fill change,
- * no colour shift. The rim is the halo of the part's own silhouette, so the seams
- * inside it stay quiet and only the outer edge turns white; it fades in and out
- * with the glow value, so a tap reads as a quiet acknowledgement.
+ * no colour shift. The rim is drawn along the part's own boundary and glows like
+ * phosphor, fading in and out with the glow value so a tap reads as a quiet
+ * acknowledgement rather than a highlight.
  */
 function drawSelection(ctx) {
 	var chosen = GLOBE.selected;
@@ -210,10 +209,14 @@ function drawSelection(ctx) {
 	var glow = GLOBE.glow;
 	pathRings(ctx, rings);
 	ctx.save();
-	ctx.fillStyle = 'rgba(255,255,255,' + 0.05 * glow + ')';
-	ctx.shadowColor = 'rgba(255,255,255,' + 0.62 * glow + ')';
-	ctx.shadowBlur = 22 * glow;
+	ctx.lineJoin = 'round';
+	ctx.fillStyle = 'rgba(255,255,255,' + 0.04 * glow + ')';
 	ctx.fill('nonzero');
+	ctx.shadowColor = 'rgba(214,246,255,' + 0.85 * glow + ')';
+	ctx.shadowBlur = 18 * glow;
+	ctx.lineWidth = 1.6;
+	ctx.strokeStyle = 'rgba(247,255,255,' + 0.95 * glow + ')';
+	ctx.stroke();
 	ctx.restore();
 }
 

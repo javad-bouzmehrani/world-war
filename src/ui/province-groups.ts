@@ -1,12 +1,13 @@
 /**
- * Big provinces for a fast game. The map data ships real first-level divisions
- * (1461 of them); the game wants a handful of large regions instead — Iran two,
- * Russia four — so this module merges each country's divisions into a few
- * compact groups and names them by direction from the country's centre.
- * Grouping runs once per isolate, not per request.
+ * Big provinces for a fast game. The map is cut, not named: each country is sliced
+ * along straight lines into a few equal-area parts — Iran two, Russia four — and
+ * each part is named by direction from the country's centre. Cutting the outline
+ * itself gives every part one clean boundary, so the map can draw the division with
+ * a single faint line and leave nothing inside a part to mistake for a second one.
+ * Built once per isolate, not per request.
  */
 import { MAP_COUNTRIES } from './map-countries';
-import { GLOBE_PROVINCES, type ProvinceShape } from './province-data';
+import type { ProvinceShape } from './province-data';
 
 const EARTH_RADIUS_KM = 6371;
 const DEG = Math.PI / 180;
@@ -81,91 +82,120 @@ function directionName(centre: [number, number], point: [number, number]): strin
 	return `استان ${DIRECTION_NAMES[index]}`;
 }
 
-function mergeProvinces(
-	list: readonly ProvinceShape[],
-	target: number,
-	centre: [number, number]
-): ProvinceShape[] {
-	if (target <= 1 || list.length <= 1) {
-		return [{ name: 'استان یکپارچه', rings: list.flatMap((province) => province.rings) }];
-	}
-	const points = list.map((province) => centroidOf(province.rings));
-	// Deterministic k-means: the first centre is the division farthest from the
-	// country's middle, the rest are the farthest from the centres chosen so far.
-	let first = 0;
-	let best = -1;
+type Point = [number, number];
+
+function ringPoints(ring: Ring): Point[] {
+	const points: Point[] = [];
+	for (let i = 0; i + 1 < ring.length; i += 2) points.push([ring[i], ring[i + 1]]);
+	return points;
+}
+
+function flatRing(points: readonly Point[]): number[] {
+	const ring: number[] = [];
+	for (const point of points) ring.push(point[0], point[1]);
+	return ring;
+}
+
+/** Sutherland–Hodgman cut of a ring against one side of a straight line. */
+function clipPoints(points: readonly Point[], axis: 0 | 1, limit: number, below: boolean): Point[] {
+	const kept: Point[] = [];
+	const inside = (point: Point) => (below ? point[axis] <= limit : point[axis] >= limit);
 	for (let i = 0; i < points.length; i++) {
-		const spread = distance(points[i], centre);
-		if (spread > best) {
-			best = spread;
-			first = i;
-		}
-	}
-	const centres: [number, number][] = [points[first]];
-	while (centres.length < target) {
-		let pick = 0;
-		let farthest = -1;
-		for (let i = 0; i < points.length; i++) {
-			let nearest = Infinity;
-			for (const c of centres) nearest = Math.min(nearest, distance(points[i], c));
-			if (nearest > farthest) {
-				farthest = nearest;
-				pick = i;
-			}
-		}
-		centres.push(points[pick]);
-	}
-	const assignment = new Array<number>(points.length).fill(0);
-	for (let round = 0; round < 25; round++) {
-		for (let i = 0; i < points.length; i++) {
-			let nearest = 0;
-			let bestDistance = Infinity;
-			for (let k = 0; k < centres.length; k++) {
-				const d = distance(points[i], centres[k]);
-				if (d < bestDistance) {
-					bestDistance = d;
-					nearest = k;
-				}
-			}
-			assignment[i] = nearest;
-		}
-		for (let k = 0; k < centres.length; k++) {
-			let lon = 0;
-			let lat = 0;
-			let count = 0;
-			for (let i = 0; i < points.length; i++) {
-				if (assignment[i] !== k) continue;
-				lon += points[i][0];
-				lat += points[i][1];
-				count++;
-			}
-			if (count) centres[k] = [lon / count, lat / count];
-		}
-	}
-	const groups: ProvinceShape[] = centres.map((point, k) => ({
-		name: directionName(centre, point),
-		rings: list.filter((_, i) => assignment[i] === k).flatMap((province) => province.rings)
-	}));
-	const kept = groups.filter((group) => group.rings.length > 0);
-	const used = new Map<string, number>();
-	for (const group of kept) {
-		const seen = used.get(group.name) ?? 0;
-		used.set(group.name, seen + 1);
-		if (seen > 0) group.name = `${group.name} ${seen + 1}`;
+		const from = points[i];
+		const to = points[(i + 1) % points.length];
+		const fromIn = inside(from);
+		if (fromIn) kept.push(from);
+		if (fromIn === inside(to)) continue;
+		const t = (limit - from[axis]) / (to[axis] - from[axis]);
+		kept.push([from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]);
 	}
 	return kept;
 }
 
+function sliceRings(rings: readonly Ring[], axis: 0 | 1, low: number, high: number): Ring[] {
+	const sliced: Ring[] = [];
+	for (const ring of rings) {
+		let points = ringPoints(ring);
+		if (Number.isFinite(low)) points = clipPoints(points, axis, low, false);
+		if (points.length < 3) continue;
+		if (Number.isFinite(high)) points = clipPoints(points, axis, high, true);
+		if (points.length < 3) continue;
+		sliced.push(flatRing(points));
+	}
+	return sliced;
+}
+
+function spanOf(rings: readonly Ring[], axis: 0 | 1): { low: number; high: number } {
+	let low = Infinity;
+	let high = -Infinity;
+	for (const ring of rings) {
+		for (let i = axis; i < ring.length; i += 2) {
+			if (ring[i] < low) low = ring[i];
+			if (ring[i] > high) high = ring[i];
+		}
+	}
+	return { low, high };
+}
+
+/**
+ * Cuts a country into a few parts with straight lines across its outline. Cutting
+ * the coastline itself — rather than grouping the real divisions — gives every part
+ * one clean boundary, so the map can show the parts with single faint lines and no
+ * leftover seams inside them.
+ */
+function splitCountry(
+	rings: readonly Ring[],
+	target: number,
+	centre: [number, number]
+): ProvinceShape[] {
+	const whole: ProvinceShape = { name: 'استان یکپارچه', rings: [...rings] };
+	const total = countryArea(rings);
+	if (target <= 1 || total <= 0) return [whole];
+	const lon = spanOf(rings, 0);
+	const lat = spanOf(rings, 1);
+	const lonWidth = (lon.high - lon.low) * Math.cos(((lat.low + lat.high) / 2) * DEG);
+	const axis: 0 | 1 = lonWidth >= lat.high - lat.low ? 0 : 1;
+	const span = axis === 0 ? lon : lat;
+	const width = span.high - span.low;
+	if (!(width > 0)) return [whole];
+	// Cuts land where the land area is split evenly, so no part is a sliver.
+	const cuts: number[] = [span.low];
+	for (let i = 1; i < target; i++) {
+		const want = (total * i) / target;
+		let low = span.low;
+		let high = span.high;
+		for (let step = 0; step < 24; step++) {
+			const mid = (low + high) / 2;
+			if (countryArea(sliceRings(rings, axis, -Infinity, mid)) < want) low = mid;
+			else high = mid;
+		}
+		cuts.push((low + high) / 2);
+	}
+	cuts.push(span.high);
+	const parts: ProvinceShape[] = [];
+	for (let i = 0; i < target; i++) {
+		const sliced = sliceRings(rings, axis, cuts[i], cuts[i + 1]);
+		if (countryArea(sliced) < total * 0.02) continue;
+		parts.push({ name: directionName(centre, centroidOf(sliced)), rings: sliced });
+	}
+	if (parts.length < 2) return [whole];
+	const used = new Map<string, number>();
+	for (const part of parts) {
+		const seen = used.get(part.name) ?? 0;
+		used.set(part.name, seen + 1);
+		if (seen > 0) part.name = `${part.name} ${seen + 1}`;
+	}
+	return parts;
+}
+
+
 function build(): Record<string, readonly ProvinceShape[]> {
 	const grouped: Record<string, readonly ProvinceShape[]> = {};
 	for (const countryId of Object.keys(MAP_COUNTRIES)) {
-		// The Palestinian territories only ship as part of the Israel division set;
-		// the neighbours folded into the country add no provinces of their own.
-		const provinces = countryId === 'palestine' ? GLOBE_PROVINCES.israel ?? [] : GLOBE_PROVINCES[countryId] ?? [];
-		if (!provinces.length) continue;
 		const outlines = MAP_COUNTRIES[countryId];
+		if (!outlines.length) continue;
 		const centre = centroidOf(outlines);
-		grouped[countryId] = mergeProvinces(provinces, provinceTarget(countryArea(outlines)), centre);
+		grouped[countryId] = splitCountry(outlines, provinceTarget(countryArea(outlines)), centre);
 	}
 	return grouped;
 }
