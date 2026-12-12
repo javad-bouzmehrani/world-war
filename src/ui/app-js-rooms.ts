@@ -20,6 +20,18 @@ export const APP_JS_ROOMS = String.raw`
 
 	var LOBBY_POLL_MS = 22500;
 	var lastMessageAt = 0;
+	var unread = 0;
+
+	/** Server pages come back oldest first, so the newest row is the last one. */
+	function newestStamp(messages) {
+		if (!messages || !messages.length) return 0;
+		return Number(messages[messages.length - 1].createdAt) || 0;
+	}
+
+	function newestId(messages) {
+		if (!messages || !messages.length) return '';
+		return String(messages[messages.length - 1].id);
+	}
 
 	/** Refreshes only while the tab is on screen: a background phone tab costs nothing. */
 	function pollWhileVisible(timerKey, tick) {
@@ -394,10 +406,10 @@ export const APP_JS_ROOMS = String.raw`
 			if (country.takenBy) taken[country.id] = country.takenBy;
 		});
 		var rows = (detail.seat || []).map(function (seat) {
-			var badge = seat.role === 'owner' ? '<span class="seat__tag">صاحب روم</span>' : '';
+			var badge = seat.role === 'owner' ? '<span class="room-seat__tag">صاحب روم</span>' : '';
 			var country = seat.countryName
-				? '<span class="seat__country">' + (seat.flag ? esc(seat.flag) + ' ' : '') + esc(seat.countryName) + '</span>'
-				: '<span class="seat__country seat__country--empty">کشور ندارد</span>';
+				? '<span class="room-seat__country">' + (seat.flag ? esc(seat.flag) + ' ' : '') + esc(seat.countryName) + '</span>'
+				: '<span class="room-seat__country room-seat__country--empty">کشور ندارد</span>';
 			var picker = '';
 			if (canPick) {
 				var options = (detail.countries || [])
@@ -414,15 +426,15 @@ export const APP_JS_ROOMS = String.raw`
 					.join('');
 				picker =
 					'<label class="sr-only" for="pick-' + esc(seat.accountId) + '">کشور این فرمانده</label>' +
-					'<select class="select seat__pick" id="pick-' + esc(seat.accountId) + '" data-action="room-pick" data-account="' + esc(seat.accountId) + '">' +
+					'<select class="select room-seat__pick" id="pick-' + esc(seat.accountId) + '" data-action="room-pick" data-account="' + esc(seat.accountId) + '">' +
 					'<option value="">— انتخاب کشور —</option>' + options + '</select>';
 			}
 			return (
 				'<li class="room-seat">' +
-				'<span class="seat__avatar" aria-hidden="true">' + esc(seat.name.slice(0, 2)) + '</span>' +
-				'<div class="seat__main"><div class="seat__name">' + esc(seat.name) + badge + '</div>' +
-				'<div class="seat__meta">' + country + '</div></div>' +
-				(picker ? '<div class="seat__action">' + picker + '</div>' : '') +
+				'<span class="room-seat__avatar" aria-hidden="true">' + esc(initialsOf(seat.name)) + '</span>' +
+				'<div class="room-seat__main"><div class="room-seat__name">' + esc(seat.name) + badge + '</div>' +
+				'<div class="room-seat__meta">' + country + '</div></div>' +
+				(picker ? '<div class="room-seat__action">' + picker + '</div>' : '') +
 				'</li>'
 			);
 		});
@@ -431,15 +443,34 @@ export const APP_JS_ROOMS = String.raw`
 		return rows.length ? rows.join('') : empty;
 	}
 
+	/** "HH:MM" for a message stamp; the chat carries seconds since the epoch. */
+	function clockOf(stamp) {
+		var date = new Date((Number(stamp) || 0) * 1000);
+		var hours = String(date.getHours()).padStart(2, '0');
+		var minutes = String(date.getMinutes()).padStart(2, '0');
+		return hours + ':' + minutes;
+	}
+
+	/** Two letters for the round avatar: the first letter of the first two words. */
+	function initialsOf(name) {
+		var words = String(name || '').trim().split(/\s+/).filter(Boolean);
+		var letters = words.slice(0, 2).map(function (word) { return word.slice(0, 1); }).join('');
+		return letters || '؟';
+	}
+
 	function chatHtml(detail) {
 		var messages = detail.messages || [];
 		if (!messages.length) return '<li class="room-empty">چت خالی است؛ اولین حرف را بزن.</li>';
 		return messages
 			.map(function (message) {
 				return (
-					'<li class="chat__row' + (message.mine ? ' chat__row--mine' : '') + '">' +
-					'<span class="chat__who">' + esc(message.name) + '</span>' +
-					'<span class="chat__body">' + esc(message.body) + '</span>' +
+					'<li class="msg' + (message.mine ? ' msg--mine' : '') + '">' +
+					'<span class="msg__avatar" aria-hidden="true">' + esc(initialsOf(message.name)) + '</span>' +
+					'<div class="msg__main">' +
+					'<div class="msg__head"><span class="msg__name">' + esc(message.name) + '</span>' +
+					'<time class="msg__time" datetime="' + esc(new Date((Number(message.createdAt) || 0) * 1000).toISOString()) + '">' + esc(clockOf(message.createdAt)) + '</time></div>' +
+					'<p class="msg__bubble">' + esc(message.body) + '</p>' +
+					'</div>' +
 					'</li>'
 				);
 			})
@@ -460,6 +491,25 @@ export const APP_JS_ROOMS = String.raw`
 		);
 	}
 
+	function chatSheetHtml(detail) {
+		return (
+			'<div class="chat-sheet" id="room-chat-sheet" hidden>' +
+			'<div class="chat-sheet__backdrop" data-action="room-chat-close"></div>' +
+			'<section class="chat-sheet__panel" role="dialog" aria-modal="true" aria-labelledby="chat-title">' +
+			'<header class="chat-sheet__head">' +
+			'<div><h3 class="chat-sheet__title" id="chat-title">چت روم</h3>' +
+			'<p class="chat-sheet__sub">هرچه می‌گویی فقط به فرمانده‌های این روم نشان داده می‌شود.</p></div>' +
+			'<button class="chat-sheet__close" type="button" data-action="room-chat-close" aria-label="بستن چت">×</button>' +
+			'</header>' +
+			'<ul class="chat" id="room-chat" aria-live="polite">' + chatHtml(detail) + '</ul>' +
+			'<form class="chat__form" id="room-chat-form" novalidate>' +
+			'<label class="sr-only" for="room-chat-input">پیام</label>' +
+			'<input class="input" id="room-chat-input" maxlength="400" autocomplete="off" placeholder="پیام بنویس…" />' +
+			'<button class="btn btn--small" type="submit">بفرست</button>' +
+			'</form></section></div>'
+		);
+	}
+
 	function roomPageHtml(detail) {
 		var room = detail.room;
 		var isOwner = room.me && room.me.role === 'owner';
@@ -474,21 +524,19 @@ export const APP_JS_ROOMS = String.raw`
 			'<div class="room__id"><h2 class="room__name">' + esc(room.name) + '</h2>' +
 			'<p class="room__meta">کد روم <b class="num">' + esc(room.code) + '</b> · ' + esc(roomTypeLine(room)) +
 			' · <span id="room-count">' + esc((room.members || 0) + ' از ' + room.capacity) + '</span> نفر</p></div>' +
+			'<span class="topbar__spacer"></span>' +
+			'<button class="btn btn--small room__chat-btn" type="button" data-action="room-chat-open">' +
+			'<span aria-hidden="true">💬</span> چت' +
+			'<span class="room__chat-badge" id="room-chat-badge" hidden></span>' +
+			'</button>' +
 			'</header>' +
 			'<p class="room__rule">' + esc(modeLine) + ' حداقل ۵ نفر برای شروع لازم است.</p>' +
 			'<div class="room__grid">' +
 			'<section class="card room__seats" aria-labelledby="seats-title">' +
 			'<h3 class="card__title" id="seats-title">فرمانده‌ها</h3>' +
 			'<ul class="seat-list" id="room-seats">' + seatsHtml(detail) + '</ul></section>' +
-			'<section class="card chat" aria-labelledby="chat-title">' +
-			'<h3 class="card__title" id="chat-title">چت روم</h3>' +
-			'<ul class="chat" id="room-chat">' + chatHtml(detail) + '</ul>' +
-			'<form class="chat__form" id="room-chat-form" novalidate>' +
-			'<label class="sr-only" for="room-chat-input">پیام</label>' +
-			'<input class="input" id="room-chat-input" maxlength="400" autocomplete="off" placeholder="پیام بنویس…" />' +
-			'<button class="btn btn--small" type="submit">بفرست</button>' +
-			'</form></section>' +
 			'</div>' +
+			chatSheetHtml(detail) +
 			'<footer class="room__foot" id="room-foot">' + roomFootHtml(detail) + '</footer>' +
 			'</div>'
 		);
@@ -497,12 +545,13 @@ export const APP_JS_ROOMS = String.raw`
 	function renderRoomPage(detail) {
 		state.roomCode = detail.room.code;
 		state.roomDetail = detail;
-		lastMessageAt = detail.messages && detail.messages.length ? detail.messages[0].createdAt : 0;
+		lastMessageAt = newestStamp(detail.messages);
 		showLobby();
 		document.getElementById('lobby-body').innerHTML = roomPageHtml(detail);
 		stopLobbyPolling();
 		bindChatForm();
 		scrollChat();
+		setUnread(0);
 		startRoomPolling(detail.room.code);
 	}
 
@@ -545,6 +594,39 @@ export const APP_JS_ROOMS = String.raw`
 		if (list) list.scrollTop = list.scrollHeight;
 	}
 
+	function chatOpen() {
+		var sheet = document.getElementById('room-chat-sheet');
+		return !!(sheet && !sheet.hidden);
+	}
+
+	function setUnread(count) {
+		unread = Math.max(0, count | 0);
+		var badge = document.getElementById('room-chat-badge');
+		if (!badge) return;
+		badge.textContent = unread > 9 ? '9+' : String(unread);
+		badge.hidden = unread === 0;
+	}
+
+	function openChat() {
+		var sheet = document.getElementById('room-chat-sheet');
+		if (!sheet) return;
+		sheet.hidden = false;
+		document.body.classList.add('chat-open');
+		setUnread(0);
+		scrollChat();
+		var input = document.getElementById('room-chat-input');
+		if (input && window.matchMedia('(min-width: 861px)').matches) input.focus();
+	}
+
+	function closeChat() {
+		var sheet = document.getElementById('room-chat-sheet');
+		if (!sheet) return;
+		sheet.hidden = true;
+		document.body.classList.remove('chat-open');
+		var button = document.querySelector('[data-action="room-chat-open"]');
+		if (button) button.focus();
+	}
+
 	function startRoomPolling(code) {
 		stopRoomPolling();
 		state.roomCode = code;
@@ -553,7 +635,7 @@ export const APP_JS_ROOMS = String.raw`
 		});
 	}
 
-	/** Newest-first chat rows, deduped by id, so a delta poll can be merged into what is on screen. */
+	/** Chat rows oldest first, deduped by id, so a delta poll can be merged into what is on screen. */
 	function mergeMessages(previous, incoming) {
 		var seen = {};
 		var merged = [];
@@ -563,7 +645,7 @@ export const APP_JS_ROOMS = String.raw`
 			merged.push(message);
 		});
 		merged.sort(function (a, b) {
-			return b.createdAt - a.createdAt;
+			return a.createdAt - b.createdAt;
 		});
 		return merged;
 	}
@@ -580,7 +662,7 @@ export const APP_JS_ROOMS = String.raw`
 				if (lastMessageAt) {
 					detail.messages = mergeMessages((previous && previous.messages) || [], detail.messages);
 				}
-				if (detail.messages && detail.messages.length) lastMessageAt = detail.messages[0].createdAt;
+				if (detail.messages && detail.messages.length) lastMessageAt = newestStamp(detail.messages);
 				state.roomDetail = detail;
 				if (detail.room.status === 'running') {
 					// The owner pressed start (or this is the owner): the game is on.
@@ -605,11 +687,15 @@ export const APP_JS_ROOMS = String.raw`
 				if (chat) {
 					var messages = detail.messages || [];
 					var previousMessages = (previous && previous.messages) || [];
-					var newest = messages.length ? messages[0].id : '';
-					var previousNewest = previousMessages.length ? previousMessages[0].id : '';
+					var newest = newestId(messages);
+					var previousNewest = newestId(previousMessages);
 					if (force || newest !== previousNewest) {
 						chat.innerHTML = chatHtml(detail);
-						scrollChat();
+						if (chatOpen()) {
+							scrollChat();
+						} else if (previousNewest) {
+							setUnread(unread + (messages.length - previousMessages.length > 0 ? messages.length - previousMessages.length : 0));
+						}
 					}
 				}
 			},
@@ -712,11 +798,19 @@ export const APP_JS_ROOMS = String.raw`
 			startCurrentRoom();
 		} else if (action === 'room-leave') {
 			leaveCurrentRoom();
+		} else if (action === 'room-chat-open') {
+			openChat();
+		} else if (action === 'room-chat-close') {
+			closeChat();
 		} else if (action === 'rooms-back') {
 			stopRoomEverything();
 			state.roomCode = '';
 			openLobby();
 		}
+	});
+
+	document.addEventListener('keydown', function (event) {
+		if (event.key === 'Escape' && chatOpen()) closeChat();
 	});
 
 	document.addEventListener('change', function (event) {
