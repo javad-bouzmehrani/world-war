@@ -37,7 +37,7 @@ var DEG = Math.PI / 180;
 var HORIZON = 0.02;
 var ZOOM_MIN = 1;
 var ZOOM_MAX = 5;
-var PART_LINE = 'rgba(226,240,255,0.22)';
+var PART_LINE = 'rgba(228,242,255,0.34)';
 
 var ALPHA64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-';
 
@@ -447,7 +447,7 @@ function enterGlobe() {
 	window.requestAnimationFrame(loop);
 
 	if (!STATE.geometry) {
-		api('/api/globe?v=6').then(function (data) {
+		api('/api/globe?v=7').then(function (data) {
 			STATE.geometry = data;
 			GLOBE.shapes = data.countries || {};
 			GLOBE.provinces = data.provinces || {};
