@@ -1,12 +1,11 @@
 import { latinDigits } from '../latin-digits';
 import type { Router } from '../http/router';
-import { renderAdminPage } from '../ui/admin-page';
 import { renderAppPage } from '../ui/app-page';
 
 /**
- * Pages are rendered by the worker itself: the game, the owner panel and the
- * inline styles and scripts all ship with the same deploy as the API, so no
- * static-asset upload or second build step is needed.
+ * Pages are rendered by the worker itself: the globe, its styles and its script
+ * all ship with the same deploy as the API, so no static-asset upload or second
+ * build step is needed.
  */
 const SECURITY_HEADERS: Record<string, string> = {
 	'Content-Type': 'text/html; charset=utf-8',
@@ -41,12 +40,6 @@ export function registerUiRoutes(router: Router): void {
 	router.get('/', () => {
 		const nonce = newNonce();
 		return new Response(latinDigits(renderAppPage(nonce)), {
-			headers: { ...SECURITY_HEADERS, 'Content-Security-Policy': contentSecurity(nonce) },
-		});
-	});
-	router.get('/admin', () => {
-		const nonce = newNonce();
-		return new Response(latinDigits(renderAdminPage(nonce)), {
 			headers: { ...SECURITY_HEADERS, 'Content-Security-Policy': contentSecurity(nonce) },
 		});
 	});

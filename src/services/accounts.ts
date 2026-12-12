@@ -375,6 +375,35 @@ export async function completeSignup(
 	};
 }
 
+/** A password account made on this site, with no Google in the way. */
+export async function signUpWithPassword(
+	db: D1Database,
+	input: { email: string; password: string; name: string; countryId?: string },
+	now: number,
+): Promise<SignedIn> {
+	const problem = passwordProblem(input.password);
+	if (problem) throw badRequest(problem);
+	const email = input.email.trim().toLowerCase();
+	const existing = await db.prepare('SELECT id FROM accounts WHERE email = ?').bind(email).first<{ id: string }>();
+	if (existing) throw conflict('An account with that email already exists; sign in instead');
+	const country = await freeCountry(db, input.countryId);
+	const passwordHash = await hashPassword(input.password);
+	const accountId = crypto.randomUUID();
+	await db
+		.prepare(
+			`INSERT INTO accounts (id, google_sub, email, email_verified, name, password_hash, created_at, last_login_at)
+			 VALUES (?, ?, ?, 1, ?, ?, ?, ?)`,
+		)
+		.bind(accountId, 'password:' + accountId, email, input.name, passwordHash, now, now)
+		.run();
+	const created = await createPlayerForCountry(db, { name: input.name, countryId: country.id }, now);
+	await db.prepare('UPDATE accounts SET player_id = ? WHERE id = ?').bind(created.player.id, accountId).run();
+	const account = await db.prepare('SELECT * FROM accounts WHERE id = ?').bind(accountId).first<AccountRow>();
+	if (!account) throw conflict('Could not create the account, try again');
+	const sessionToken = await startSession(db, account.id, now);
+	return { account, player: created.player, country: created.country, sessionToken };
+}
+
 export async function signInWithPassword(
 	db: D1Database,
 	input: { email: string; password: string },

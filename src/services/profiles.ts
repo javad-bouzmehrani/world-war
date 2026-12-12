@@ -1,13 +1,12 @@
 /**
- * Reads the country sheets out of D1 and pairs them with their traits. The
- * profile row holds the real world facts; the traits themselves live in
- * country-traits.ts, so one query is enough to know everything a country gives
- * its owner.
+ * The country sheets: real-world facts for each country on the globe. The traits
+ * live in country-traits.ts, so one query is enough to know what a country is.
+ *
+ * Nothing here is a game resource any more — no income, no industry, no army.
  */
 
-import type { CountryProfileRow, PlayerRow } from '../db';
+import type { CountryProfileRow } from '../db';
 import { countryTraitIds, findTrait, traitsOf, type CountryTrait } from '../country-traits';
-import { effectsFromTraits, type Effects } from './country-effects';
 
 export interface CountryProfile {
 	countryId: string;
@@ -19,7 +18,6 @@ export interface CountryProfile {
 	region: string;
 	traitIds: string[];
 	traits: CountryTrait[];
-	effects: Effects;
 }
 
 function parseTraitIds(raw: string, countryId: string): string[] {
@@ -50,7 +48,6 @@ export function toCountryProfile(row: CountryProfileRow): CountryProfile {
 		region: row.region,
 		traitIds,
 		traits: traits.length > 0 ? traits : traitsOf(row.country_id),
-		effects: effectsFromTraits(traits),
 	};
 }
 
@@ -64,13 +61,4 @@ export async function listProfiles(db: D1Database): Promise<Map<string, CountryP
 export async function profileOfCountry(db: D1Database, countryId: string): Promise<CountryProfile | null> {
 	const row = await db.prepare('SELECT * FROM country_profiles WHERE country_id = ?').bind(countryId).first<CountryProfileRow>();
 	return row ? toCountryProfile(row) : null;
-}
-
-/** The sheet of the player's capital: the country whose people and traits they command. */
-export async function capitalProfile(
-	db: D1Database,
-	player: Pick<PlayerRow, 'capital_country_id'>,
-): Promise<CountryProfile | null> {
-	if (!player.capital_country_id) return null;
-	return profileOfCountry(db, player.capital_country_id);
 }

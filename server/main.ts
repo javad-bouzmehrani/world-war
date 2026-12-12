@@ -72,13 +72,7 @@ const server = createServer((req, res) => {
 	void handle(req, res);
 });
 
-// The world moves on by itself every minute, exactly as the cron trigger did.
-const ticker = setInterval(() => {
-	worker.scheduled({ scheduledTime: Date.now(), cron: '* * * * *', noRetry() {} } as unknown as ScheduledController, env, ctx);
-}, 60_000);
-
 function shutdown(): void {
-	clearInterval(ticker);
 	server.close(() => {
 		db.close();
 		process.exit(0);

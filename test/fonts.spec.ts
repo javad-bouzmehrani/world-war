@@ -22,14 +22,12 @@ describe('fonts', () => {
 		expect(response.status).toBe(404);
 	});
 
-	it('declares the face and preloads the body weight in both shells', async () => {
-		for (const path of ['/', '/admin']) {
-			const response = await SELF.fetch(`https://world-war.test${path}`);
-			expect(response.status).toBe(200);
+	it('declares the face and preloads the body weight on the one page', async () => {
+		const response = await SELF.fetch('https://world-war.test/');
+		expect(response.status).toBe(200);
 
-			const html = await response.text();
-			expect(html).toContain("font-family:'IRANSansX'");
-			expect(html).toContain('href="/fonts/iransansx-regular.woff"');
-		}
+		const html = await response.text();
+		expect(html).toContain("font-family:'IRANSansX'");
+		expect(html).toContain('href="/fonts/iransansx-regular.woff"');
 	});
 });

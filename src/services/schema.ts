@@ -9,29 +9,29 @@ import { findCountry, findPlayer } from '../db';
 import { getCountrySummary } from './countries';
 
 export interface SchemaHealth {
-	rooms: boolean;
-	roomMembers: boolean;
-	roomMessages: boolean;
-	playersRoom: boolean;
-	accountsRoom: boolean;
+	players: boolean;
+	accounts: boolean;
+	sessions: boolean;
+	countries: boolean;
+	profiles: boolean;
 	ok: boolean;
 }
 
 const PROBES: { key: Exclude<keyof SchemaHealth, 'ok'>; sql: string }[] = [
-	{ key: 'rooms', sql: 'SELECT 1 AS ok FROM rooms LIMIT 1' },
-	{ key: 'roomMembers', sql: 'SELECT 1 AS ok FROM room_members LIMIT 1' },
-	{ key: 'roomMessages', sql: 'SELECT 1 AS ok FROM room_messages LIMIT 1' },
-	{ key: 'playersRoom', sql: 'SELECT room_id FROM players LIMIT 1' },
-	{ key: 'accountsRoom', sql: 'SELECT active_room_id, solo_player_id FROM accounts LIMIT 1' },
+	{ key: 'players', sql: 'SELECT capital_country_id FROM players LIMIT 1' },
+	{ key: 'accounts', sql: 'SELECT player_id FROM accounts LIMIT 1' },
+	{ key: 'sessions', sql: 'SELECT token_hash FROM sessions LIMIT 1' },
+	{ key: 'countries', sql: 'SELECT 1 AS ok FROM countries LIMIT 1' },
+	{ key: 'profiles', sql: 'SELECT 1 AS ok FROM country_profiles LIMIT 1' },
 ];
 
 export async function schemaHealth(db: D1Database): Promise<SchemaHealth> {
 	const health: SchemaHealth = {
-		rooms: false,
-		roomMembers: false,
-		roomMessages: false,
-		playersRoom: false,
-		accountsRoom: false,
+		players: false,
+		accounts: false,
+		sessions: false,
+		countries: false,
+		profiles: false,
 		ok: false,
 	};
 	for (const probe of PROBES) {
@@ -58,7 +58,7 @@ export interface SignInHealth {
  * read-only for a few real accounts and names the step that fails, without
  * touching a session or a row.
  */
-export async function signInHealth(db: D1Database, now: number, limit = 5): Promise<SignInHealth> {
+export async function signInHealth(db: D1Database, limit = 5): Promise<SignInHealth> {
 	const accounts = await db
 		.prepare('SELECT id, player_id FROM accounts WHERE player_id IS NOT NULL LIMIT ?')
 		.bind(limit)
@@ -73,15 +73,13 @@ export async function signInHealth(db: D1Database, now: number, limit = 5): Prom
 				continue;
 			}
 			step = 'country';
-			const country = player.capital_country_id
-				? await findCountry(db, player.capital_country_id)
-				: null;
+			const country = player.capital_country_id ? await findCountry(db, player.capital_country_id) : null;
 			if (!country) {
 				broken.push(step);
 				continue;
 			}
 			step = 'summary';
-			await getCountrySummary(db, country.id, now);
+			await getCountrySummary(db, country.id);
 		} catch {
 			broken.push(step);
 		}

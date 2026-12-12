@@ -22,7 +22,7 @@ describe("pages", () => {
 
 		const html = await response.text();
 		expect(html).toContain('dir="rtl"');
-		expect(html).toContain("ورود با گوگل");
+		expect(html).toContain("ورود به کره");
 	});
 
 	it("serves the game page on / (integration style)", async () => {
@@ -30,18 +30,15 @@ describe("pages", () => {
 
 		expect(response.status).toBe(200);
 		const html = await response.text();
-		expect(html).toContain("کشورت را بساز، همین امشب حمله کن.");
-		expect(html).toContain('data-tab="command"');
-		expect(html).toContain('data-tab="shop"');
+		expect(html).toContain('id="globe"');
+		expect(html).toContain('id="sheet"');
+		expect(html).not.toContain('data-tab="shop"');
 	});
 
-	it("serves the admin panel on /admin", async () => {
+	it("has no owner panel any more", async () => {
 		const response = await SELF.fetch("https://example.com/admin");
 
-		expect(response.status).toBe(200);
-		const html = await response.text();
-		expect(html).toContain("پنل ادمین");
-		expect(html).toContain('name="robots" content="noindex, nofollow"');
+		expect(response.status).toBe(404);
 	});
 
 	it("keeps a JSON 404 for unknown paths", async () => {

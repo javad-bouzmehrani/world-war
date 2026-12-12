@@ -28,6 +28,7 @@ import {
 	sessionCookie,
 	signInWithGoogleAccount,
 	signInWithPassword,
+	signUpWithPassword,
 	startSession,
 	type SignedIn,
 } from '../services/accounts';
@@ -48,21 +49,21 @@ function isSecure(c: RequestContext): boolean {
 	return c.url.protocol === 'https:';
 }
 
-async function signedInBody(db: D1Database, result: SignedIn, now: number): Promise<Record<string, unknown>> {
+async function signedInBody(db: D1Database, result: SignedIn): Promise<Record<string, unknown>> {
 	// The country sheet is decoration. A profile or population row that cannot be
 	// read must not turn a sign-in that already worked into a 500: the commander
 	// keeps the country, and the numbers come back the next time it loads.
 	let country;
 	try {
-		country = await getCountrySummary(db, result.country.id, now);
+		country = await getCountrySummary(db, result.country.id);
 	} catch (error) {
 		console.error('Country summary failed', result.country.id, error);
-		country = bareSummary(result.country, now);
+		country = bareSummary(result.country);
 	}
 	return {
 		token: result.sessionToken,
 		account: { email: result.account.email, name: result.account.name },
-		player: { id: result.player.id, name: result.player.name, money: result.player.money },
+		player: { id: result.player.id, name: result.player.name, countryId: result.country.id },
 		country,
 	};
 }
@@ -126,7 +127,22 @@ export function registerAuthRoutes(router: Router): void {
 		const now = nowSeconds();
 
 		const result = await completeSignup(c.env.DB, { ticket, password, name, countryId }, now);
-		return json(await signedInBody(c.env.DB, result, now), {
+		return json(await signedInBody(c.env.DB, result), {
+			status: 201,
+			headers: { 'Set-Cookie': sessionCookie(result.sessionToken, isSecure(c)) },
+		});
+	});
+
+	router.post('/api/auth/signup', async (c) => {
+		const body = requireObject(c.body);
+		const email = stringField(body, 'email', { min: 3, max: 160 });
+		const password = stringField(body, 'password', { min: 1, max: 128, trim: false });
+		const name = stringField(body, 'name', { min: 2, max: 24, pattern: NAME_PATTERN });
+		const countryId = optionalStringField(body, 'countryId', { min: 2, max: 64 }) ?? undefined;
+		const now = nowSeconds();
+
+		const result = await signUpWithPassword(c.env.DB, { email, password, name, countryId }, now);
+		return json(await signedInBody(c.env.DB, result), {
 			status: 201,
 			headers: { 'Set-Cookie': sessionCookie(result.sessionToken, isSecure(c)) },
 		});
@@ -139,7 +155,7 @@ export function registerAuthRoutes(router: Router): void {
 		const now = nowSeconds();
 
 		const result = await signInWithPassword(c.env.DB, { email, password }, now);
-		return json(await signedInBody(c.env.DB, result, now), {
+		return json(await signedInBody(c.env.DB, result), {
 			headers: { 'Set-Cookie': sessionCookie(result.sessionToken, isSecure(c)) },
 		});
 	});
@@ -149,19 +165,26 @@ export function registerAuthRoutes(router: Router): void {
 		if (!token) throw new ApiError(401, 'unauthorized', 'Not signed in');
 		const now = nowSeconds();
 		const row = await c.env.DB.prepare(
-			`SELECT a.id AS account_id, a.email, a.name AS account_name, p.id AS player_id, p.name AS player_name, p.money
+			`SELECT a.id AS account_id, a.email, a.name AS account_name, p.id AS player_id, p.name AS player_name, p.capital_country_id
 			 FROM sessions s
 			 JOIN accounts a ON a.id = s.account_id
 			 JOIN players p ON p.id = a.player_id
 			 WHERE s.token_hash = ? AND s.expires_at > ?`,
 		)
 			.bind(await hashToken(token), now)
-			.first<{ account_id: string; email: string; account_name: string; player_id: string; player_name: string; money: number }>();
+			.first<{
+				account_id: string;
+				email: string;
+				account_name: string;
+				player_id: string;
+				player_name: string;
+				capital_country_id: string | null;
+			}>();
 		if (!row) throw new ApiError(401, 'unauthorized', 'Session expired');
 		const account = await findAccount(c.env.DB, row.account_id);
 		return json({
 			account: { email: row.email, name: row.account_name, hasPassword: Boolean(account?.password_hash) },
-			player: { id: row.player_id, name: row.player_name, money: row.money },
+			player: { id: row.player_id, name: row.player_name, countryId: row.capital_country_id },
 		});
 	});
 
