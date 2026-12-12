@@ -1,7 +1,8 @@
 /**
  * The globe: an orthographic relief of the whole world on a canvas, filled by
- * whoever holds each country. There is one page in this game and this is it —
- * drag to spin, pinch or wheel to zoom, tap a country to read its sheet.
+ * whoever holds each country and cut along its provinces. There is one page in
+ * this game and this is it — pinch or wheel to zoom, tap a province to mark it.
+ * The globe does not spin: the view is fixed, so the map never moves under a tap.
  *
  * The only rules that matter here are geometric: points behind the horizon are
  * pulled onto its rim so coastlines never tear, and a tap is resolved by the
@@ -24,7 +25,6 @@ var GLOBE = {
 	provinces: null,
 	provinceRings: null,
 	fills: {},
-	hovered: null,
 	selected: null,
 	dirty: true,
 	pending: false
@@ -75,11 +75,6 @@ function colourOf(country) {
 	if (!country.ownerId) return 'hsl(210 20% 26%)';
 	var hue = hueOf(country.ownerId);
 	return 'hsl(' + hue + ' 62% 46%)';
-}
-
-function strokeOf(country) {
-	if (!country || !country.ownerId) return 'rgba(150,185,225,0.22)';
-	return 'hsl(' + hueOf(country.ownerId) + ' 70% 68%)';
 }
 
 function refreshGlobeColours() {
@@ -148,7 +143,7 @@ function drawSphere(ctx) {
 	ctx.fill();
 }
 
-function drawCountries(ctx, detail) {
+function drawCountries(ctx) {
 	var shapes = GLOBE.shapes;
 	if (!shapes) return;
 	for (var id in shapes) {
@@ -165,24 +160,29 @@ function drawCountries(ctx, detail) {
 			ctx.closePath();
 		}
 		ctx.fillStyle = GLOBE.fills[id] || colourOf(country);
-		if (id === GLOBE.hovered) ctx.fillStyle = 'rgba(150,210,255,0.42)';
 		ctx.fill('evenodd');
-		ctx.lineWidth = 0.7;
-		ctx.strokeStyle = strokeOf(country);
-		ctx.stroke();
 	}
-	if (detail) drawProvinces(ctx);
+	drawProvinces(ctx);
+}
+
+/** A part of the map, not a country: each one reads as its own piece of ground. */
+function provinceFill(id, index) {
+	var country = STATE.byId[id];
+	var hue = country && country.ownerId ? hueOf(country.ownerId) : null;
+	if (hue === null) return index % 2 ? 'hsl(212 17% 20%)' : 'hsl(212 19% 26%)';
+	return 'hsl(' + hue + ' 58% ' + (index % 2 ? 45 : 53) + '%)';
 }
 
 function drawProvinces(ctx) {
 	var provinces = GLOBE.provinceRings;
 	if (!provinces) return;
+	var chosen = GLOBE.selected;
 	for (var id in provinces) {
-		if (!STATE.byId[id]) continue;
 		var list = provinces[id];
 		if (!list) continue;
 		for (var p = 0; p < list.length; p++) {
 			var rings = list[p];
+			var picked = chosen && chosen.country === id && chosen.index === p;
 			ctx.beginPath();
 			for (var r = 0; r < rings.length; r++) {
 				var ring = rings[r];
@@ -193,8 +193,11 @@ function drawProvinces(ctx) {
 				}
 				ctx.closePath();
 			}
-			ctx.fillStyle = p % 2 ? 'rgba(190,225,255,0.05)' : 'rgba(190,225,255,0.12)';
+			ctx.fillStyle = picked ? 'rgba(122,224,255,0.5)' : provinceFill(id, p);
 			ctx.fill('evenodd');
+			ctx.lineWidth = picked ? 2.4 : 1;
+			ctx.strokeStyle = picked ? '#8fe6ff' : 'rgba(214,238,255,0.5)';
+			ctx.stroke();
 		}
 	}
 }
@@ -214,7 +217,7 @@ function render() {
 	ctx.beginPath();
 	ctx.arc(GLOBE.cx, GLOBE.cy, r, 0, Math.PI * 2);
 	ctx.clip();
-	drawCountries(ctx, GLOBE.zoom >= 1.7);
+	drawCountries(ctx);
 	ctx.restore();
 
 	ctx.beginPath();
@@ -247,7 +250,6 @@ function hitTest(px, py) {
 	if (!shapes) return null;
 	var best = null;
 	for (var id in shapes) {
-		if (!STATE.byId[id]) continue;
 		var rings = shapes[id];
 		for (var r = 0; r < rings.length; r++) {
 			var ring = rings[r];
@@ -269,89 +271,36 @@ function hitTest(px, py) {
 	return best;
 }
 
-function centroidOf(id) {
-	var rings = GLOBE.shapes ? GLOBE.shapes[id] : null;
-	if (!rings || !rings.length) return null;
-	var ring = rings[0];
-	var lon = 0;
-	var lat = 0;
-	var count = 0;
-	for (var i = 0; i < ring.length; i += 2) {
-		lon += ring[i];
-		lat += ring[i + 1];
-		count++;
+/** The part under the finger: which piece of ground, then which of its regions. */
+function pickProvince(px, py) {
+	var id = hitTest(px, py);
+	if (!id) return null;
+	var list = GLOBE.provinceRings ? GLOBE.provinceRings[id] : null;
+	if (!list) return { country: id, index: 0 };
+	for (var p = 0; p < list.length; p++) {
+		var rings = list[p];
+		for (var r = 0; r < rings.length; r++) {
+			var ring = rings[r];
+			var screen = [];
+			var visible = false;
+			for (var i = 0; i < ring.length; i += 2) {
+				var point = project(ring[i], ring[i + 1]);
+				screen.push(point[0], point[1]);
+				if (point[2] > 0.1) visible = true;
+			}
+			if (visible && pointInRing(screen, px, py)) return { country: id, index: p };
+		}
 	}
-	if (!count) return null;
-	return [lon / count, lat / count];
+	return { country: id, index: 0 };
 }
 
-function formatNumber(value) {
-	if (typeof value !== 'number' || !isFinite(value)) return '—';
-	return Math.round(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-}
-
-function statHtml(label, value) {
-	return '<div class="stat"><span class="stat__k">' + label + '</span><span class="stat__v">' + value + '</span></div>';
-}
-
-function openSheet(id) {
-	var country = STATE.byId[id];
-	if (!country) return;
-	GLOBE.selected = id;
-	el('sheet').hidden = false;
-	el('sheet-flag').textContent = country.flag || '';
-	el('sheet-title').textContent = country.nameFa || country.name;
-	el('sheet-sub').textContent = country.name;
-
-	var stats = '';
-	if (country.ownerName) stats += statHtml('فرمانده', country.ownerName);
-	else stats += statHtml('فرمانده', 'آزاد');
-	if (country.profile) {
-		stats += statHtml('جمعیت', formatNumber(country.profile.population));
-		stats += statHtml('مساحت (km²)', formatNumber(country.profile.areaKm2));
-		if (country.profile.region) stats += statHtml('منطقه', country.profile.region);
-	}
-	el('sheet-stats').innerHTML = stats;
-
-	var list = GLOBE.provinces ? GLOBE.provinces[id] : null;
-	var box = el('sheet-provinces');
-	if (list && list.length) {
-		var html = '<p class="sheet__label">استان‌ها <b>' + list.length + '</b></p>';
-		for (var i = 0; i < list.length; i++) html += '<span class="province">' + list[i].name + '</span>';
-		box.innerHTML = html;
+function selectProvince(countryId, index) {
+	if (!countryId) {
+		GLOBE.selected = null;
 	} else {
-		box.innerHTML = '';
+		GLOBE.selected = { country: countryId, index: index };
 	}
-
-	var claim = el('sheet-claim');
-	var canClaim = STATE.me && !country.ownerId;
-	claim.hidden = !canClaim;
-	setAlert(el('sheet-error'), '');
-}
-
-function closeSheet() {
-	GLOBE.selected = null;
-	el('sheet').hidden = true;
-}
-
-function claimSelected() {
-	if (!GLOBE.selected) return;
-	var button = el('sheet-claim');
-	button.disabled = true;
-	api('/api/world/claim', { method: 'POST', body: { countryId: GLOBE.selected } }).then(function (data) {
-		STATE.world = data;
-		STATE.me = data.me;
-		STATE.countries = data.countries || [];
-		STATE.byId = {};
-		for (var i = 0; i < STATE.countries.length; i++) STATE.byId[STATE.countries[i].id] = STATE.countries[i];
-		renderMe();
-		renderStats();
-		refreshGlobeColours();
-		openSheet(GLOBE.selected);
-		toast('این کشور حالا مال توست');
-	}).catch(function (error) {
-		setAlert(el('sheet-error'), message(error));
-	}).then(function () { button.disabled = false; });
+	GLOBE.dirty = true;
 }
 
 function bindGlobeInput() {
@@ -385,7 +334,6 @@ function bindGlobeInput() {
 			moved = 0;
 			last.x = event.clientX;
 			last.y = event.clientY;
-			canvas.classList.add('is-dragging');
 		} else if (activeCount() === 2) {
 			pinchStart = distance();
 			zoomStart = GLOBE.zoom;
@@ -409,9 +357,6 @@ function bindGlobeInput() {
 		last.x = event.clientX;
 		last.y = event.clientY;
 		moved += Math.abs(dx) + Math.abs(dy);
-		GLOBE.yaw -= dx * (0.35 / Math.max(1, GLOBE.zoom * 0.7));
-		GLOBE.pitch = Math.max(-80, Math.min(80, GLOBE.pitch + dy * (0.3 / Math.max(1, GLOBE.zoom * 0.7))));
-		GLOBE.dirty = true;
 	});
 
 	function release(event) {
@@ -419,20 +364,10 @@ function bindGlobeInput() {
 		if (activeCount() < 2) pinchStart = 0;
 		if (activeCount() === 0) {
 			canvas.classList.remove('is-dragging');
-			if (dragging && moved < 8) {
+			if (dragging && moved < 10) {
 				var rect = canvas.getBoundingClientRect();
-				var id = hitTest(event.clientX - rect.left, event.clientY - rect.top);
-				if (id) {
-					var at = centroidOf(id);
-					if (at) {
-						GLOBE.yaw = at[0];
-						GLOBE.pitch = Math.max(-70, Math.min(70, at[1]));
-						GLOBE.dirty = true;
-					}
-					openSheet(id);
-				} else {
-					closeSheet();
-				}
+				var at = pickProvince(event.clientX - rect.left, event.clientY - rect.top);
+				selectProvince(at ? at.country : null, at ? at.index : 0);
 			}
 			dragging = false;
 		}
@@ -459,14 +394,10 @@ function bindGlobeButtons() {
 		GLOBE.dirty = true;
 	});
 	el('reset-view').addEventListener('click', function () {
-		GLOBE.yaw = 52;
-		GLOBE.pitch = 20;
 		GLOBE.zoom = 1;
+		selectProvince(null, 0);
 		GLOBE.dirty = true;
-		closeSheet();
 	});
-	el('sheet-close').addEventListener('click', closeSheet);
-	el('sheet-claim').addEventListener('click', claimSelected);
 }
 
 function enterGlobe() {
@@ -480,7 +411,7 @@ function enterGlobe() {
 	window.requestAnimationFrame(loop);
 
 	if (!STATE.geometry) {
-		api('/api/globe?v=3').then(function (data) {
+		api('/api/globe?v=4').then(function (data) {
 			STATE.geometry = data;
 			GLOBE.shapes = data.countries || {};
 			GLOBE.provinces = data.provinces || {};
@@ -491,15 +422,11 @@ function enterGlobe() {
 				});
 			}
 			refreshGlobeColours();
-			if (typeof renderStats === 'function') renderStats();
 			GLOBE.dirty = true;
 		}).catch(function (error) { toast(message(error)); });
 	} else {
 		refreshGlobeColours();
 	}
-
-	var hint = el('hint');
-	setTimeout(function () { if (hint) hint.classList.add('is-off'); }, 6000);
 }
 
 window.addEventListener('resize', function () {

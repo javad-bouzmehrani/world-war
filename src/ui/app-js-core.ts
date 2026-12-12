@@ -82,12 +82,6 @@ function showWorld() {
 	if (typeof enterGlobe === 'function') enterGlobe();
 }
 
-function renderMe() {
-	var node = el('me-name');
-	if (!node) return;
-	node.textContent = STATE.me ? STATE.me.name : '';
-}
-
 function switchTab(which) {
 	var signin = which !== 'signup';
 	el('tab-signin').classList.toggle('is-on', signin);
@@ -106,28 +100,9 @@ function loadWorld() {
 		STATE.countries = data.countries || [];
 		STATE.byId = {};
 		for (var i = 0; i < STATE.countries.length; i++) STATE.byId[STATE.countries[i].id] = STATE.countries[i];
-		renderMe();
-		renderStats();
 		if (typeof refreshGlobeColours === 'function') refreshGlobeColours();
 		return data;
 	});
-}
-
-function renderStats() {
-	var node = el('world-stats');
-	if (!node) return;
-	var total = STATE.countries.length;
-	var claimed = 0;
-	for (var i = 0; i < total; i++) if (STATE.countries[i].ownerId) claimed++;
-	var provinces = 0;
-	for (var id in GLOBE.provinces || {}) {
-		if (!STATE.byId[id]) continue;
-		provinces += GLOBE.provinces[id].length;
-	}
-	node.innerHTML =
-		'<span>کشورها <b>' + total + '</b></span>' +
-		'<span>استان‌ها <b>' + (provinces || '—') + '</b></span>' +
-		'<span>گرفته‌شده <b>' + claimed + '</b></span>';
 }
 
 function afterSignIn() {

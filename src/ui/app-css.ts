@@ -1,6 +1,6 @@
 /**
- * Styles for the one page the game has: the globe, the sign-in gate and the
- * country sheet. Everything sits on top of base-css.ts, which holds the tokens.
+ * Styles for the one page the game has: the globe and the sign-in gate.
+ * Everything sits on top of base-css.ts, which holds the tokens.
  */
 
 export const APP_CSS = String.raw`
@@ -41,8 +41,7 @@ export const APP_CSS = String.raw`
 
 /* ── Globe ────────────────────────────────────────────── */
 .world { position: absolute; inset: 0; }
-.globe { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; display: block; }
-.globe.is-dragging { cursor: grabbing; }
+.globe { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: pointer; display: block; }
 
 .hud { position: absolute; z-index: 3; display: flex; align-items: center; gap: 10px; pointer-events: none; }
 .hud > * { pointer-events: auto; }
@@ -52,47 +51,13 @@ export const APP_CSS = String.raw`
 .hud__brand { display: flex; align-items: center; gap: 9px; }
 .hud__mark { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 10px; font-size: 16px;
   color: #8fd0ff; background: radial-gradient(circle at 30% 25%, #1d4a78, #0b1524); }
-.hud__name { font-size: 14px; font-weight: 800; letter-spacing: -.2px; }
-.hud__stats { display: flex; gap: 14px; font-size: 11.5px; color: #9fb3ce; }
-.hud__stats b { color: #e9f3ff; font-variant-numeric: tabular-nums; }
 .hud__me { display: flex; align-items: center; gap: 8px; }
-.hud__player { font-size: 12px; color: #c6d8ee; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hud--side { right: 12px; top: 50%; transform: translateY(-50%); flex-direction: column; }
 .icon-btn { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 13px; cursor: pointer;
   color: #cfe4ff; font-size: 18px; font-family: inherit;
   background: rgba(15,26,44,.78); border: 1px solid rgba(120,170,255,.16);
   box-shadow: 0 8px 22px rgba(0,0,0,.35); backdrop-filter: blur(8px); }
 .icon-btn:active { transform: scale(.95); }
-.hint { position: absolute; z-index: 2; bottom: max(14px, env(safe-area-inset-bottom)); left: 0; right: 0;
-  margin: 0; text-align: center; font-size: 11.5px; color: #6f83a0; pointer-events: none;
-  transition: opacity .4s; }
-.hint.is-off { opacity: 0; }
-
-/* ── Country sheet ────────────────────────────────────── */
-.sheet { position: absolute; z-index: 4; left: 10px; right: 10px; bottom: 10px;
-  max-height: 62vh; overflow-y: auto; overflow-x: hidden; padding: 18px 18px max(16px, env(safe-area-inset-bottom));
-  border-radius: 24px; background: linear-gradient(180deg, rgba(20,32,52,.96), rgba(9,15,26,.98));
-  border: 1px solid rgba(120,170,255,.16); box-shadow: 0 -18px 60px rgba(0,0,0,.5);
-  animation: sheet-up .22s ease-out; }
-@keyframes sheet-up { from { transform: translateY(18px); opacity: 0; } to { transform: none; opacity: 1; } }
-.sheet__close { position: absolute; top: 10px; left: 12px; width: 30px; height: 30px; border-radius: 10px;
-  border: 0; background: rgba(255,255,255,.06); color: #b9cbe4; font-size: 18px; cursor: pointer; }
-.sheet__head { display: flex; gap: 13px; align-items: center; }
-.sheet__flag { font-size: 34px; line-height: 1; }
-.sheet__title { margin: 0; font-size: 19px; font-weight: 800; }
-.sheet__sub { margin: 3px 0 0; font-size: 12px; color: #8ea3c0; direction: ltr; text-align: right; }
-.sheet__stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 12px; }
-.stat { padding: 8px 11px; border-radius: 12px; background: rgba(255,255,255,.045);
-  border: 1px solid rgba(130,175,235,.1); min-width: 0; flex: 1 1 104px; }
-.stat__k { display: block; font-size: 10.5px; color: #7f94b0; margin-bottom: 3px; overflow-wrap: anywhere; }
-.stat__v { display: block; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere; line-height: 1.35; }
-.sheet__provinces { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
-.sheet__label { flex: 1 1 100%; margin: 0 0 2px; font-size: 11px; color: #7f94b0; }
-.sheet__label b { color: #cfe2fa; font-variant-numeric: tabular-nums; }
-.province { font-size: 11.5px; padding: 5px 9px; border-radius: 9px; color: #b9cde6;
-  background: rgba(90,150,235,.1); border: 1px solid rgba(110,170,245,.14);
-  max-width: 100%; overflow-wrap: anywhere; }
 
 /* ── Toast ────────────────────────────────────────────── */
 .toast { position: absolute; z-index: 9; left: 50%; bottom: 26px; transform: translateX(-50%);
@@ -101,11 +66,6 @@ export const APP_CSS = String.raw`
   box-shadow: 0 14px 40px rgba(0,0,0,.5); }
 
 @media (min-width: 720px) {
-  .sheet { left: auto; right: 16px; bottom: 16px; width: 380px; max-height: 70vh; }
-  .hint { bottom: 18px; }
   .hud--side { right: auto; left: 16px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .sheet { animation: none; }
 }
 `;

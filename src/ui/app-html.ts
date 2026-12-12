@@ -28,7 +28,6 @@ ${FONT_PRELOAD}
 				<span class="gate__mark" aria-hidden="true">◍</span>
 				<div>
 					<h1 class="gate__title">جنگ جهانی</h1>
-					<p class="gate__sub">یک کره، بیست‌وپنج کشور، چهل‌وهشت استان</p>
 				</div>
 			</div>
 
@@ -76,11 +75,8 @@ ${FONT_PRELOAD}
 		<header class="hud hud--top">
 			<div class="hud__brand">
 				<span class="hud__mark" aria-hidden="true">◍</span>
-				<span class="hud__name">جنگ جهانی</span>
 			</div>
-			<div class="hud__stats" id="world-stats"></div>
 			<div class="hud__me">
-				<span class="hud__player" id="me-name"></span>
 				<button class="icon-btn" id="logout" type="button" title="خروج" aria-label="خروج">
 					<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
 				</button>
@@ -95,22 +91,7 @@ ${FONT_PRELOAD}
 			</button>
 		</div>
 
-		<p class="hint" id="hint">بکش تا بچرخد · دو انگشت برای بزرگ‌نمایی · روی کشور بزن</p>
-
-		<aside class="sheet" id="sheet" hidden aria-live="polite">
-			<button class="sheet__close" id="sheet-close" type="button" aria-label="بستن">×</button>
-			<div class="sheet__head">
-				<span class="sheet__flag" id="sheet-flag"></span>
-				<div class="sheet__titles">
-					<h2 class="sheet__title" id="sheet-title"></h2>
-					<p class="sheet__sub" id="sheet-sub"></p>
-				</div>
-			</div>
-			<div class="sheet__stats" id="sheet-stats"></div>
-			<div class="sheet__provinces" id="sheet-provinces"></div>
-			<button class="btn btn--primary" id="sheet-claim" type="button" hidden>این کشور را بگیر</button>
-			<p class="alert" id="sheet-error" role="alert" hidden></p>
-		</aside>
+		<aside class="sheet" id="sheet" hidden></aside>
 	</main>
 
 	<div class="toast" id="toast" role="status" hidden></div>

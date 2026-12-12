@@ -7,6 +7,12 @@
  */
 import { MAP_COUNTRIES } from './map-countries';
 import { GLOBE_PROVINCES, type ProvinceShape } from './province-data';
+import { SOUTH_SEA_PROVINCES } from './south-sea-data';
+
+/** Parts that are already the size the game wants, so they are not re-grouped. */
+const FIXED_PROVINCES: Readonly<Record<string, readonly ProvinceShape[]>> = {
+	'south-sea': SOUTH_SEA_PROVINCES
+};
 
 const EARTH_RADIUS_KM = 6371;
 const DEG = Math.PI / 180;
@@ -159,6 +165,11 @@ function mergeProvinces(
 function build(): Record<string, readonly ProvinceShape[]> {
 	const grouped: Record<string, readonly ProvinceShape[]> = {};
 	for (const countryId of Object.keys(MAP_COUNTRIES)) {
+		const fixed = FIXED_PROVINCES[countryId];
+		if (fixed) {
+			grouped[countryId] = fixed;
+			continue;
+		}
 		// The Palestinian territories only ship as part of the Israel division set;
 		// the neighbours folded into the country add no provinces of their own.
 		const provinces = countryId === 'palestine' ? GLOBE_PROVINCES.israel ?? [] : GLOBE_PROVINCES[countryId] ?? [];
