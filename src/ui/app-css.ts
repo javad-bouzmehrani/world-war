@@ -41,7 +41,8 @@ export const APP_CSS = String.raw`
 
 /* ── Globe ────────────────────────────────────────────── */
 .world { position: absolute; inset: 0; }
-.globe { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: pointer; display: block; }
+.globe { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; display: block; }
+.globe.is-dragging { cursor: grabbing; }
 
 .hud { position: absolute; z-index: 3; display: flex; align-items: center; gap: 10px; pointer-events: none; }
 .hud > * { pointer-events: auto; }

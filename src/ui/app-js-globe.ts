@@ -1,8 +1,9 @@
 /**
  * The globe: an orthographic relief of the whole world on a canvas, filled by
  * whoever holds each country and cut along its provinces. There is one page in
- * this game and this is it — pinch or wheel to zoom, tap a province to mark it.
- * The globe does not spin: the view is fixed, so the map never moves under a tap.
+ * this game and this is it — drag to turn it, pinch or wheel to zoom, tap a part
+ * to mark it with a soft white rim. It never turns on its own; only the finger
+ * moves it.
  *
  * The only rules that matter here are geometric: points behind the horizon are
  * pulled onto its rim so coastlines never tear, and a tap is resolved by the
@@ -26,6 +27,8 @@ var GLOBE = {
 	provinceRings: null,
 	fills: {},
 	selected: null,
+	glow: 0,
+	glowTarget: 0,
 	dirty: true,
 	pending: false
 };
@@ -161,51 +164,60 @@ function drawCountries(ctx) {
 		}
 		ctx.fillStyle = GLOBE.fills[id] || colourOf(country);
 		ctx.fill('evenodd');
+		ctx.lineWidth = 0.8;
+		ctx.strokeStyle = 'rgba(190,220,255,0.32)';
+		ctx.stroke();
 	}
-	drawProvinces(ctx);
+	drawSelection(ctx);
 }
 
-/** A part of the map, not a country: each one reads as its own piece of ground. */
-function provinceFill(id, index) {
-	var country = STATE.byId[id];
-	var hue = country && country.ownerId ? hueOf(country.ownerId) : null;
-	if (hue === null) return index % 2 ? 'hsl(212 17% 20%)' : 'hsl(212 19% 26%)';
-	return 'hsl(' + hue + ' 58% ' + (index % 2 ? 45 : 53) + '%)';
-}
-
-function drawProvinces(ctx) {
-	var provinces = GLOBE.provinceRings;
-	if (!provinces) return;
+/**
+ * The tapped part, marked with a soft white rim and nothing else: no fill change,
+ * no colour shift. The rim fades in and out with the glow value, so a tap reads
+ * as a quiet acknowledgement rather than a highlight.
+ */
+function drawSelection(ctx) {
 	var chosen = GLOBE.selected;
-	for (var id in provinces) {
-		var list = provinces[id];
-		if (!list) continue;
-		for (var p = 0; p < list.length; p++) {
-			var rings = list[p];
-			var picked = chosen && chosen.country === id && chosen.index === p;
-			ctx.beginPath();
-			for (var r = 0; r < rings.length; r++) {
-				var ring = rings[r];
-				for (var i = 0; i < ring.length; i += 2) {
-					var point = project(ring[i], ring[i + 1]);
-					if (i === 0) ctx.moveTo(point[0], point[1]);
-					else ctx.lineTo(point[0], point[1]);
-				}
-				ctx.closePath();
-			}
-			ctx.fillStyle = picked ? 'rgba(122,224,255,0.5)' : provinceFill(id, p);
-			ctx.fill('evenodd');
-			ctx.lineWidth = picked ? 2.4 : 1;
-			ctx.strokeStyle = picked ? '#8fe6ff' : 'rgba(214,238,255,0.5)';
-			ctx.stroke();
+	if (!chosen || GLOBE.glow <= 0.02) return;
+	var list = GLOBE.provinceRings && GLOBE.provinceRings[chosen.country];
+	var rings = list && list[chosen.index];
+	if (!rings) return;
+	var glow = GLOBE.glow;
+	ctx.beginPath();
+	for (var r = 0; r < rings.length; r++) {
+		var ring = rings[r];
+		for (var i = 0; i < ring.length; i += 2) {
+			var point = project(ring[i], ring[i + 1]);
+			if (i === 0) ctx.moveTo(point[0], point[1]);
+			else ctx.lineTo(point[0], point[1]);
 		}
+		ctx.closePath();
 	}
+	ctx.save();
+	ctx.lineJoin = 'round';
+	ctx.fillStyle = 'rgba(255,255,255,' + 0.06 * glow + ')';
+	ctx.fill('evenodd');
+	ctx.shadowColor = 'rgba(255,255,255,' + 0.5 * glow + ')';
+	ctx.shadowBlur = 20 * glow;
+	ctx.lineWidth = 2;
+	ctx.strokeStyle = 'rgba(255,255,255,' + 0.9 * glow + ')';
+	ctx.stroke();
+	ctx.restore();
 }
 
 function render() {
 	var canvas = GLOBE.canvas;
 	var ctx = GLOBE.ctx;
-	if (!canvas || !ctx || !GLOBE.dirty) return;
+	if (!canvas || !ctx) return;
+	var gap = GLOBE.glowTarget - GLOBE.glow;
+	if (Math.abs(gap) > 0.004) {
+		GLOBE.glow += gap * 0.18;
+		GLOBE.dirty = true;
+	} else if (gap !== 0) {
+		GLOBE.glow = GLOBE.glowTarget;
+		GLOBE.dirty = true;
+	}
+	if (!GLOBE.dirty) return;
 	GLOBE.dirty = false;
 	ctx.setTransform(GLOBE.dpr, 0, 0, GLOBE.dpr, 0, 0);
 	ctx.clearRect(0, 0, GLOBE.w, GLOBE.h);
@@ -297,8 +309,10 @@ function pickProvince(px, py) {
 function selectProvince(countryId, index) {
 	if (!countryId) {
 		GLOBE.selected = null;
+		GLOBE.glowTarget = 0;
 	} else {
 		GLOBE.selected = { country: countryId, index: index };
+		GLOBE.glowTarget = 1;
 	}
 	GLOBE.dirty = true;
 }
@@ -334,6 +348,7 @@ function bindGlobeInput() {
 			moved = 0;
 			last.x = event.clientX;
 			last.y = event.clientY;
+			canvas.classList.add('is-dragging');
 		} else if (activeCount() === 2) {
 			pinchStart = distance();
 			zoomStart = GLOBE.zoom;
@@ -357,6 +372,10 @@ function bindGlobeInput() {
 		last.x = event.clientX;
 		last.y = event.clientY;
 		moved += Math.abs(dx) + Math.abs(dy);
+		if (moved < 8) return;
+		GLOBE.yaw -= dx * 0.3;
+		GLOBE.pitch = Math.max(-70, Math.min(70, GLOBE.pitch + dy * 0.22));
+		GLOBE.dirty = true;
 	});
 
 	function release(event) {
@@ -395,6 +414,8 @@ function bindGlobeButtons() {
 	});
 	el('reset-view').addEventListener('click', function () {
 		GLOBE.zoom = 1;
+		GLOBE.yaw = 52;
+		GLOBE.pitch = 20;
 		selectProvince(null, 0);
 		GLOBE.dirty = true;
 	});
