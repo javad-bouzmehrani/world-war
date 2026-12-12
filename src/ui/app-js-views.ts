@@ -171,7 +171,8 @@ export const APP_JS_VIEWS = String.raw`
 				: '<div class="empty"><h3>دشمنی در دسترس نیست</h3><p>همه کشورهای مالک‌دار از تو قوی‌ترند یا هنوز کسی وارد بازی نشده. از بازار موشک بخر تا آماده باشی.</p><button class="btn btn--ghost" type="button" data-go="shop">خرید موشک</button></div>') +
 			'</section>' +
 			'</div>' +
-			taxCardHtml();
+			taxCardHtml() +
+			utilityCardHtml();
 
 		panels.command.innerHTML = html;
 		paintMoney();
@@ -1207,6 +1208,37 @@ export const APP_JS_VIEWS = String.raw`
 		});
 	}
 
+	function utilityCardHtml() {
+		var net = state.me ? state.me.utilities : null;
+		if (!net) return '';
+		var rows = (net.kinds || [])
+			.map(function (row) {
+				var reach = row.cap ? Math.round((row.level / row.cap) * 100) : 0;
+				return (
+					'<div class="row row--tight"><div class="row__body">' +
+					'<div class="row__title">شبکهٔ ' + esc(row.label) + ' · سطح ' + fmt.format(row.level) + ' از ' + fmt.format(row.cap) + '</div>' +
+					'<div class="row__meta">' + money(row.incomePerDay) + ' در روز · پوشش ' + fmt.format(reach) + '٪' +
+					(row.price === null ? ' · زمین این کشور جای بیشتری ندارد' : ' · سطح بعدی ' + money(row.price)) + '</div></div>' +
+					(row.price === null
+						? '<span class="badge">تکمیل</span>'
+						: '<button class="btn btn--primary" type="button" data-action="utility-upgrade" data-kind="' + esc(row.kind) + '">ارتقا</button>') +
+					'</div>'
+				);
+			})
+			.join('');
+		return (
+			'<section class="card" id="utility-card"><div class="card__head"><h2>آب، برق و گاز</h2>' +
+			badge(fmt.format(net.level) + ' از ' + fmt.format(net.levelCap) + ' سطح', 'good') +
+			'</div>' +
+			'<p class="muted">هر سطح از این شبکه‌ها هم پول به خزانه می‌آورد و هم رضایت مردم را بالا می‌برد. سقف هر شبکه به وسعت کشور بسته است؛ کشور بزرگ‌تر می‌تواند بیشتر بسازد و بیشتر درآمد داشته باشد.</p>' +
+			rows +
+			'<div class="stats stats--stack">' +
+			'<div class="stat"><span class="stat__label">درآمد شبکه در روز</span><strong>' + money(net.incomePerDay) + '</strong></div>' +
+			'<div class="stat"><span class="stat__label">اثر روی رضایت</span><strong>+' + Number(net.mood || 0).toFixed(1) + '</strong></div>' +
+			'</div></section>'
+		);
+	}
+
 	function taxCardHtml() {
 		var taxCents = state.me ? state.me.taxRateCents : 0;
 		var taxDraft = state.taxDraft === null || state.taxDraft === undefined ? taxCents : state.taxDraft;
@@ -1300,6 +1332,7 @@ export const APP_JS_VIEWS = String.raw`
 			'<button class="btn btn--primary" type="button" data-action="loan-borrow">وام</button>' +
 			'<button class="btn btn--ghost" type="button" data-action="loan-repay">بازپرداخت</button></div></section>' +
 			taxCard +
+			utilityCardHtml() +
 			basketCard +
 			peopleCard +
 			'<section class="card"><div class="card__head"><h2>تورم و بازار</h2>' + badge('تورم ' + fmt.format((market.inflationBp || 0) / 100) + '٪', 'warn') + '</div>' +

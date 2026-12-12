@@ -1007,6 +1007,13 @@ export const APP_JS_ACTIONS = String.raw`
 				.then(renderState);
 			return;
 		}
+		if (action === 'utility-upgrade') {
+			var kind = node.getAttribute('data-kind') || 'water';
+			mutate('/utilities/upgrade', { kind }, 'سطح تازه ساخته شد').then(function () {
+				return Promise.all([fetchMe(), fetchState()]);
+			}).then(renderCommand);
+			return;
+		}
 		if (action === 'tax-save') {
 			var rate = document.getElementById('tax-rate');
 			if (!rate) return;

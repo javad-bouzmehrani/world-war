@@ -21,6 +21,7 @@ import { tickPeople, type PeopleSnapshot } from './people';
 import { capitalProfile, type CountryProfile } from './profiles';
 import { lawBonus, payTributes, tickStatecraft, type LawBonus, type TributeRun } from './statecraft';
 import { NO_WAR_EFFECTS, tributeOf, warEffectsFor, type WarEffects } from './war';
+import { utilitySetup, type UtilitySetup } from './utilities';
 
 /**
  * What the collector takes in one day at a given rate. Pure on purpose: the tax
@@ -77,6 +78,10 @@ export interface AccruedPlayer {
 	taxPerDay: number;
 	/** What the country's own ports, plants and hospitals bring in every day. */
 	siteIncomePerDay: number;
+	/** What the water, power and gas lines bring in every day. */
+	utilityIncomePerDay: number;
+	/** The utility network as the country screen shows it. */
+	utilities: UtilitySetup | null;
 	/** How well those centres are working, and what their loss costs in mood. */
 	services: SiteServices | null;
 	/** What the provinces this player occupies pay every day. */
@@ -148,6 +153,10 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 	// The centres themselves: dark water works and closed hospitals turn the
 	// people against the government, and a standing port is the only gate to sea.
 	const services = profile ? await servicesFor(db, profile.countryId) : null;
+	// Water, power and gas: the lines a country lays for its own people. Every
+	// level pays the treasury and lifts the mood, so coverage is worth the money.
+	const utilities = profile ? await utilitySetup(db, profile).catch(() => null) : null;
+	const utilityIncome = utilities?.incomePerDay ?? 0;
 	// Land an army sits on pays it every day, whether or not the locals agree.
 	const tribute = await tributeOf(db, player.id);
 	const laws = profile ? await lawBonus(db, profile.countryId) : { taxPct: 0, incomePct: 0, manpowerPct: 0, researchPct: 0, happiness: 0, active: [] };
@@ -156,7 +165,7 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 				profile,
 				taxRateCents: player.tax_rate_cents,
 				inflationBp: state.inflation_bp,
-				news: { ...news, happinessPct: (news.happinessPct ?? 0) + sanctions.happiness + war.happiness + (services?.happiness ?? 0) },
+				news: { ...news, happinessPct: (news.happinessPct ?? 0) + sanctions.happiness + war.happiness + (services?.happiness ?? 0) + (utilities?.mood ?? 0) },
 				now,
 			})
 		: null;
@@ -217,7 +226,7 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 		news.upkeepPct ?? 0,
 	);
 
-	const grossPerDay = mineIncomePerDay + taxPerDay + tribute.perDay + (services?.incomePerDay ?? 0);
+	const grossPerDay = mineIncomePerDay + taxPerDay + tribute.perDay + (services?.incomePerDay ?? 0) + utilityIncome;
 	const netPerDay = grossPerDay - upkeepPerDay;
 	const offlineCapSeconds = Math.round(applyPct(INCOME_OFFLINE_CAP_SECONDS, effects.offlineCapPct));
 	const elapsed = Math.min(Math.max(now - player.last_income_at, 0), offlineCapSeconds);
@@ -280,6 +289,8 @@ export async function accrueIncome(db: D1Database, player: PlayerRow, now: numbe
 		mineIncomePerDay,
 		taxPerDay,
 		siteIncomePerDay: services?.incomePerDay ?? 0,
+		utilityIncomePerDay: utilityIncome,
+		utilities,
 		services,
 		tributePerDay: tribute.perDay,
 		upkeepPerDay,

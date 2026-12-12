@@ -64,7 +64,7 @@ export const TRAIT_POWER_WEIGHTS: Record<
  * (91.5M people) pays about $1.8M a day and Singapore (5.8M) about $117k — the
  * size of the population is what decides it.
  */
-export const TAX_RATE_DEFAULT_CENTS = 2;
+export const TAX_RATE_DEFAULT_CENTS = 10;
 export const TAX_RATE_MAX_CENTS = 100;
 
 /**
@@ -357,7 +357,28 @@ export function getItem(itemId: string): GameItem | undefined {
 /** How much rice one person eats a day, in warehouse units. */
 export const RICE_UNITS_PER_PERSON_DAY = 0.00005;
 /** What a unit of rice from the bowl of the people is worth to the treasury. */
-export const RICE_RETAIL_PRICE = 1_500;
+export const RICE_RETAIL_PRICE = 2_600;
+
+/**
+ * Water, power and gas: the network a country lays across its own soil. The
+ * wider it reaches, the more the treasury takes and the better the people live;
+ * land is the limit, so a small country runs out of room long before a big one,
+ * and every level costs more than the one before it.
+ */
+export const UTILITY_KINDS = ['water', 'power', 'gas'] as const;
+export type UtilityKind = (typeof UTILITY_KINDS)[number];
+export const UTILITY_LABELS: Record<UtilityKind, string> = { water: 'آب', power: 'برق', gas: 'گاز' };
+export const UTILITY_BASE_PRICE = 3_000_000;
+export const UTILITY_PRICE_GROWTH = 1.32;
+/** Dollars a day one level brings in a country of the reference size. */
+export const UTILITY_INCOME_PER_LEVEL = 200_000;
+export const UTILITY_POP_REFERENCE = 20_000_000;
+/** Land one level of one network covers, in km². */
+export const UTILITY_AREA_PER_LEVEL = 60_000;
+export const UTILITY_MIN_LEVELS = 2;
+export const UTILITY_MAX_LEVELS = 25;
+/** Mood points a fully covered country gains. */
+export const UTILITY_MOOD_MAX = 12;
 
 /**
  * What the people buy over the counter. Each good is eaten at a rate the
@@ -373,22 +394,32 @@ export interface ConsumerGood {
 	retail: number;
 }
 
+/**
+ * The shop counter pays a little more than it used to: the whole basket was
+ * lifted once, so a country that fills its shelves earns a living from them.
+ */
+export const BASKET_RETAIL_LIFT = 1.35;
+
+function scaledRetail(base: number): number {
+	return Math.round(base * BASKET_RETAIL_LIFT);
+}
+
 export const CONSUMER_BASKET: ConsumerGood[] = [
 	{ commodity: 'rice', perThousandPerDay: RICE_UNITS_PER_PERSON_DAY * 1_000, retail: RICE_RETAIL_PRICE },
-	{ commodity: 'flour', perThousandPerDay: 0.04, retail: 260 },
-	{ commodity: 'feed', perThousandPerDay: 0.012, retail: 900 },
-	{ commodity: 'petrol', perThousandPerDay: 0.03, retail: 220 },
-	{ commodity: 'diesel', perThousandPerDay: 0.02, retail: 200 },
-	{ commodity: 'cloth', perThousandPerDay: 0.012, retail: 520 },
-	{ commodity: 'paper', perThousandPerDay: 0.008, retail: 420 },
-	{ commodity: 'glass', perThousandPerDay: 0.006, retail: 320 },
-	{ commodity: 'cement', perThousandPerDay: 0.02, retail: 160 },
-	{ commodity: 'plastic', perThousandPerDay: 0.01, retail: 300 },
-	{ commodity: 'tyres', perThousandPerDay: 0.002, retail: 800 },
-	{ commodity: 'chemicals', perThousandPerDay: 0.004, retail: 640 },
-	{ commodity: 'electronics', perThousandPerDay: 0.001, retail: 2_600 },
-	{ commodity: 'malt', perThousandPerDay: 0.02, retail: 1_400 },
-	{ commodity: 'vehicles', perThousandPerDay: 0.0002, retail: 6_500 },
+	{ commodity: 'flour', perThousandPerDay: 0.04, retail: scaledRetail(260) },
+	{ commodity: 'feed', perThousandPerDay: 0.012, retail: scaledRetail(900) },
+	{ commodity: 'petrol', perThousandPerDay: 0.03, retail: scaledRetail(220) },
+	{ commodity: 'diesel', perThousandPerDay: 0.02, retail: scaledRetail(200) },
+	{ commodity: 'cloth', perThousandPerDay: 0.012, retail: scaledRetail(520) },
+	{ commodity: 'paper', perThousandPerDay: 0.008, retail: scaledRetail(420) },
+	{ commodity: 'glass', perThousandPerDay: 0.006, retail: scaledRetail(320) },
+	{ commodity: 'cement', perThousandPerDay: 0.02, retail: scaledRetail(160) },
+	{ commodity: 'plastic', perThousandPerDay: 0.01, retail: scaledRetail(300) },
+	{ commodity: 'tyres', perThousandPerDay: 0.002, retail: scaledRetail(800) },
+	{ commodity: 'chemicals', perThousandPerDay: 0.004, retail: scaledRetail(640) },
+	{ commodity: 'electronics', perThousandPerDay: 0.001, retail: scaledRetail(2_600) },
+	{ commodity: 'malt', perThousandPerDay: 0.02, retail: scaledRetail(1_400) },
+	{ commodity: 'vehicles', perThousandPerDay: 0.0002, retail: scaledRetail(6_500) },
 ];
 
 /**

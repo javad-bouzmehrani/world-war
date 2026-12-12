@@ -1,5 +1,5 @@
 import { hashToken, newPlayerToken } from '../auth';
-import { STARTING_MONEY } from '../config';
+import { STARTING_MONEY, TAX_RATE_DEFAULT_CENTS } from '../config';
 import { findCountry, findPlayer, listInventory, type CountryRow, type PlayerRow } from '../db';
 import { conflict, notFound, unauthorized } from '../http/errors';
 import type { Effects } from './country-effects';
@@ -7,6 +7,7 @@ import { applyPct } from './country-effects';
 import { accrueIncome, persistRegeneration, type ConsumptionLine } from './economy';
 import { listProfiles, profileOfCountry, type CountryProfile } from './profiles';
 import type { SiteServices } from './infrastructure';
+import type { UtilitySetup } from './utilities';
 import { tributesOf } from './statecraft';
 
 export interface NewPlayer {
@@ -35,10 +36,20 @@ export async function createPlayerForCountry(
 
 	await db
 		.prepare(
-			`INSERT INTO players (id, name, token_hash, money, created_at, last_income_at, capital_country_id, room_id)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO players (id, name, token_hash, money, created_at, last_income_at, capital_country_id, room_id, tax_rate_cents)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		)
-		.bind(playerId, input.name, await hashToken(token), startMoney, now, now, country.id, input.roomId ?? null)
+		.bind(
+			playerId,
+			input.name,
+			await hashToken(token),
+			startMoney,
+			now,
+			now,
+			country.id,
+			input.roomId ?? null,
+			TAX_RATE_DEFAULT_CENTS,
+		)
 		.run();
 
 	const claim = await db
@@ -92,6 +103,9 @@ export interface PlayerView {
 	/** What the country's own centres bring in every day, and how well they work. */
 	siteIncomePerDay: number;
 	services: SiteServices | null;
+	/** What the water, power and gas lines bring in every day, and their state. */
+	utilityIncomePerDay: number;
+	utilities: UtilitySetup | null;
 	/** What the shops sold to the people, good by good. */
 	consumption: ConsumptionLine[];
 	tributePerDay: number;
@@ -176,6 +190,8 @@ export async function buildPlayerView(db: D1Database, player: PlayerRow, now: nu
 		taxPerDay: accrued.taxPerDay,
 		siteIncomePerDay: accrued.siteIncomePerDay,
 		services: accrued.services,
+		utilityIncomePerDay: accrued.utilityIncomePerDay,
+		utilities: accrued.utilities,
 		consumption: accrued.consumption,
 		tributePerDay: accrued.tributePerDay,
 		taxRateCents: accrued.player.tax_rate_cents,

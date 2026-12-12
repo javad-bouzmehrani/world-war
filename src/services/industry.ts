@@ -26,6 +26,7 @@ import {
 	getItem,
 } from '../config';
 import type { PlayerRow } from '../db';
+import { baseCountryId } from '../country-ids';
 import { badRequest, conflict, insufficientFunds, notFound } from '../http/errors';
 import { activeNews, commodityShockPct } from './news';
 import { FACTORY_COMMODITIES } from '../factories';
@@ -134,7 +135,7 @@ export function productionFrom(
 	for (const commodity of COMMODITIES) {
 		const perMillion = COMMODITY_BASE_PER_MILLION;
 		const climateFactor = commodity.climate[climate] ?? 1;
-		const famous = commodity.producers.includes(countryId) ? 4 : 0;
+		const famous = commodity.producers.includes(baseCountryId(countryId)) ? 4 : 0;
 		const traitLift = resourceRich ? 1.5 : 1;
 		const base =
 			commodity.producers.length === 0

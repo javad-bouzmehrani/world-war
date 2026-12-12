@@ -19,10 +19,10 @@ describe('tax', () => {
 		const iranState = await me(iran.token);
 		const singaporeState = await me(singapore.token);
 
-		expect(iranState.body.taxRateCents).toBe(2);
-		// 91,567,738 people at 2 cents, plus Iran's 6% tax trait.
-		expect(iranState.body.taxPerDay).toBe(1_941_236);
-		expect(singaporeState.body.taxPerDay).toBe(116_648);
+		expect(iranState.body.taxRateCents).toBe(10);
+		// 91,567,738 people at 10 cents, plus Iran's 6% tax trait.
+		expect(iranState.body.taxPerDay).toBe(9_706_180);
+		expect(singaporeState.body.taxPerDay).toBe(583_239);
 		expect(iranState.body.taxPerDay).toBeGreaterThan(singaporeState.body.taxPerDay);
 	});
 

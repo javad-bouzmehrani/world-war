@@ -28,6 +28,7 @@ import accountsSql from '../migrations/0025_accounts.sql';
 import roomsSql from '../migrations/0026_rooms.sql';
 import blackmailSql from '../migrations/0027_blackmail.sql';
 import roomIndexesSql from '../migrations/0028_room_indexes.sql';
+import utilitiesSql from '../migrations/0030_utilities.sql';
 
 export const ADMIN_TOKEN = 'test-admin-token';
 
@@ -61,6 +62,7 @@ const TABLES = [
 	'laws',
 	'country_parties',
 	'country_geo',
+	'utility_grid',
 	'battles',
 	'invasions',
 	'war_crimes',
@@ -131,6 +133,7 @@ export async function resetDatabase(): Promise<void> {
 	for (const statement of splitStatements(roomsSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(blackmailSql)) await env.DB.prepare(statement).run();
 	for (const statement of splitStatements(roomIndexesSql)) await env.DB.prepare(statement).run();
+	for (const statement of splitStatements(utilitiesSql)) await env.DB.prepare(statement).run();
 }
 
 /** Stops the daily income clock, so a test's money figures stay exact. */
