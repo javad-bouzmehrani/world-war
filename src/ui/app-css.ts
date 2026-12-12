@@ -34,6 +34,8 @@ export const APP_CSS = String.raw`
 .btn--primary { color: #05101d; background: linear-gradient(180deg, #9fdcff, #57b6f5);
   box-shadow: 0 10px 24px rgba(60,150,235,.32); }
 .btn[disabled] { filter: grayscale(.5) brightness(.8); cursor: default; }
+.btn--ghost { color: #cfe2fa; background: rgba(255,255,255,.06); border: 1px solid rgba(130,175,235,.22); text-align: center; text-decoration: none; }
+.btn--block { display: block; width: 100%; margin-top: 10px; }
 .alert { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; font-size: 12.5px;
   color: #ffd9d9; background: rgba(200,60,60,.16); border: 1px solid rgba(255,110,110,.24); }
 
@@ -68,7 +70,7 @@ export const APP_CSS = String.raw`
 
 /* ── Country sheet ────────────────────────────────────── */
 .sheet { position: absolute; z-index: 4; left: 10px; right: 10px; bottom: 10px;
-  max-height: 62vh; overflow: auto; padding: 18px 18px max(16px, env(safe-area-inset-bottom));
+  max-height: 62vh; overflow-y: auto; overflow-x: hidden; padding: 18px 18px max(16px, env(safe-area-inset-bottom));
   border-radius: 24px; background: linear-gradient(180deg, rgba(20,32,52,.96), rgba(9,15,26,.98));
   border: 1px solid rgba(120,170,255,.16); box-shadow: 0 -18px 60px rgba(0,0,0,.5);
   animation: sheet-up .22s ease-out; }
@@ -81,11 +83,13 @@ export const APP_CSS = String.raw`
 .sheet__sub { margin: 3px 0 0; font-size: 12px; color: #8ea3c0; direction: ltr; text-align: right; }
 .sheet__stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 12px; }
 .stat { padding: 8px 11px; border-radius: 12px; background: rgba(255,255,255,.045);
-  border: 1px solid rgba(130,175,235,.1); min-width: 104px; flex: 1 1 104px; }
-.stat__k { display: block; font-size: 10.5px; color: #7f94b0; margin-bottom: 3px; }
+  border: 1px solid rgba(130,175,235,.1); min-width: 0; flex: 1 1 104px; }
+.stat__k { display: block; font-size: 10.5px; color: #7f94b0; margin-bottom: 3px; overflow-wrap: anywhere; }
 .stat__v { display: block; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere; line-height: 1.35; }
 .sheet__provinces { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.sheet__label { flex: 1 1 100%; margin: 0 0 2px; font-size: 11px; color: #7f94b0; }
+.sheet__label b { color: #cfe2fa; font-variant-numeric: tabular-nums; }
 .province { font-size: 11.5px; padding: 5px 9px; border-radius: 9px; color: #b9cde6;
   background: rgba(90,150,235,.1); border: 1px solid rgba(110,170,245,.14);
   max-width: 100%; overflow-wrap: anywhere; }

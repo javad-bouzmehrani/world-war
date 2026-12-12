@@ -28,7 +28,7 @@ ${FONT_PRELOAD}
 				<span class="gate__mark" aria-hidden="true">◍</span>
 				<div>
 					<h1 class="gate__title">جنگ جهانی</h1>
-					<p class="gate__sub">یک کره، چهل کشور، دویست و چهل‌وپنج استان</p>
+					<p class="gate__sub">یک کره، چهل کشور، شصت‌وچهار استان</p>
 				</div>
 			</div>
 
@@ -66,6 +66,7 @@ ${FONT_PRELOAD}
 			</form>
 
 			<p class="alert" id="gate-error" role="alert" hidden></p>
+			<a class="btn btn--ghost btn--block" id="google-btn" href="/api/auth/google/start" rel="nofollow">ورود با گوگل</a>
 		</div>
 	</section>
 

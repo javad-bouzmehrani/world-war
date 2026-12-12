@@ -1,6 +1,6 @@
 import type { Router } from '../http/router';
+import { GROUPED_PROVINCES } from '../ui/province-groups';
 import { GLOBE_COUNTRIES } from '../ui/globe-data';
-import { GLOBE_PROVINCES } from '../ui/province-data';
 import { encodeRing } from '../ui/ring-codec';
 
 /**
@@ -18,8 +18,8 @@ export function registerGlobeRoutes(router: Router): void {
 		const hit = await cache.match(key);
 		if (hit) return hit;
 		const encoded: Record<string, { name: string; rings: string[] }[]> = {};
-		for (const countryId of Object.keys(GLOBE_PROVINCES)) {
-			encoded[countryId] = GLOBE_PROVINCES[countryId].map((province) => ({
+		for (const countryId of Object.keys(GROUPED_PROVINCES)) {
+			encoded[countryId] = GROUPED_PROVINCES[countryId].map((province) => ({
 				name: province.name,
 				rings: province.rings.map((ring) => encodeRing(ring)),
 			}));

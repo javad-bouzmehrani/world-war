@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { api, useFreshDatabase } from './helpers';
+import { PROVINCE_TOTAL } from '../src/ui/province-groups';
 
 useFreshDatabase();
 
@@ -86,6 +87,11 @@ describe('the globe game', () => {
 		}
 		const provinces = globe.body.provinces as Record<string, { name: string; rings: string[] }[]>;
 		const total = Object.values(provinces).reduce((sum, list) => sum + list.length, 0);
-		expect(total).toBe(1461);
+		expect(total).toBe(PROVINCE_TOTAL);
+		for (const list of Object.values(provinces)) {
+			expect(list.length).toBeGreaterThanOrEqual(1);
+			expect(list.length).toBeLessThanOrEqual(4);
+		}
+		expect(provinces.iran.length).toBe(2);
 	});
 });

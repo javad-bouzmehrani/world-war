@@ -177,23 +177,25 @@ function drawCountries(ctx, detail) {
 function drawProvinces(ctx) {
 	var provinces = GLOBE.provinceRings;
 	if (!provinces) return;
-	ctx.lineWidth = 0.45;
-	ctx.strokeStyle = 'rgba(230,244,255,0.30)';
 	for (var id in provinces) {
 		if (!STATE.byId[id]) continue;
 		var list = provinces[id];
 		if (!list) continue;
-		ctx.beginPath();
 		for (var p = 0; p < list.length; p++) {
-			var ring = list[p];
-			for (var i = 0; i < ring.length; i += 2) {
-				var point = project(ring[i], ring[i + 1]);
-				if (i === 0) ctx.moveTo(point[0], point[1]);
-				else ctx.lineTo(point[0], point[1]);
+			var rings = list[p];
+			ctx.beginPath();
+			for (var r = 0; r < rings.length; r++) {
+				var ring = rings[r];
+				for (var i = 0; i < ring.length; i += 2) {
+					var point = project(ring[i], ring[i + 1]);
+					if (i === 0) ctx.moveTo(point[0], point[1]);
+					else ctx.lineTo(point[0], point[1]);
+				}
+				ctx.closePath();
 			}
-			ctx.closePath();
+			ctx.fillStyle = p % 2 ? 'rgba(190,225,255,0.05)' : 'rgba(190,225,255,0.12)';
+			ctx.fill('evenodd');
 		}
-		ctx.stroke();
 	}
 }
 
@@ -313,7 +315,7 @@ function openSheet(id) {
 	var list = GLOBE.provinces ? GLOBE.provinces[id] : null;
 	var box = el('sheet-provinces');
 	if (list && list.length) {
-		var html = '';
+		var html = '<p class="sheet__label">استان‌ها <b>' + list.length + '</b></p>';
 		for (var i = 0; i < list.length; i++) html += '<span class="province">' + list[i].name + '</span>';
 		box.innerHTML = html;
 	} else {
@@ -477,7 +479,7 @@ function enterGlobe() {
 	window.requestAnimationFrame(loop);
 
 	if (!STATE.geometry) {
-		api('/api/globe').then(function (data) {
+		api('/api/globe?v=2').then(function (data) {
 			STATE.geometry = data;
 			GLOBE.shapes = data.countries || {};
 			GLOBE.provinces = data.provinces || {};
@@ -488,6 +490,7 @@ function enterGlobe() {
 				});
 			}
 			refreshGlobeColours();
+			if (typeof renderStats === 'function') renderStats();
 			GLOBE.dirty = true;
 		}).catch(function (error) { toast(message(error)); });
 	} else {

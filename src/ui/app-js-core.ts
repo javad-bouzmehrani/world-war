@@ -119,8 +119,11 @@ function renderStats() {
 	var total = STATE.countries.length;
 	var claimed = 0;
 	for (var i = 0; i < total; i++) if (STATE.countries[i].ownerId) claimed++;
+	var provinces = 0;
+	for (var id in GLOBE.provinces || {}) provinces += GLOBE.provinces[id].length;
 	node.innerHTML =
 		'<span>کشورها <b>' + total + '</b></span>' +
+		'<span>استان‌ها <b>' + (provinces || '—') + '</b></span>' +
 		'<span>گرفته‌شده <b>' + claimed + '</b></span>';
 }
 

@@ -22,6 +22,7 @@ describe("pages", () => {
 
 		const html = await response.text();
 		expect(html).toContain('dir="rtl"');
+		expect(html).toContain("ورود با گوگل");
 		expect(html).toContain("ورود به کره");
 	});
 
