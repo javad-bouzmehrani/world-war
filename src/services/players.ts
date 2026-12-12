@@ -327,16 +327,21 @@ export interface LeaderboardEntry {
 	attacksWon: number;
 }
 
-export async function leaderboard(db: D1Database, limit: number): Promise<LeaderboardEntry[]> {
+export async function leaderboard(db: D1Database, limit: number, room: string | null): Promise<LeaderboardEntry[]> {
+	// A room ranks its own commanders only: the free world's board never shows
+	// room players, and a room's board never shows the free world's. Room-less
+	// rows are legacy accounts from before rooms; they stay out of every board.
+	const roomFilter = room === null ? 'p.room_id IS NULL' : 'p.room_id = ?';
 	const { results } = await db
 		.prepare(
 			`SELECT p.id, p.name, p.money, p.attacks_won,
 			        (SELECT COUNT(*) FROM countries c WHERE c.owner_id = p.id) AS countries
 			 FROM players p
+			 WHERE ${roomFilter}
 			 ORDER BY p.money DESC, p.attacks_won DESC
 			 LIMIT ?`,
 		)
-		.bind(limit)
+		.bind(...(room === null ? [] : [room]), limit)
 		.all<{ id: string; name: string; money: number; attacks_won: number; countries: number }>();
 
 	return results.map((row) => ({

@@ -452,6 +452,9 @@ export interface ProvinceView {
 	nameFa: string;
 	capital: boolean;
 	occupiedBy: string | null;
+	/** Real province seat, degrees; null when the seed never recorded one. */
+	lat: number | null;
+	lon: number | null;
 }
 
 export interface LogisticsView {
@@ -499,12 +502,12 @@ export async function logisticsView(db: D1Database, player: PlayerRow, now: numb
 
 	const { results: provinces } = await db
 		.prepare(
-			`SELECT country_id, id, name_fa, is_capital, occupied_by FROM country_provinces
+			`SELECT country_id, id, name_fa, lat, lon, is_capital, occupied_by FROM country_provinces
 			 WHERE ${provinceWhere}
 			 ORDER BY country_id, weight DESC`,
 		)
 		.bind(...(world === null ? [] : [world]))
-		.all<{ country_id: string; id: string; name_fa: string; is_capital: number; occupied_by: string | null }>();
+		.all<{ country_id: string; id: string; name_fa: string; lat: number | null; lon: number | null; is_capital: number; occupied_by: string | null }>();
 
 	const grouped: Record<string, ProvinceView[]> = {};
 	for (const row of provinces) {
@@ -514,6 +517,8 @@ export async function logisticsView(db: D1Database, player: PlayerRow, now: numb
 			nameFa: row.name_fa,
 			capital: row.is_capital === 1,
 			occupiedBy: row.occupied_by,
+			lat: row.lat,
+			lon: row.lon,
 		});
 	}
 

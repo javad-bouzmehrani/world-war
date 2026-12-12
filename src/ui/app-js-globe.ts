@@ -790,10 +790,11 @@ export const APP_JS_GLOBE = String.raw`
 	}
 
 	/**
-	 * Where each province of the game sits on the map: a seeded spiral inside its
-	 * own country's outline, stable between reloads. These points then decide
-	 * which real administrative region on the globe belongs to which province,
-	 * and which of them is occupied.
+	 * Where each province of the game sits on the map: its real seat from the
+	 * seed (lat/lon recorded per province), falling back to a seeded spiral
+	 * inside the country's outline only when the seed never recorded one. These
+	 * points then decide which real administrative region on the globe belongs
+	 * to which province, and which of them is occupied.
 	 */
 	function globeProvinceSpots() {
 		if (layer.spots) return layer.spots;
@@ -808,21 +809,30 @@ export const APP_JS_GLOBE = String.raw`
 			if (!polys || !anchor || !list.length) return;
 			var placed = [];
 			for (var i = 0; i < list.length; i++) {
-				var seed = 17;
-				var key = String(list[i].id || '');
-				for (var s = 0; s < key.length; s++) seed = (seed * 37 + key.charCodeAt(s)) % 65521;
-				var found = null;
-				for (var attempt = 0; attempt < 28; attempt++) {
-					var angle = (seed % 628) / 100 + attempt * 2.39996;
-					var step = 0.0045 + attempt * 0.0018;
-					var lon = anchor[0] + step * Math.cos(angle) * 1.7;
-					var lat = anchor[1] + step * Math.sin(angle);
-					if (globeInsideRings(polys, lon, lat)) {
-						found = [lon, lat];
-						break;
+				var at = null;
+				var province = list[i];
+				if (province.lon !== null && province.lat !== null && isFinite(province.lon) && isFinite(province.lat)) {
+					// The seed's real coordinates win when they actually fall inside
+					// the country's own rings; a stray point would grab far-away
+					// regions in the nearest-centre match below.
+					if (globeInsideRings(polys, province.lon, province.lat)) at = [province.lon, province.lat];
+				}
+				if (!at) {
+					var seed = 17;
+					var key = String(province.id || '');
+					for (var s = 0; s < key.length; s++) seed = (seed * 37 + key.charCodeAt(s)) % 65521;
+					for (var attempt = 0; attempt < 28; attempt++) {
+						var angle = (seed % 628) / 100 + attempt * 2.39996;
+						var step = 0.0045 + attempt * 0.0018;
+						var lon = anchor[0] + step * Math.cos(angle) * 1.7;
+						var lat = anchor[1] + step * Math.sin(angle);
+						if (globeInsideRings(polys, lon, lat)) {
+							at = [lon, lat];
+							break;
+						}
 					}
 				}
-				placed.push({ province: list[i], at: found || anchor });
+				placed.push({ province: province, at: at || anchor });
 			}
 			spots[id] = placed;
 		});

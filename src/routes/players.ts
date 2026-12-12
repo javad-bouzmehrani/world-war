@@ -15,7 +15,9 @@ export function registerPlayerRoutes(router: Router): void {
 	});
 
 	router.get('/api/leaderboard', async (c) => {
-		return json({ entries: await leaderboard(c.env.DB, LEADERBOARD_SIZE) });
+		const player = await requirePlayer(c);
+		const room = (player as { room_id?: string | null }).room_id ?? null;
+		return json({ entries: await leaderboard(c.env.DB, LEADERBOARD_SIZE, room) });
 	});
 
 	router.get('/api/attacks', async (c) => {
