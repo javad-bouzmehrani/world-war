@@ -39,7 +39,9 @@ var GLOBE = {
 	dragging: false,
 	askedFull: false,
 	dirty: true,
-	crisp: false,
+	frameSum: 0,
+	frameCount: 0,
+	lastFrame: 0,
 	pending: false
 };
 
@@ -187,17 +189,16 @@ function provinceFacing(center) {
 	return z > -0.06;
 }
 
-function fitCanvas(sharp) {
+function fitCanvas() {
 	var canvas = GLOBE.canvas;
 	if (!canvas) return;
 	var rect = canvas.getBoundingClientRect();
-	// Two resolutions: while the ball turns it is drawn at the screen's own density
-	// up to 1.6, which keeps the turn smooth on a phone; the moment it settles it is
-	// redrawn once at the full density (up to 2) so the still picture is sharp.
-	var screen = window.devicePixelRatio || 1;
-	var dpr = Math.min(sharp ? 2 : 1.6, screen);
+	// One density for the whole run: the screen's own, capped so a cheap phone is
+	// not asked for more pixels than it can paint each frame. The ball is a few
+	// hundred thousand pixels wide at most; a fixed density keeps every frame the
+	// same cost, which is what keeps the turn smooth.
+	var dpr = Math.min(cap || 2.5, window.devicePixelRatio || 1);
 	GLOBE.dpr = dpr;
-	GLOBE.crisp = sharp === true;
 	GLOBE.w = Math.max(1, Math.round(rect.width));
 	GLOBE.h = Math.max(1, Math.round(rect.height));
 	canvas.width = Math.round(GLOBE.w * dpr);
@@ -601,12 +602,28 @@ function loop() {
 		GLOBE.moving = moving;
 		GLOBE.dirty = true;
 	}
-	// One high-density frame once the ball comes to rest, and back to the cheap
-	// density the instant it moves again. The switch is one resize plus one redraw
-	// in the same frame, so it costs a frame's work once, not per frame.
-	if (moving && GLOBE.crisp) fitCanvas(false);
-	else if (!moving && !GLOBE.crisp && GLOBE.canvas) fitCanvas(true);
 	render();
+	// A phone that cannot paint this density while the ball turns gets one step down,
+	// measured over the first stretch of real turning and only ever lowered, so the
+	// picture never flickers between two densities.
+	if (moving) {
+		var now = performance.now();
+		if (GLOBE.lastFrame) {
+			var dt = now - GLOBE.lastFrame;
+			if (dt > 0 && dt < 200) {
+				GLOBE.frameSum += dt;
+				GLOBE.frameCount++;
+			}
+		}
+		GLOBE.lastFrame = now;
+		if (GLOBE.frameCount >= 45) {
+			if (GLOBE.frameSum / GLOBE.frameCount > 22 && GLOBE.dpr > 1.7) fitCanvas(1.6);
+			GLOBE.frameCount = 0;
+			GLOBE.frameSum = 0;
+		}
+	} else {
+		GLOBE.lastFrame = 0;
+	}
 	window.requestAnimationFrame(loop);
 }
 
@@ -812,7 +829,7 @@ function enterGlobe() {
 		GLOBE.canvas = el('globe');
 		GLOBE.ctx = GLOBE.canvas.getContext('2d');
 	}
-	fitCanvas(!GLOBE.moving);
+	fitCanvas();
 	bindGlobeInput();
 	window.requestAnimationFrame(loop);
 
@@ -855,7 +872,7 @@ function enterGlobe() {
 }
 
 window.addEventListener('resize', function () {
-	fitCanvas(!GLOBE.moving);
+	fitCanvas();
 });
 
 window.addEventListener('orientationchange', function () {
