@@ -39,7 +39,8 @@ var DEG = Math.PI / 180;
 var HORIZON = 0.02;
 var ZOOM_MIN = 1;
 var ZOOM_MAX = 5;
-var PART_LINE = 'rgba(232,247,255,0.82)';
+var PART_LINE = 'rgba(233,247,255,0.6)';
+var PART_GLOW = 'rgba(198,232,255,0.11)';
 
 /**
  * The rim of a tapped part, widest and faintest first: width in pixels, then the
@@ -225,17 +226,24 @@ function drawCountries(ctx) {
 		ctx.stroke();
 		var list = groups && groups[id];
 		if (list && list.length > 1) {
-			// Faint white lines between the parts of a country: the map is cut, not
-			// named, so the lines alone carry the division. Only the border each part
-			// shares with its neighbour is drawn, and it is kept on land, so no line
-			// runs out over the sea.
-			var seams = GLOBE.provinceSeams && GLOBE.provinceSeams[id];
-			ctx.strokeStyle = PART_LINE;
-			ctx.lineWidth = 3.6;
+			// Every part is closed all the way round in a thin white line: it runs along
+			// the coast and back over the border, so each part reads as one whole shape.
+			// Two parts that share a border ask for the same line, so their rims meet
+			// instead of leaving a gap, and nothing is drawn across the sea. The wide,
+			// faint pass underneath keeps the line soft instead of ruled.
 			ctx.lineJoin = 'round';
 			ctx.lineCap = 'round';
-			if (seams && seams.length) {
-				pathLines(ctx, seams);
+			var part = 0;
+			ctx.strokeStyle = PART_GLOW;
+			ctx.lineWidth = 3;
+			for (part = 0; part < list.length; part++) {
+				pathRings(ctx, list[part]);
+				ctx.stroke();
+			}
+			ctx.strokeStyle = PART_LINE;
+			ctx.lineWidth = 1.15;
+			for (part = 0; part < list.length; part++) {
+				pathRings(ctx, list[part]);
 				ctx.stroke();
 			}
 		}
