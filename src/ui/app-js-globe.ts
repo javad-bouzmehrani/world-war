@@ -26,6 +26,7 @@ var GLOBE = {
 	provinces: null,
 	provinceRings: null,
 	provinceLines: null,
+	provinceSeams: null,
 	fills: {},
 	selected: null,
 	glow: 0,
@@ -38,7 +39,7 @@ var DEG = Math.PI / 180;
 var HORIZON = 0.02;
 var ZOOM_MIN = 1;
 var ZOOM_MAX = 5;
-var PART_LINE = 'rgba(228,242,255,0.34)';
+var PART_LINE = 'rgba(232,247,255,0.82)';
 
 /**
  * The rim of a tapped part, widest and faintest first: width in pixels, then the
@@ -46,12 +47,12 @@ var PART_LINE = 'rgba(228,242,255,0.34)';
  * rings make one soft glow, brightest at the edge and fading into the ground.
  */
 var HALO = [
-	[17, 0.03],
-	[11, 0.055],
-	[7, 0.1],
-	[4.4, 0.18],
-	[2.6, 0.36],
-	[1.4, 0.9]
+	[19, 0.05],
+	[12, 0.09],
+	[7.6, 0.16],
+	[4.6, 0.27],
+	[2.7, 0.5],
+	[1.5, 1]
 ];
 
 var ALPHA64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-';
@@ -164,12 +165,23 @@ function drawSphere(ctx) {
 
 function pathRings(ctx, rings) {
 	ctx.beginPath();
+	// A ring that holds two far-apart pieces (French Guiana beside France, an island
+	// across the ocean) would be joined by a straight line drawn over the sea, so a
+	// jump this big starts a new piece instead.
+	var jump = (GLOBE.radius * GLOBE.zoom * 0.5) ** 2;
 	for (var r = 0; r < rings.length; r++) {
 		var ring = rings[r];
+		var last = null;
 		for (var i = 0; i < ring.length; i += 2) {
 			var point = project(ring[i], ring[i + 1]);
-			if (i === 0) ctx.moveTo(point[0], point[1]);
-			else ctx.lineTo(point[0], point[1]);
+			if (!last) ctx.moveTo(point[0], point[1]);
+			else {
+				var dx = point[0] - last[0];
+				var dy = point[1] - last[1];
+				if (dx * dx + dy * dy > jump) ctx.moveTo(point[0], point[1]);
+				else ctx.lineTo(point[0], point[1]);
+			}
+			last = point;
 		}
 		ctx.closePath();
 	}
@@ -178,12 +190,20 @@ function pathRings(ctx, rings) {
 /** Open polylines, so a border stops where it leaves the coast instead of closing. */
 function pathLines(ctx, lines) {
 	ctx.beginPath();
+	var jump = (GLOBE.radius * GLOBE.zoom * 0.5) ** 2;
 	for (var l = 0; l < lines.length; l++) {
 		var line = lines[l];
+		var last = null;
 		for (var i = 0; i < line.length; i += 2) {
 			var point = project(line[i], line[i + 1]);
-			if (i === 0) ctx.moveTo(point[0], point[1]);
-			else ctx.lineTo(point[0], point[1]);
+			if (!last) ctx.moveTo(point[0], point[1]);
+			else {
+				var dx = point[0] - last[0];
+				var dy = point[1] - last[1];
+				if (dx * dx + dy * dy > jump) ctx.moveTo(point[0], point[1]);
+				else ctx.lineTo(point[0], point[1]);
+			}
+			last = point;
 		}
 	}
 }
@@ -209,14 +229,13 @@ function drawCountries(ctx) {
 			// named, so the lines alone carry the division. Only the border each part
 			// shares with its neighbour is drawn, and it is kept on land, so no line
 			// runs out over the sea.
-			var seams = GLOBE.provinceLines && GLOBE.provinceLines[id];
+			var seams = GLOBE.provinceSeams && GLOBE.provinceSeams[id];
 			ctx.strokeStyle = PART_LINE;
-			ctx.lineWidth = 0.9;
+			ctx.lineWidth = 3.6;
 			ctx.lineJoin = 'round';
-			for (var p = 0; p < list.length; p++) {
-				var edges = seams && seams[p];
-				if (edges && edges.length) pathLines(ctx, edges);
-				else pathRings(ctx, list[p]);
+			ctx.lineCap = 'round';
+			if (seams && seams.length) {
+				pathLines(ctx, seams);
 				ctx.stroke();
 			}
 		}
@@ -530,12 +549,13 @@ function enterGlobe() {
 	window.requestAnimationFrame(loop);
 
 	if (!STATE.geometry) {
-		api('/api/globe?v=11').then(function (data) {
+		api('/api/globe?v=13').then(function (data) {
 			STATE.geometry = data;
 			GLOBE.shapes = data.countries || {};
 			GLOBE.provinces = data.provinces || {};
 			GLOBE.provinceRings = {};
 			GLOBE.provinceLines = {};
+			GLOBE.provinceSeams = {};
 			for (var id in GLOBE.provinces) {
 				GLOBE.provinceRings[id] = GLOBE.provinces[id].map(function (province) {
 					return province.rings.map(decodeRing);
@@ -543,6 +563,9 @@ function enterGlobe() {
 				GLOBE.provinceLines[id] = GLOBE.provinces[id].map(function (province) {
 					return (province.lines || []).map(decodeRing);
 				});
+			}
+			for (var country in data.seams || {}) {
+				GLOBE.provinceSeams[country] = data.seams[country].map(decodeRing);
 			}
 			refreshGlobeColours();
 			GLOBE.dirty = true;

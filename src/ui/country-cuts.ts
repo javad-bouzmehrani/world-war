@@ -34,105 +34,112 @@ export const COUNTRY_CUTS: Readonly<Record<string, readonly Cut[]>> = {
 	iran: [{ from: [48.6, 30.2], to: [61.2, 36.6], bend: 0.08, wave: 0.05, turns: 1.15 }],
 	// The Jordan border down to the Empty Quarter: the peninsula cut on the diagonal.
 	'saudi-arabia': [{ from: [34.9, 29.4], to: [55.5, 22.1], bend: 0.06, wave: 0.045, turns: 1.1 }],
-	// Kola to the south Urals, the Kara Sea up to the Amur, then the far east: three
-	// long cuts, then the bands that shrink what they leave behind, coast to tundra.
+	// Twenty-one slants, no two on the same bearing: each cuts across what the last
+	// left whole, from the Baltic and the Black Sea to Kamchatka.
 	russia: [
-		{ from: [30.5, 69.4], to: [60.0, 51.2], bend: 0.06, wave: 0.035, turns: 1.4 },
-		{ from: [64.0, 72.5], to: [110.0, 50.2], bend: -0.07, wave: 0.04, turns: 1.25 },
-		{ from: [116.0, 73.8], to: [152.0, 59.2], bend: 0.06, wave: 0.04, turns: 1.2 },
-		{ from: [30.0, 66.0], to: [40.0, 50.0], bend: 0.05, wave: 0.03, turns: 1.1 },
-		{ from: [44.0, 67.0], to: [56.0, 50.0], bend: -0.05, wave: 0.03, turns: 1.15 },
-		{ from: [66.0, 70.0], to: [80.0, 51.0], bend: 0.04, wave: 0.03, turns: 1.1 },
-		{ from: [78.0, 72.0], to: [92.0, 50.0], bend: -0.04, wave: 0.03, turns: 1.1 },
-		{ from: [90.0, 73.0], to: [104.0, 50.0], bend: 0.05, wave: 0.03, turns: 1.1 },
-		{ from: [102.0, 73.0], to: [116.0, 50.0], bend: -0.05, wave: 0.03, turns: 1.1 },
-		{ from: [124.0, 73.0], to: [136.0, 48.0], bend: 0.04, wave: 0.03, turns: 1.1 },
-		{ from: [138.0, 72.0], to: [150.0, 50.0], bend: -0.04, wave: 0.03, turns: 1.1 },
-		{ from: [150.0, 70.0], to: [162.0, 52.0], bend: 0.05, wave: 0.03, turns: 1.1 },
-		{ from: [162.0, 70.0], to: [172.0, 60.0], bend: -0.04, wave: 0.03, turns: 1.1 },
-		{ from: [36.0, 62.0], to: [52.0, 52.0], bend: 0.05, wave: 0.03, turns: 1.1 },
-		{ from: [56.0, 68.0], to: [68.0, 50.0], bend: -0.04, wave: 0.03, turns: 1.15 },
-		{ from: [74.0, 70.0], to: [84.0, 50.0], bend: 0.05, wave: 0.03, turns: 1.1 },
-		{ from: [114.0, 70.0], to: [124.0, 50.0], bend: -0.05, wave: 0.03, turns: 1.1 }
+		{ from: [174.3, 37.2], to: [207.3, 77.7], bend: -0.02, wave: 0.032, turns: 2.2 },
+		{ from: [16.3, 85.3], to: [41.3, 37.2], bend: -0.02, wave: 0.041, turns: 1.5 },
+		{ from: [125.1, 37.2], to: [206.9, 85.3], bend: 0.04, wave: 0.04, turns: 1.6 },
+		{ from: [19.9, 85.3], to: [64.9, 37.2], bend: -0.04, wave: 0.038, turns: 1.4 },
+		{ from: [133.3, 37.2], to: [168.9, 85.3], bend: 0.06, wave: 0.038, turns: 1.8 },
+		{ from: [38.1, 85.3], to: [67.7, 37.2], bend: -0.01, wave: 0.045, turns: 1.5 },
+		{ from: [83.8, 37.2], to: [159.5, 85.3], bend: -0.03, wave: 0.043, turns: 1.4 },
+		{ from: [47.4, 85.3], to: [107.9, 37.2], bend: 0.01, wave: 0.039, turns: 1.9 },
+		{ from: [80.1, 37.2], to: [106.7, 85.3], bend: -0.03, wave: 0.037, turns: 1.7 },
+		{ from: [76.3, 85.3], to: [103.4, 37.2], bend: -0.06, wave: 0.039, turns: 1.6 },
+		{ from: [47.0, 37.2], to: [150.3, 85.3], bend: -0.05, wave: 0.047, turns: 1.8 },
+		{ from: [88.8, 85.3], to: [143.4, 37.2], bend: 0.07, wave: 0.045, turns: 1.4 },
+		{ from: [58.1, 37.2], to: [95.8, 85.3], bend: 0.04, wave: 0.042, turns: 1.8 },
+		{ from: [113.1, 85.3], to: [141.8, 37.2], bend: 0.01, wave: 0.042, turns: 1.8 },
+		{ from: [13.2, 37.2], to: [76.9, 85.3], bend: -0.07, wave: 0.046, turns: 1.8 },
+		{ from: [122.5, 85.3], to: [186.7, 37.2], bend: -0.03, wave: 0.043, turns: 1.7 },
+		{ from: [33.3, 37.2], to: [70.5, 85.3], bend: -0.07, wave: 0.048, turns: 2.1 },
+		{ from: [144.4, 85.3], to: [166.1, 37.2], bend: 0.07, wave: 0.048, turns: 2.0 },
+		{ from: [2.6, 45.7], to: [58.1, 85.3], bend: -0.08, wave: 0.045, turns: 1.7 },
+		{ from: [151.9, 85.3], to: [202.2, 37.2], bend: 0.06, wave: 0.033, turns: 1.4 },
+		{ from: [7.4, 37.2], to: [41.6, 85.3], bend: -0.03, wave: 0.048, turns: 1.4 }
 	],
 	// The Rockies, the plains, the Mississippi and the east, the mountain west off the
 	// south, and one line through Alaska so the north-west is not a single tile.
 	'united-states': [
-		{ from: [-116.0, 48.5], to: [-108.0, 31.0], bend: 0.05, wave: 0.03, turns: 1.1 },
-		{ from: [-104.0, 49.0], to: [-99.0, 26.0], bend: -0.05, wave: 0.03, turns: 1.15 },
-		{ from: [-91.0, 47.0], to: [-87.0, 30.0], bend: 0.04, wave: 0.03, turns: 1.1 },
-		{ from: [-120.0, 41.0], to: [-76.0, 34.0], bend: 0.06, wave: 0.035, turns: 1.2 },
-		{ from: [-86.0, 45.0], to: [-80.0, 30.0], bend: 0.04, wave: 0.03, turns: 1.1 },
-		{ from: [-166.0, 70.0], to: [-140.0, 56.0], bend: -0.05, wave: 0.03, turns: 1.1 }
+		{ from: [-129.2, 76.0], to: [-102.1, 20.5], bend: -0.06, wave: 0.04, turns: 1.5 },
+		{ from: [-121.5, 51.4], to: [-62.0, 24.9], bend: -0.01, wave: 0.042, turns: 1.4 },
+		{ from: [-141.4, 73.6], to: [-118.9, 27.5], bend: -0.02, wave: 0.049, turns: 1.7 },
+		{ from: [-120.8, 31.2], to: [-76.2, 51.0], bend: -0.04, wave: 0.032, turns: 2.0 },
+		{ from: [-117.7, 51.4], to: [-83.6, 22.7], bend: -0.01, wave: 0.038, turns: 1.9 },
+		{ from: [-97.9, 31.4], to: [-69.8, 48.9], bend: -0.01, wave: 0.041, turns: 1.6 }
 	],
 	// The Pacific coast up to the prairies, Ontario and Quebec, the Maritimes, and a
 	// long line along the shield that leaves the north cut in strips.
 	canada: [
-		{ from: [-128.0, 60.0], to: [-120.0, 49.0], bend: 0.05, wave: 0.03, turns: 1.1 },
-		{ from: [-114.0, 61.0], to: [-104.0, 49.0], bend: -0.05, wave: 0.03, turns: 1.15 },
-		{ from: [-104.0, 62.0], to: [-88.0, 50.0], bend: 0.04, wave: 0.03, turns: 1.1 },
-		{ from: [-90.0, 63.0], to: [-78.0, 47.0], bend: -0.04, wave: 0.03, turns: 1.1 },
-		{ from: [-76.0, 60.0], to: [-64.0, 45.0], bend: 0.05, wave: 0.03, turns: 1.1 },
-		{ from: [-122.0, 54.0], to: [-68.0, 50.0], bend: 0.06, wave: 0.035, turns: 1.2 },
-		{ from: [-118.0, 55.0], to: [-108.0, 50.0], bend: 0.04, wave: 0.03, turns: 1.1 },
-		{ from: [-96.0, 61.0], to: [-88.0, 50.0], bend: -0.04, wave: 0.03, turns: 1.1 },
-		{ from: [-84.0, 58.0], to: [-76.0, 47.0], bend: 0.05, wave: 0.03, turns: 1.1 },
-		{ from: [-72.0, 62.0], to: [-64.0, 50.0], bend: 0.04, wave: 0.03, turns: 1.1 }
-	],
-	// Baja to the Yucatan, the north against the length of the country.
-	mexico: [{ from: [-110.0, 31.0], to: [-96.0, 17.0], bend: 0.05, wave: 0.03, turns: 1.15 }],
-	// The mouth of the Amazon to the Plata, the north-east off the sertao, the
-	// Amazon basin cut twice more, corner to corner.
-	brazil: [
-		{ from: [-52.0, -2.0], to: [-40.0, -18.0], bend: 0.04, wave: 0.03, turns: 1.1 },
-		{ from: [-48.0, -6.0], to: [-56.0, -30.0], bend: -0.04, wave: 0.03, turns: 1.1 },
-		{ from: [-66.0, 2.0], to: [-56.0, -14.0], bend: 0.04, wave: 0.03, turns: 1.1 },
-		{ from: [-62.0, -6.0], to: [-46.0, -18.0], bend: -0.05, wave: 0.03, turns: 1.1 },
-		{ from: [-44.0, 0.0], to: [-36.0, -14.0], bend: -0.04, wave: 0.03, turns: 1.1 },
-		{ from: [-46.0, -2.0], to: [-38.0, -16.0], bend: 0.04, wave: 0.03, turns: 1.1 }
-	],
-	// The Andes corner down to the Atlantic: Patagonia under the Pampas.
-	argentina: [
-		{ from: [-68.0, -22.0], to: [-58.0, -38.0], bend: 0.05, wave: 0.03, turns: 1.1 },
-		{ from: [-72.0, -42.0], to: [-64.0, -50.0], bend: -0.05, wave: 0.03, turns: 1.1 },
-		{ from: [-70.0, -32.0], to: [-60.0, -44.0], bend: 0.05, wave: 0.03, turns: 1.1 }
+		{ from: [-71.6, 37.5], to: [-43.8, 67.9], bend: 0.04, wave: 0.047, turns: 1.7 },
+		{ from: [-117.6, 87.2], to: [-94.1, 37.5], bend: -0.07, wave: 0.034, turns: 2.1 },
+		{ from: [-120.3, 37.5], to: [-43.8, 78.9], bend: 0.08, wave: 0.036, turns: 1.8 },
+		{ from: [-104.0, 87.2], to: [-52.2, 37.5], bend: -0.03, wave: 0.046, turns: 1.9 },
+		{ from: [-106.4, 37.5], to: [-74.3, 87.2], bend: -0.01, wave: 0.036, turns: 1.7 },
+		{ from: [-98.5, 87.2], to: [-71.0, 37.5], bend: 0.02, wave: 0.042, turns: 1.9 },
+		{ from: [-137.1, 37.5], to: [-68.3, 87.2], bend: 0.03, wave: 0.039, turns: 1.4 },
+		{ from: [-75.0, 87.2], to: [-43.8, 52.3], bend: 0, wave: 0.036, turns: 1.8 },
+		{ from: [-139.6, 37.5], to: [-106.7, 87.2], bend: -0.02, wave: 0.045, turns: 1.5 }
 	],
 	// Kashgar to the Tibetan border, then the lines down through the plateau and the
 	// plains: the west, the centre, the coast, and the north off the south.
 	china: [
-		{ from: [74.0, 40.0], to: [88.0, 30.0], bend: 0.05, wave: 0.03, turns: 1.1 },
-		{ from: [88.0, 48.0], to: [96.0, 28.0], bend: -0.05, wave: 0.03, turns: 1.15 },
-		{ from: [100.0, 50.0], to: [104.0, 24.0], bend: 0.04, wave: 0.03, turns: 1.1 },
-		{ from: [112.0, 50.0], to: [112.0, 22.0], bend: -0.04, wave: 0.03, turns: 1.1 },
-		{ from: [122.0, 50.0], to: [118.0, 25.0], bend: 0.05, wave: 0.03, turns: 1.1 },
-		{ from: [96.0, 45.0], to: [122.0, 42.0], bend: 0.05, wave: 0.03, turns: 1.2 },
-		{ from: [80.0, 44.0], to: [84.0, 30.0], bend: 0.04, wave: 0.03, turns: 1.1 },
-		{ from: [104.0, 46.0], to: [108.0, 30.0], bend: -0.04, wave: 0.03, turns: 1.1 },
-		{ from: [92.0, 46.0], to: [96.0, 30.0], bend: 0.04, wave: 0.03, turns: 1.1 },
-		{ from: [82.0, 44.0], to: [90.0, 32.0], bend: -0.04, wave: 0.03, turns: 1.1 }
+		{ from: [92.5, 14.7], to: [129.4, 57.1], bend: -0.03, wave: 0.04, turns: 1.9 },
+		{ from: [70.4, 57.1], to: [107.7, 14.7], bend: -0.05, wave: 0.05, turns: 1.5 },
+		{ from: [113.2, 14.7], to: [134.3, 57.1], bend: -0.03, wave: 0.048, turns: 1.6 },
+		{ from: [67.5, 51.0], to: [139.6, 14.7], bend: 0.05, wave: 0.033, turns: 2.2 },
+		{ from: [104.0, 14.7], to: [140.9, 41.7], bend: 0.08, wave: 0.038, turns: 1.7 },
+		{ from: [99.3, 57.1], to: [122.4, 14.7], bend: 0.06, wave: 0.045, turns: 2.1 },
+		{ from: [89.3, 14.7], to: [107.6, 57.1], bend: 0, wave: 0.046, turns: 1.4 },
+		{ from: [105.0, 57.1], to: [140.9, 37.5], bend: 0.05, wave: 0.047, turns: 1.8 },
+		{ from: [67.5, 27.8], to: [103.6, 57.1], bend: 0.06, wave: 0.034, turns: 2.0 }
+	],
+	// Baja to the Yucatan, the north against the length of the country.
+	mexico: [
+		{ from: [-91.6, 12.7], to: [-83.8, 25.6], bend: -0.05, wave: 0.043, turns: 2.2 },
+		{ from: [-109.6, 34.5], to: [-99.5, 12.7], bend: -0.07, wave: 0.034, turns: 1.5 },
+		{ from: [-120.2, 30.3], to: [-111.4, 34.5], bend: -0.05, wave: 0.04, turns: 1.8 }
+	],
+	// The mouth of the Amazon to the Plata, the north-east off the sertao, the
+	// Amazon basin cut twice more, corner to corner.
+	brazil: [
+		{ from: [-77.9, 4.8], to: [-30.9, -34.7], bend: -0.07, wave: 0.039, turns: 2.0 },
+		{ from: [-77.0, -27.3], to: [-41.2, -4.9], bend: -0.04, wave: 0.038, turns: 1.6 },
+		{ from: [-57.6, -7.2], to: [-43.5, -36.2], bend: 0, wave: 0.042, turns: 1.4 },
+		{ from: [-51.0, -5.4], to: [-33.3, -25.0], bend: 0.06, wave: 0.038, turns: 1.7 },
+		{ from: [-64.9, -17.7], to: [-59.3, -0.5], bend: 0.06, wave: 0.049, turns: 2.0 }
+	],
+	// The Andes corner down to the Atlantic: Patagonia under the Pampas.
+	argentina: [
+		{ from: [-67.5, -58.4], to: [-51.7, -34.2], bend: 0.05, wave: 0.035, turns: 1.9 },
+		{ from: [-75.6, -18.9], to: [-60.8, -58.4], bend: 0.05, wave: 0.041, turns: 1.7 },
+		{ from: [-75.6, -40.4], to: [-51.7, -23.2], bend: -0.04, wave: 0.038, turns: 1.9 }
 	],
 	// Gujarat to the north-east frontier, the Deccan split corner to corner, then the
 	// Ganges plain off the plateau and the north-west off the centre.
 	india: [
-		{ from: [72.0, 24.0], to: [80.0, 10.0], bend: 0.05, wave: 0.03, turns: 1.1 },
-		{ from: [80.0, 28.0], to: [88.0, 18.0], bend: -0.05, wave: 0.03, turns: 1.1 },
-		{ from: [88.0, 26.0], to: [92.0, 20.0], bend: 0.04, wave: 0.03, turns: 1.1 },
-		{ from: [76.0, 28.0], to: [84.0, 22.0], bend: 0.04, wave: 0.03, turns: 1.1 }
+		{ from: [65.2, 32.0], to: [100.2, 10.2], bend: -0.03, wave: 0.041, turns: 1.4 },
+		{ from: [75.2, 17.9], to: [98.1, 37.1], bend: -0.01, wave: 0.038, turns: 1.7 }
 	],
 	// The south-west corner to Cape York, the south-east off the centre, then the
 	// west and the great desert cut apart on their own diagonals.
 	australia: [
-		{ from: [114.0, -22.0], to: [130.0, -32.0], bend: 0.05, wave: 0.03, turns: 1.1 },
-		{ from: [122.0, -18.0], to: [140.0, -28.0], bend: -0.05, wave: 0.03, turns: 1.1 },
-		{ from: [130.0, -12.0], to: [146.0, -24.0], bend: 0.04, wave: 0.03, turns: 1.1 },
-		{ from: [138.0, -18.0], to: [150.0, -34.0], bend: -0.05, wave: 0.03, turns: 1.1 },
-		{ from: [116.0, -20.0], to: [126.0, -33.0], bend: 0.04, wave: 0.03, turns: 1.1 },
-		{ from: [128.0, -24.0], to: [138.0, -34.0], bend: -0.05, wave: 0.03, turns: 1.1 }
+		{ from: [154.6, -46.9], to: [157.7, -44.8], bend: 0.02, wave: 0.034, turns: 1.5 },
+		{ from: [109.1, -7.9], to: [132.8, -46.9], bend: 0.04, wave: 0.041, turns: 1.5 },
+		{ from: [132.7, -46.9], to: [153.6, -7.5], bend: 0.03, wave: 0.045, turns: 1.5 },
+		{ from: [109.1, -12.2], to: [157.7, -38.1], bend: -0.03, wave: 0.047, turns: 1.4 },
+		{ from: [109.1, -37.7], to: [142.6, -7.5], bend: 0.01, wave: 0.047, turns: 1.8 },
+		{ from: [120.6, -7.5], to: [142.2, -46.9], bend: -0.08, wave: 0.036, turns: 1.6 },
+		{ from: [109.2, -46.9], to: [122.6, -7.5], bend: 0.06, wave: 0.035, turns: 1.9 }
 	],
 	// Sumatra's north down to Papua: the archipelago split along its own length.
-	indonesia: [{ from: [104.0, 6.0], to: [120.0, -10.0], bend: 0.05, wave: 0.03, turns: 1.1 }],
+	indonesia: [{ from: [90.7, -10.3], to: [117.1, 7.0], bend: 0.07, wave: 0.045, turns: 2.1 }],
 	// The south-west coast up to the Mocambique border, the Cape off the high veld.
-	'south-africa': [{ from: [17.0, -29.5], to: [32.8, -27.5], bend: 0.05, wave: 0.035, turns: 1.1 }],
+	'south-africa': [
+		{ from: [18.5, -36.0], to: [30.3, -20.9], bend: -0.02, wave: 0.045, turns: 1.5 },
+		{ from: [31.9, -20.9], to: [34.5, -25.6], bend: -0.08, wave: 0.046, turns: 1.7 }
+	],
 	// Gaza up the Jordan valley to the Syrian border.
 	palestine: [{ from: [34.4, 31.3], to: [35.7, 33.2], bend: 0.04, wave: 0.025, turns: 1.1 }]
 };
