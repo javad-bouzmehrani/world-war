@@ -429,7 +429,11 @@ function dissolve(groups) {
 		return list
 			.filter((ring, index) => index === biggest || areas[index] >= floor)
 			.map((ring) => {
-				const out = wobble(ring, cell);
+				// The wave is added point by point along each edge, which leaves far
+				// more points than the draw needs: thinning them against the wave,
+				// not against the straight line underneath, keeps the shape and
+				// drops most of the cost of every frame.
+				const out = simplify(wobble(ring, cell), Math.max(cell * 0.8, 0.012));
 				for (let i = 0; i < out.length; i += 2) if (out[i] > 180) out[i] -= 360;
 				return out;
 			});

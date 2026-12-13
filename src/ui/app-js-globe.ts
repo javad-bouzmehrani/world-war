@@ -51,20 +51,18 @@ var PART_GLOW = 'rgba(186,232,255,0.10)';
 var LAND_LINE = 'rgba(248,253,255,0.62)';
 var LAND_GLOW = 'rgba(150,210,255,0.15)';
 var SPIN_DAMP = 0.94;
-var STAR_COUNT = 340;
+var STAR_COUNT = 150;
 
 /**
  * The rim of a tapped part, widest and faintest first: width in pixels, then the
- * share of white laid on in that pass. Added up with the lighter blend, five thin
- * rings make one soft glow, brightest at the edge and fading into the ground.
+ * share of white laid on in that pass. Added up with the lighter blend, three thin
+ * rings make one soft glow — the same look as six, at half the fill cost, and with
+ * no blurred shadow, which is the slowest thing a canvas can be asked to draw.
  */
 var HALO = [
-	[19, 0.05],
-	[12, 0.09],
-	[7.6, 0.16],
-	[4.6, 0.27],
-	[2.7, 0.5],
-	[1.5, 1]
+	[17, 0.08],
+	[8.5, 0.22],
+	[3, 0.72]
 ];
 
 var ALPHA64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-';
@@ -152,6 +150,26 @@ function project(lon, lat) {
 	return [GLOBE.cx + x * scale, GLOBE.cy - y * scale, z];
 }
 
+/**
+ * Where one ring lands on the screen this frame. Each ring is painted in up to
+ * four passes — fill, seam, glow, coast — and the trigonometry behind every
+ * point is the same each time, so it is worked out once and kept for the frame.
+ */
+var ringCache = new Map();
+
+function projectRing(ring) {
+	var hit = ringCache.get(ring);
+	if (hit) return hit;
+	var out = new Array(ring.length);
+	for (var i = 0; i < ring.length; i += 2) {
+		var point = project(ring[i], ring[i + 1]);
+		out[i] = point[0];
+		out[i + 1] = point[1];
+	}
+	ringCache.set(ring, out);
+	return out;
+}
+
 /** True when a spot on the ball is on the near side, so its outline is worth drawing. */
 function provinceFacing(center) {
 	var lam = (center[0] - GLOBE.yaw) * DEG;
@@ -165,7 +183,7 @@ function fitCanvas() {
 	var canvas = GLOBE.canvas;
 	if (!canvas) return;
 	var rect = canvas.getBoundingClientRect();
-	var dpr = Math.min(2, window.devicePixelRatio || 1);
+	var dpr = Math.min(1.25, window.devicePixelRatio || 1);
 	GLOBE.dpr = dpr;
 	GLOBE.w = Math.max(1, Math.round(rect.width));
 	GLOBE.h = Math.max(1, Math.round(rect.height));
@@ -306,18 +324,23 @@ function appendRings(ctx, rings) {
 	// jump this big starts a new piece instead.
 	var jump = (GLOBE.radius * GLOBE.zoom * 0.5) ** 2;
 	for (var r = 0; r < rings.length; r++) {
-		var ring = rings[r];
-		var last = null;
+		var ring = projectRing(rings[r]);
+		var lastX = 0;
+		var lastY = 0;
+		var has = false;
 		for (var i = 0; i < ring.length; i += 2) {
-			var point = project(ring[i], ring[i + 1]);
-			if (!last) ctx.moveTo(point[0], point[1]);
+			var x = ring[i];
+			var y = ring[i + 1];
+			if (!has) ctx.moveTo(x, y);
 			else {
-				var dx = point[0] - last[0];
-				var dy = point[1] - last[1];
-				if (dx * dx + dy * dy > jump) ctx.moveTo(point[0], point[1]);
-				else ctx.lineTo(point[0], point[1]);
+				var dx = x - lastX;
+				var dy = y - lastY;
+				if (dx * dx + dy * dy > jump) ctx.moveTo(x, y);
+				else ctx.lineTo(x, y);
 			}
-			last = point;
+			lastX = x;
+			lastY = y;
+			has = true;
 		}
 		ctx.closePath();
 	}
@@ -328,18 +351,23 @@ function pathLines(ctx, lines) {
 	ctx.beginPath();
 	var jump = (GLOBE.radius * GLOBE.zoom * 0.5) ** 2;
 	for (var l = 0; l < lines.length; l++) {
-		var line = lines[l];
-		var last = null;
+		var line = projectRing(lines[l]);
+		var lastX = 0;
+		var lastY = 0;
+		var has = false;
 		for (var i = 0; i < line.length; i += 2) {
-			var point = project(line[i], line[i + 1]);
-			if (!last) ctx.moveTo(point[0], point[1]);
+			var x = line[i];
+			var y = line[i + 1];
+			if (!has) ctx.moveTo(x, y);
 			else {
-				var dx = point[0] - last[0];
-				var dy = point[1] - last[1];
-				if (dx * dx + dy * dy > jump) ctx.moveTo(point[0], point[1]);
-				else ctx.lineTo(point[0], point[1]);
+				var dx = x - lastX;
+				var dy = y - lastY;
+				if (dx * dx + dy * dy > jump) ctx.moveTo(x, y);
+				else ctx.lineTo(x, y);
 			}
-			last = point;
+			lastX = x;
+			lastY = y;
+			has = true;
 		}
 	}
 }
@@ -380,21 +408,27 @@ function drawCountries(ctx) {
 				if (centers && !provinceFacing(centers[part])) continue;
 				appendRings(ctx, list[part]);
 			}
-			ctx.strokeStyle = PART_GLOW;
-			ctx.lineWidth = 3;
-			ctx.stroke();
+			if (!GLOBE.moving) {
+				ctx.strokeStyle = PART_GLOW;
+				ctx.lineWidth = 3;
+				ctx.stroke();
+			}
 			ctx.strokeStyle = PART_LINE;
 			ctx.lineWidth = 1.15;
 			ctx.stroke();
 		}
 		// The coast of every country is a white line with a soft glow under it: that
 		// edge is what makes the borders read on a dark ball, the way the game's do.
+		// The wide glow pass is skipped while the ball turns, where it costs the most
+		// and is least seen; it lands with the frame that settles the turn.
 		ctx.lineJoin = 'round';
 		ctx.lineCap = 'round';
-		pathRings(ctx, outline);
-		ctx.strokeStyle = LAND_GLOW;
-		ctx.lineWidth = 3.4;
-		ctx.stroke();
+		if (!GLOBE.moving) {
+			pathRings(ctx, outline);
+			ctx.strokeStyle = LAND_GLOW;
+			ctx.lineWidth = 3.4;
+			ctx.stroke();
+		}
 		pathRings(ctx, outline);
 		ctx.strokeStyle = LAND_LINE;
 		ctx.lineWidth = 0.95;
@@ -413,13 +447,12 @@ function partSpan(rings) {
 	var maxX = -Infinity;
 	var maxY = -Infinity;
 	for (var r = 0; r < rings.length; r++) {
-		var ring = rings[r];
+		var ring = projectRing(rings[r]);
 		for (var i = 0; i < ring.length; i += 2) {
-			var point = project(ring[i], ring[i + 1]);
-			if (point[0] < minX) minX = point[0];
-			if (point[0] > maxX) maxX = point[0];
-			if (point[1] < minY) minY = point[1];
-			if (point[1] > maxY) maxY = point[1];
+			if (ring[i] < minX) minX = ring[i];
+			if (ring[i] > maxX) maxX = ring[i];
+			if (ring[i + 1] < minY) minY = ring[i + 1];
+			if (ring[i + 1] > maxY) maxY = ring[i + 1];
 		}
 	}
 	return Math.min(maxX - minX, maxY - minY);
@@ -451,8 +484,6 @@ function drawSelection(ctx) {
 	for (var layer = 0; layer < HALO.length; layer++) {
 		var width = HALO[layer][0] * fit;
 		var alpha = HALO[layer][1];
-		ctx.shadowColor = 'rgba(214,246,255,' + 0.6 * glow * (alpha + 0.3) + ')';
-		ctx.shadowBlur = (6 + width * 3) * glow;
 		ctx.lineWidth = width;
 		ctx.strokeStyle = 'rgba(238,253,255,' + alpha * glow + ')';
 		pathRings(ctx, rings);
@@ -460,15 +491,13 @@ function drawSelection(ctx) {
 	}
 	ctx.restore();
 	if (edges && edges.length) {
-		var edgeGlow = [0.12, 0.3, 0.8];
-		var edgeWidth = [5, 2.4, 1.1];
+		var edgeGlow = [0.2, 0.85];
+		var edgeWidth = [4.4, 1.3];
 		ctx.save();
 		ctx.lineJoin = 'round';
 		ctx.lineCap = 'round';
 		ctx.globalCompositeOperation = 'lighter';
-		for (var edge = 0; edge < 3; edge++) {
-			ctx.shadowColor = 'rgba(224,250,255,' + 0.6 * glow + ')';
-			ctx.shadowBlur = (6 + edgeWidth[edge] * 2.6) * glow;
+		for (var edge = 0; edge < 2; edge++) {
 			ctx.lineWidth = edgeWidth[edge];
 			ctx.strokeStyle = 'rgba(246,255,255,' + edgeGlow[edge] * glow + ')';
 			pathLines(ctx, edges);
@@ -492,6 +521,7 @@ function render() {
 	}
 	if (!GLOBE.dirty) return;
 	GLOBE.dirty = false;
+	ringCache.clear();
 	ctx.setTransform(GLOBE.dpr, 0, 0, GLOBE.dpr, 0, 0);
 	ctx.clearRect(0, 0, GLOBE.w, GLOBE.h);
 
@@ -505,7 +535,7 @@ function render() {
 	ctx.arc(GLOBE.cx, GLOBE.cy, r, 0, Math.PI * 2);
 	ctx.clip();
 	drawCountries(ctx);
-	drawShade(ctx);
+	if (!GLOBE.moving) drawShade(ctx);
 	ctx.restore();
 
 	drawLimb(ctx);
@@ -527,6 +557,14 @@ function loop() {
 			GLOBE.spinX = 0;
 			GLOBE.spinY = 0;
 		}
+	}
+	// While the ball is under a finger or still coasting, the wide glow strokes and
+	// the shading are dropped so the turn stays smooth; the moment it settles they
+	// come back in one full frame.
+	var moving = GLOBE.dragging || GLOBE.spinY !== 0 || GLOBE.spinX !== 0;
+	if (moving !== GLOBE.moving) {
+		GLOBE.moving = moving;
+		GLOBE.dirty = true;
 	}
 	render();
 	window.requestAnimationFrame(loop);
@@ -758,7 +796,7 @@ function enterGlobe() {
 	window.requestAnimationFrame(loop);
 
 	if (!STATE.geometry) {
-		api('/api/globe?v=18').then(function (data) {
+		api('/api/globe?v=19').then(function (data) {
 			STATE.geometry = data;
 			GLOBE.shapes = data.countries || {};
 			GLOBE.provinces = data.provinces || {};
