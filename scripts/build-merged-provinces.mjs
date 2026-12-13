@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { GLOBE_PROVINCES } from '../src/ui/province-data.ts';
 import { GLOBE_COUNTRIES } from '../src/ui/globe-data.ts';
+import { PALESTINE_RINGS } from '../src/ui/palestine-data.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const R = 6371.0088;
@@ -202,7 +203,7 @@ function simplify(ring, tol) {
  * Paints every part of one country on a grid of labels and traces each label's
  * outline. Parts meet on exactly the same cells, so no line can slip between.
  */
-function dissolve(groups) {
+function dissolve(groups, drawn = true) {
 	let minX = Infinity;
 	let minY = Infinity;
 	let maxX = -Infinity;
@@ -433,7 +434,12 @@ function dissolve(groups) {
 				// more points than the draw needs: thinning them against the wave,
 				// not against the straight line underneath, keeps the shape and
 				// drops most of the cost of every frame.
-				const out = simplify(wobble(ring, cell), Math.max(cell * 1.2, 0.022));
+				// A shape that is already drawn by hand (the merged Middle East) keeps
+				// its own line: the wave would move its coast by tens of kilometres
+				// and pull it over the neighbours it borders.
+				const out = drawn
+					? simplify(wobble(ring, cell), Math.max(cell * 1.2, 0.022))
+					: simplify(ring, Math.max(cell, 0.012));
 				for (let i = 0; i < out.length; i += 2) if (out[i] > 180) out[i] -= 360;
 				return out;
 			});
@@ -508,6 +514,17 @@ for (const [countryId, provinces] of Object.entries(GLOBE_PROVINCES)) {
 		}))
 		.filter((part) => part.rings.length);
 	report.push([countryId, provinces.length, result[countryId].length]);
+}
+
+// The Middle East pick is six countries stitched into one shape, so it arrives as
+// a handful of rings that overlap each other; drawn as they are, every seam
+// between two of them reads as a border through the country. Painting them as one
+// group on the same grid traces a single outline with nothing inside it.
+{
+	const rings = PALESTINE_RINGS.map((ring) => unwrap(ring));
+	const outlines = dissolve([{ names: ['palestine'], rings, area: areaOf(rings) }], false);
+	result.palestine = [{ name: 'palestine', rings: outlines[0] }].filter((part) => part.rings.length);
+	report.push(['palestine', rings.length, result.palestine.length]);
 }
 
 const body = Object.entries(result)

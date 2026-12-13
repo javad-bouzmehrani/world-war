@@ -37,6 +37,9 @@ var GLOBE = {
 	spinX: 0,
 	spinY: 0,
 	dragging: false,
+	// True once the finger has really turned the ball: a tap sets neither this
+	// nor the spin, so touching a part no longer blinks the glow off.
+	turned: false,
 	askedFull: false,
 	dirty: true,
 	frameSum: 0,
@@ -601,7 +604,7 @@ function loop() {
 	// While the ball is under a finger or still coasting, the wide glow strokes and
 	// the shading are dropped so the turn stays smooth; the moment it settles they
 	// come back in one full frame.
-	var moving = GLOBE.dragging || GLOBE.spinY !== 0 || GLOBE.spinX !== 0;
+	var moving = (GLOBE.dragging && GLOBE.turned) || GLOBE.spinY !== 0 || GLOBE.spinX !== 0;
 	if (moving !== GLOBE.moving) {
 		GLOBE.moving = moving;
 		GLOBE.dirty = true;
@@ -763,6 +766,7 @@ function bindGlobeInput() {
 		if (activeCount() === 1) {
 			dragging = true;
 			GLOBE.dragging = true;
+			GLOBE.turned = false;
 			GLOBE.spinX = 0;
 			GLOBE.spinY = 0;
 			moved = 0;
@@ -793,6 +797,7 @@ function bindGlobeInput() {
 		last.y = event.clientY;
 		moved += Math.abs(dx) + Math.abs(dy);
 		if (moved < 8) return;
+		GLOBE.turned = true;
 		GLOBE.yaw -= dx * 0.3;
 		GLOBE.pitch = Math.max(-70, Math.min(70, GLOBE.pitch + dy * 0.22));
 		GLOBE.spinX = -dx * 0.3;
@@ -813,6 +818,7 @@ function bindGlobeInput() {
 				var at = pickProvince(event.clientX - rect.left, event.clientY - rect.top);
 				selectProvince(at ? at.country : null, at ? at.index : 0);
 			}
+			GLOBE.turned = false;
 			dragging = false;
 		}
 	}
@@ -838,7 +844,7 @@ function enterGlobe() {
 	window.requestAnimationFrame(loop);
 
 	if (!STATE.geometry) {
-		api('/api/globe?v=20').then(function (data) {
+		api('/api/globe?v=21').then(function (data) {
 			STATE.geometry = data;
 			GLOBE.shapes = data.countries || {};
 			GLOBE.provinces = data.provinces || {};
