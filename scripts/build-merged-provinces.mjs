@@ -447,6 +447,18 @@ function dissolve(groups, drawn = true) {
 }
 
 const threshold = areaOf(GLOBE_COUNTRIES.iran) * MIN_FRACTION;
+
+/** A ring below this is a speck in the sea at globe scale: it is dropped so the
+ *  map carries no islands nobody can see or tap. A part that would lose every
+ *  ring keeps its largest one, so no part disappears from the data. */
+const MIN_RING = 800;
+
+function keepGround(rings) {
+	const kept = rings.filter((ring) => ringArea(ring) >= MIN_RING);
+	if (kept.length || !rings.length) return kept;
+	return [rings.reduce((big, ring) => (ringArea(ring) > ringArea(big) ? ring : big))];
+}
+
 const result = {};
 const report = [];
 
@@ -510,7 +522,7 @@ for (const [countryId, provinces] of Object.entries(GLOBE_PROVINCES)) {
 	result[countryId] = groups
 		.map((group, index) => ({
 			name: group.names.length > 1 ? group.names[0] + ' +' + (group.names.length - 1) : group.names[0],
-			rings: outlines[index]
+			rings: keepGround(outlines[index])
 		}))
 		.filter((part) => part.rings.length);
 	report.push([countryId, provinces.length, result[countryId].length]);

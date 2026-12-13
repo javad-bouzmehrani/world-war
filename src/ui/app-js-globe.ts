@@ -676,53 +676,50 @@ function pointInRing(ring, x, y) {
 	return inside;
 }
 
+/** A ring laid on the screen, or null when all of it is behind the horizon. */
+function screenRing(ring) {
+	var screen = [];
+	var visible = false;
+	for (var i = 0; i < ring.length; i += 2) {
+		var point = project(ring[i], ring[i + 1]);
+		screen.push(point[0], point[1]);
+		if (point[2] > 0.1) visible = true;
+	}
+	return visible ? screen : null;
+}
+
 function hitTest(px, py) {
 	var shapes = GLOBE.shapes;
 	if (!shapes) return null;
-	var best = null;
 	for (var id in shapes) {
 		var rings = shapes[id];
 		for (var r = 0; r < rings.length; r++) {
-			var ring = rings[r];
-			var screen = [];
-			var visible = false;
-			for (var i = 0; i < ring.length; i += 2) {
-				var point = project(ring[i], ring[i + 1]);
-				screen.push(point[0], point[1]);
-				if (point[2] > 0.1) visible = true;
-			}
-			if (!visible) continue;
-			if (pointInRing(screen, px, py)) {
-				best = id;
-				break;
-			}
+			var screen = screenRing(rings[r]);
+			if (screen && pointInRing(screen, px, py)) return id;
 		}
-		if (best) break;
 	}
-	return best;
+	return null;
 }
 
-/** The part under the finger: which piece of ground, then which of its regions. */
+/** The part under the finger. The parts carry a finer outline than the shipped
+ *  country shapes, so they are tested first: a strip or a small piece the coarse
+ *  silhouette cuts off is still the part you are touching, not empty sea. */
 function pickProvince(px, py) {
-	var id = hitTest(px, py);
-	if (!id) return null;
-	var list = GLOBE.provinceRings ? GLOBE.provinceRings[id] : null;
-	if (!list) return { country: id, index: 0 };
-	for (var p = 0; p < list.length; p++) {
-		var rings = list[p];
-		for (var r = 0; r < rings.length; r++) {
-			var ring = rings[r];
-			var screen = [];
-			var visible = false;
-			for (var i = 0; i < ring.length; i += 2) {
-				var point = project(ring[i], ring[i + 1]);
-				screen.push(point[0], point[1]);
-				if (point[2] > 0.1) visible = true;
+	var groups = GLOBE.provinceRings;
+	if (groups) {
+		for (var id in groups) {
+			var list = groups[id];
+			for (var p = 0; p < list.length; p++) {
+				var rings = list[p];
+				for (var r = 0; r < rings.length; r++) {
+					var screen = screenRing(rings[r]);
+					if (screen && pointInRing(screen, px, py)) return { country: id, index: p };
+				}
 			}
-			if (visible && pointInRing(screen, px, py)) return { country: id, index: p };
 		}
 	}
-	return { country: id, index: 0 };
+	var id2 = hitTest(px, py);
+	return id2 ? { country: id2, index: 0 } : null;
 }
 
 function selectProvince(countryId, index) {
@@ -844,7 +841,7 @@ function enterGlobe() {
 	window.requestAnimationFrame(loop);
 
 	if (!STATE.geometry) {
-		api('/api/globe?v=21').then(function (data) {
+		api('/api/globe?v=22').then(function (data) {
 			STATE.geometry = data;
 			GLOBE.shapes = data.countries || {};
 			GLOBE.provinces = data.provinces || {};
