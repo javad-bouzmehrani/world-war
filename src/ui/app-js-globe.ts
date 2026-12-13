@@ -31,6 +31,11 @@ var GLOBE = {
 	detail: null,
 	fills: {},
 	selected: null,
+	// The tapped spot in lon/lat, so the action circles ride on the ball itself.
+	anchor: null,
+	actions: null,
+	actionButtons: null,
+	actionAt: '',
 	glow: 0,
 	glowTarget: 0,
 	space: null,
@@ -610,6 +615,7 @@ function loop() {
 		GLOBE.dirty = true;
 	}
 	render();
+	placeActions();
 	// A phone that cannot paint this density while the ball turns gets one step down,
 	// measured over the first stretch of real turning and only ever lowered, so the
 	// picture never flickers between two densities.
@@ -722,13 +728,163 @@ function pickProvince(px, py) {
 	return id2 ? { country: id2, index: 0 } : null;
 }
 
-function selectProvince(countryId, index) {
+/**
+ * The four circles First Strike puts on a land you tap. They hang on the point of
+ * the ball the finger left, so turning the globe carries them with it and they
+ * slide over the horizon with the part they belong to.
+ */
+var ACTIONS = [
+	{ key: 'attack', label: 'حمله' },
+	{ key: 'defend', label: 'دفاع' },
+	{ key: 'expand', label: 'گسترش' },
+	{ key: 'research', label: 'تحقیق' }
+];
+
+/** Back from a spot on the screen to a point of the earth, or null off the ball. */
+function unproject(px, py) {
+	var scale = GLOBE.radius * GLOBE.zoom;
+	if (!scale) return null;
+	var x = (px - GLOBE.cx) / scale;
+	var y = (GLOBE.cy - py) / scale;
+	var flat = x * x + y * y;
+	if (flat > 1) return null;
+	var z = Math.sqrt(1 - flat);
+	var phi0 = GLOBE.pitch * DEG;
+	var sinPhi = z * Math.sin(phi0) + y * Math.cos(phi0);
+	if (sinPhi > 1) sinPhi = 1;
+	if (sinPhi < -1) sinPhi = -1;
+	var lam = Math.atan2(x, z * Math.cos(phi0) - y * Math.sin(phi0));
+	return [GLOBE.yaw + lam / DEG, Math.asin(sinPhi) / DEG];
+}
+
+/** One size for the circles and one reach for the fan, both tighter on a phone. */
+function layoutActions() {
+	var box = GLOBE.actions;
+	var buttons = GLOBE.actionButtons;
+	if (!box || !buttons) return;
+	var small = Math.min(GLOBE.w || 0, GLOBE.h || 0) || 390;
+	var size = Math.max(42, Math.min(56, Math.round(small * 0.075)));
+	var reach = Math.max(64, Math.min(96, Math.round(small * 0.17)));
+	box.style.setProperty('--action-size', size + 'px');
+	for (var i = 0; i < ACTIONS.length; i++) {
+		var angle = (156 - i * 44) * DEG;
+		buttons[ACTIONS[i].key].style.transform =
+			'translate(' + (Math.cos(angle) * reach).toFixed(1) + 'px,' + (-Math.sin(angle) * reach).toFixed(1) + 'px)';
+	}
+}
+
+function buildActions() {
+	if (GLOBE.actionButtons || !GLOBE.actions) return;
+	var buttons = {};
+	for (var i = 0; i < ACTIONS.length; i++) {
+		var spec = ACTIONS[i];
+		var button = document.createElement('button');
+		button.type = 'button';
+		button.className = 'action' + (spec.key === 'expand' ? ' action--primary' : ' is-soon');
+		button.textContent = spec.label;
+		button.dataset.action = spec.key;
+		button.setAttribute('aria-label', spec.label);
+		if (spec.key === 'expand') {
+			button.title = 'گسترش به این سرزمین';
+		} else {
+			button.title = 'هنوز فعال نیست';
+		}
+		buttons[spec.key] = button;
+		GLOBE.actions.appendChild(button);
+	}
+	GLOBE.actionButtons = buttons;
+	for (var key in buttons) {
+		buttons[key].addEventListener('click', function (event) {
+			event.stopPropagation();
+			pressAction(this.getAttribute('aria-label'), this.dataset.action);
+		});
+	}
+	layoutActions();
+}
+
+/** The circles are live only while the part they belong to is on the near side. */
+function placeActions() {
+	var box = GLOBE.actions;
+	if (!box || !GLOBE.anchor) return;
+	var point = project(GLOBE.anchor[0], GLOBE.anchor[1]);
+	var front = point[2] > 0.14;
+	if (!front) {
+		if (!box.hidden) box.hidden = true;
+		GLOBE.actionAt = '';
+		return;
+	}
+	if (box.hidden) box.hidden = false;
+	var at = point[0].toFixed(1) + ',' + point[1].toFixed(1);
+	if (at === GLOBE.actionAt) return;
+	GLOBE.actionAt = at;
+	box.style.transform = 'translate(' + point[0].toFixed(1) + 'px,' + point[1].toFixed(1) + 'px)';
+}
+
+function showActions(countryId, index, point) {
+	buildActions();
+	if (!GLOBE.actions) return;
+	var spot = point ? unproject(point[0], point[1]) : null;
+	if (!spot) {
+		var centres = GLOBE.provinceCenters && GLOBE.provinceCenters[countryId];
+		spot = centres && centres[index] ? centres[index] : null;
+	}
+	GLOBE.anchor = spot;
+	GLOBE.actionAt = '';
+	refreshActionState();
+	placeActions();
+}
+
+/** Only "expand" has a rule behind it: the country is still free to be taken. */
+function refreshActionState() {
+	var buttons = GLOBE.actionButtons;
+	var chosen = GLOBE.selected;
+	if (!buttons || !chosen) return;
+	var country = STATE.byId[chosen.country];
+	var free = !!country && !country.ownerId;
+	buttons.expand.disabled = !free;
+	buttons.expand.title = free ? 'گسترش به این سرزمین' : country ? 'این سرزمین مالک دارد' : 'این سرزمین را نمی‌توان گرفت';
+}
+
+function pressAction(label, key) {
+	var chosen = GLOBE.selected;
+	if (!chosen) return;
+	if (key !== 'expand') {
+		toast('«' + label + '» هنوز فعال نیست');
+		return;
+	}
+	var country = STATE.byId[chosen.country];
+	if (!country) {
+		toast('این سرزمین را نمی‌توان گرفت');
+		return;
+	}
+	if (country.ownerId) {
+		toast('این سرزمین مالک دارد');
+		return;
+	}
+	var button = GLOBE.actionButtons.expand;
+	button.disabled = true;
+	api('/api/world/claim', { method: 'POST', body: { countryId: chosen.country } })
+		.then(function () {
+			toast('گسترش انجام شد');
+			return loadWorld();
+		})
+		.then(refreshActionState)
+		.catch(function (error) {
+			toast(message(error));
+			refreshActionState();
+		});
+}
+
+function selectProvince(countryId, index, point) {
 	if (!countryId) {
 		GLOBE.selected = null;
 		GLOBE.glowTarget = 0;
+		GLOBE.anchor = null;
+		if (GLOBE.actions) GLOBE.actions.hidden = true;
 	} else {
 		GLOBE.selected = { country: countryId, index: index };
 		GLOBE.glowTarget = 1;
+		showActions(countryId, index, point);
 	}
 	GLOBE.dirty = true;
 }
@@ -812,8 +968,9 @@ function bindGlobeInput() {
 				GLOBE.spinX = 0;
 				GLOBE.spinY = 0;
 				var rect = canvas.getBoundingClientRect();
-				var at = pickProvince(event.clientX - rect.left, event.clientY - rect.top);
-				selectProvince(at ? at.country : null, at ? at.index : 0);
+				var spot = [event.clientX - rect.left, event.clientY - rect.top];
+				var at = pickProvince(spot[0], spot[1]);
+				selectProvince(at ? at.country : null, at ? at.index : 0, at ? spot : null);
 			}
 			GLOBE.turned = false;
 			dragging = false;
@@ -836,6 +993,7 @@ function enterGlobe() {
 		GLOBE.canvas = el('globe');
 		GLOBE.ctx = GLOBE.canvas.getContext('2d');
 	}
+	GLOBE.actions = el('actions');
 	fitCanvas();
 	bindGlobeInput();
 	window.requestAnimationFrame(loop);
@@ -880,9 +1038,14 @@ function enterGlobe() {
 
 window.addEventListener('resize', function () {
 	fitCanvas();
+	layoutActions();
 });
 
 window.addEventListener('orientationchange', function () {
-	setTimeout(fitCanvas, 200);
+	setTimeout(function () {
+		fitCanvas();
+		layoutActions();
+		placeActions();
+	}, 200);
 });
 `;

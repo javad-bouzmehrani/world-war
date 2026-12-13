@@ -72,6 +72,8 @@ ${FONT_PRELOAD}
 	<main class="world" id="world" hidden>
 		<canvas id="globe" class="globe" aria-label="کره‌ی زمین"></canvas>
 
+		<div class="actions" id="actions" hidden></div>
+
 		<header class="hud hud--top">
 			<div class="hud__brand">
 				<span class="hud__mark" aria-hidden="true">◍</span>
