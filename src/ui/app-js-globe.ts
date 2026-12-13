@@ -404,15 +404,19 @@ function drawCountries(ctx) {
 		// whole disc: that is what turned the entire ball one country's colour as it
 		// rotated away.
 		var outline = detail && detail.length ? detail : shapes[id];
-		if (centers && list && list.length > 1) {
-			var nearParts = [];
+		if (centers && list && list.length) {
+			// Each entry of list is one part and holds that part's rings, so the rings
+			// of the parts facing the viewer are gathered into one flat list for the
+			// fill. A part behind the horizon is left out: the projection flattens it
+			// onto the rim, and filling it spans the whole disc.
+			var nearRings = [];
 			for (var i = 0; i < list.length; i++) {
-				if (provinceFacing(centers[i])) nearParts.push(list[i]);
+				if (!provinceFacing(centers[i])) continue;
+				var partRings = list[i];
+				for (var k = 0; k < partRings.length; k++) nearRings.push(partRings[k]);
 			}
-			// Nothing facing the viewer means the country is round the back: painting
-			// it anyway is how the far-side rings flooded the disc.
-			if (!nearParts.length) continue;
-			outline = nearParts;
+			if (!nearRings.length) continue;
+			outline = nearRings;
 		}
 		if (!shapesNear(outline)) continue;
 		pathRings(ctx, outline);
