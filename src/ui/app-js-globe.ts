@@ -121,7 +121,7 @@ function colourOf(country) {
 	// At this low saturation the hue only tells neighbours apart.
 	var hue = hueOf(country.ownerId);
 	if (hue >= 235 && hue <= 310) hue = 130 + ((hue - 235) % 40);
-	return 'hsl(' + hue + ' 17% 35%)';
+	return 'hsl(' + hue + ' 28% 38%)';
 }
 
 function refreshGlobeColours() {
@@ -165,13 +165,16 @@ function projectRing(ring) {
 	var hit = ringCache.get(ring);
 	if (hit) return hit;
 	var out = new Array(ring.length);
+	var near = false;
 	for (var i = 0; i < ring.length; i += 2) {
 		var point = project(ring[i], ring[i + 1]);
 		out[i] = point[0];
 		out[i + 1] = point[1];
+		if (!near && point[2] > HORIZON + 0.001) near = true;
 	}
-	ringCache.set(ring, out);
-	return out;
+	var entry = { p: out, near: near };
+	ringCache.set(ring, entry);
+	return entry;
 }
 
 /** True when a spot on the ball is on the near side, so its outline is worth drawing. */
@@ -328,7 +331,7 @@ function appendRings(ctx, rings) {
 	// jump this big starts a new piece instead.
 	var jump = (GLOBE.radius * GLOBE.zoom * 0.5) ** 2;
 	for (var r = 0; r < rings.length; r++) {
-		var ring = projectRing(rings[r]);
+		var ring = projectRing(rings[r]).p;
 		var lastX = 0;
 		var lastY = 0;
 		var has = false;
@@ -350,12 +353,18 @@ function appendRings(ctx, rings) {
 	}
 }
 
+/** True when any ring of this shape is on the near side and so worth painting. */
+function shapesNear(rings) {
+	for (var i = 0; i < rings.length; i++) if (projectRing(rings[i]).near) return true;
+	return false;
+}
+
 /** Open polylines, so a border stops where it leaves the coast instead of closing. */
 function pathLines(ctx, lines) {
 	ctx.beginPath();
 	var jump = (GLOBE.radius * GLOBE.zoom * 0.5) ** 2;
 	for (var l = 0; l < lines.length; l++) {
-		var line = projectRing(lines[l]);
+		var line = projectRing(lines[l]).p;
 		var lastX = 0;
 		var lastY = 0;
 		var has = false;
@@ -388,7 +397,24 @@ function drawCountries(ctx) {
 		// outline, so the land is painted from them: otherwise the coarse
 		// silhouette shows past the fine lines and the divisions look wrong.
 		var detail = GLOBE.detail && GLOBE.detail[id];
+		var list = groups && groups[id];
+		var centers = GLOBE.provinceCenters && GLOBE.provinceCenters[id];
+		// Only the parts facing the viewer are painted. A ring behind the horizon is
+		// flattened onto the rim by the projection, and filling such a ring spans the
+		// whole disc: that is what turned the entire ball one country's colour as it
+		// rotated away.
 		var outline = detail && detail.length ? detail : shapes[id];
+		if (centers && list && list.length > 1) {
+			var nearParts = [];
+			for (var i = 0; i < list.length; i++) {
+				if (provinceFacing(centers[i])) nearParts.push(list[i]);
+			}
+			// Nothing facing the viewer means the country is round the back: painting
+			// it anyway is how the far-side rings flooded the disc.
+			if (!nearParts.length) continue;
+			outline = nearParts;
+		}
+		if (!shapesNear(outline)) continue;
 		pathRings(ctx, outline);
 		ctx.fillStyle = fill;
 		ctx.fill('nonzero');
@@ -398,8 +424,6 @@ function drawCountries(ctx) {
 		ctx.lineWidth = 1;
 		ctx.stroke();
 		coasts.push(outline);
-		var list = groups && groups[id];
-		var centers = GLOBE.provinceCenters && GLOBE.provinceCenters[id];
 		if (list && list.length > 1) {
 			// Every province is closed all the way round in a thin white line: it runs
 			// along the coast and back over the border, so each one reads as a whole
@@ -448,7 +472,7 @@ function partSpan(rings) {
 	var maxX = -Infinity;
 	var maxY = -Infinity;
 	for (var r = 0; r < rings.length; r++) {
-		var ring = projectRing(rings[r]);
+		var ring = projectRing(rings[r]).p;
 		for (var i = 0; i < ring.length; i += 2) {
 			if (ring[i] < minX) minX = ring[i];
 			if (ring[i] > maxX) maxX = ring[i];
