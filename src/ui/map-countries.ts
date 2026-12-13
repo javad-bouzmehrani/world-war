@@ -7,8 +7,8 @@
 import { GLOBE_COUNTRIES, type GlobeRings } from './globe-data';
 import { PALESTINE_RINGS } from './palestine-data';
 
-/** Outlines that no longer stand alone: their area is part of Palestine now. */
-const FOLDED = new Set(['israel', 'iraq']);
+/** Outlines that no longer stand alone: their land is drawn with a neighbour. */
+const FOLDED = new Set(['israel', 'iraq', 'qatar']);
 
 export const MAP_COUNTRIES: Readonly<Record<string, GlobeRings>> = {
 	...Object.fromEntries(Object.entries(GLOBE_COUNTRIES).filter(([id]) => !FOLDED.has(id))),

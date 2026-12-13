@@ -451,7 +451,7 @@ const threshold = areaOf(GLOBE_COUNTRIES.iran) * MIN_FRACTION;
 /** A ring below this is a speck in the sea at globe scale: it is dropped so the
  *  map carries no islands nobody can see or tap. A part that would lose every
  *  ring keeps its largest one, so no part disappears from the data. */
-const MIN_RING = 800;
+const MIN_RING = 2500;
 
 function keepGround(rings) {
 	const kept = rings.filter((ring) => ringArea(ring) >= MIN_RING);
@@ -537,6 +537,40 @@ for (const [countryId, provinces] of Object.entries(GLOBE_PROVINCES)) {
 	const outlines = dissolve([{ names: ['palestine'], rings, area: areaOf(rings) }], false);
 	result.palestine = [{ name: 'palestine', rings: outlines[0] }].filter((part) => part.rings.length);
 	report.push(['palestine', rings.length, result.palestine.length]);
+}
+
+// Land nobody can take, sitting alone at the head of the Gulf, reads as a stray
+// dot: it joins the part beside it, so that coast is one colour and one tap.
+const ABSORB = { qatar: 'saudi-arabia' };
+
+const centreOf = (ring) => {
+	let x = 0;
+	let y = 0;
+	for (let i = 0; i < ring.length; i += 2) {
+		x += ring[i];
+		y += ring[i + 1];
+	}
+	return [x / (ring.length / 2), y / (ring.length / 2)];
+};
+
+for (const [from, to] of Object.entries(ABSORB)) {
+	const parts = result[from];
+	const target = result[to];
+	if (!parts || !target || !parts.length) continue;
+	const at = centreOf(parts.reduce((a, b) => (areaOf(b.rings) > areaOf(a.rings) ? b : a)).rings[0]);
+	let best = target[0];
+	let bestGap = Infinity;
+	for (const part of target) {
+		const here = centreOf(part.rings[0]);
+		const gap = Math.hypot(here[0] - at[0], here[1] - at[1]);
+		if (gap < bestGap) {
+			bestGap = gap;
+			best = part;
+		}
+	}
+	for (const part of parts) best.rings = best.rings.concat(part.rings);
+	console.log(`${from} folded into ${to}: ${parts.length} part(s) -> ${best.name}`);
+	delete result[from];
 }
 
 const body = Object.entries(result)
