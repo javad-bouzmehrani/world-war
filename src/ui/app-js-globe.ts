@@ -28,6 +28,7 @@ var GLOBE = {
 	provinceLines: null,
 	provinceSeams: null,
 	provinceCenters: null,
+	detail: null,
 	fills: {},
 	selected: null,
 	glow: 0,
@@ -350,7 +351,12 @@ function drawCountries(ctx) {
 	for (var id in shapes) {
 		var country = STATE.byId[id];
 		var fill = GLOBE.fills[id] || colourOf(country);
-		pathRings(ctx, shapes[id]);
+		// The provinces carry a far finer coastline than the shipped country
+		// outline, so the land is painted from them: otherwise the coarse
+		// silhouette shows past the fine lines and the divisions look wrong.
+		var detail = GLOBE.detail && GLOBE.detail[id];
+		var outline = detail && detail.length ? detail : shapes[id];
+		pathRings(ctx, outline);
 		ctx.fillStyle = fill;
 		ctx.fill('nonzero');
 		// Painting the seam in the same colour keeps the hundreds of rings that
@@ -385,11 +391,11 @@ function drawCountries(ctx) {
 		// edge is what makes the borders read on a dark ball, the way the game's do.
 		ctx.lineJoin = 'round';
 		ctx.lineCap = 'round';
-		pathRings(ctx, shapes[id]);
+		pathRings(ctx, outline);
 		ctx.strokeStyle = LAND_GLOW;
 		ctx.lineWidth = 3.4;
 		ctx.stroke();
-		pathRings(ctx, shapes[id]);
+		pathRings(ctx, outline);
 		ctx.strokeStyle = LAND_LINE;
 		ctx.lineWidth = 0.95;
 		ctx.stroke();
@@ -768,6 +774,15 @@ function enterGlobe() {
 				GLOBE.provinceLines[id] = GLOBE.provinces[id].map(function (province) {
 					return (province.lines || []).map(decodeRing);
 				});
+			}
+			GLOBE.detail = {};
+			for (var flat in GLOBE.provinceRings) {
+				var combined = [];
+				var parts = GLOBE.provinceRings[flat];
+				for (var piece = 0; piece < parts.length; piece++) {
+					for (var ring = 0; ring < parts[piece].length; ring++) combined.push(parts[piece][ring]);
+				}
+				GLOBE.detail[flat] = combined;
 			}
 			for (var country in data.seams || {}) {
 				GLOBE.provinceSeams[country] = data.seams[country].map(decodeRing);
