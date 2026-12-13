@@ -47,7 +47,6 @@ var HORIZON = 0.02;
 var ZOOM_MIN = 1;
 var ZOOM_MAX = 4.2;
 var PART_LINE = 'rgba(255,255,255,0.56)';
-var PART_GLOW = 'rgba(186,232,255,0.10)';
 var LAND_LINE = 'rgba(248,253,255,0.62)';
 var LAND_GLOW = 'rgba(150,210,255,0.15)';
 var SPIN_DAMP = 0.94;
@@ -116,8 +115,12 @@ function hueOf(text) {
 function colourOf(country) {
 	if (!country) return 'hsl(210 13% 19%)';
 	if (!country.ownerId) return 'hsl(210 20% 26%)';
+	// Owner colours come from a hash, which lands in the violet band often enough
+	// that a large country floods the whole ball with purple as it turns into view
+	// (Canada hashes to 270). Those hues are shifted out into green and teal.
 	var hue = hueOf(country.ownerId);
-	return 'hsl(' + hue + ' 62% 46%)';
+	if (hue >= 235 && hue <= 310) hue = 130 + ((hue - 235) % 40);
+	return 'hsl(' + hue + ' 48% 40%)';
 }
 
 function refreshGlobeColours() {
@@ -183,7 +186,7 @@ function fitCanvas() {
 	var canvas = GLOBE.canvas;
 	if (!canvas) return;
 	var rect = canvas.getBoundingClientRect();
-	var dpr = Math.min(1.25, window.devicePixelRatio || 1);
+	var dpr = Math.min(1, window.devicePixelRatio || 1);
 	GLOBE.dpr = dpr;
 	GLOBE.w = Math.max(1, Math.round(rect.width));
 	GLOBE.h = Math.max(1, Math.round(rect.height));
@@ -376,6 +379,7 @@ function drawCountries(ctx) {
 	var shapes = GLOBE.shapes;
 	if (!shapes) return;
 	var groups = GLOBE.provinceRings;
+	var coasts = [];
 	for (var id in shapes) {
 		var country = STATE.byId[id];
 		var fill = GLOBE.fills[id] || colourOf(country);
@@ -392,6 +396,7 @@ function drawCountries(ctx) {
 		ctx.strokeStyle = fill;
 		ctx.lineWidth = 1;
 		ctx.stroke();
+		coasts.push(outline);
 		var list = groups && groups[id];
 		var centers = GLOBE.provinceCenters && GLOBE.provinceCenters[id];
 		if (list && list.length > 1) {
@@ -399,8 +404,7 @@ function drawCountries(ctx) {
 			// along the coast and back over the border, so each one reads as a whole
 			// shape. Neighbours share that line, so their rims meet instead of leaving a
 			// gap. All of a country's provinces go into one path with a single stroke
-			// each: at 1,437 provinces a path per province would cost too much a frame,
-			// and the ones on the far side of the ball are left out of it altogether.
+			// each, and the ones on the far side of the ball are left out of it.
 			ctx.lineJoin = 'round';
 			ctx.lineCap = 'round';
 			ctx.beginPath();
@@ -408,33 +412,29 @@ function drawCountries(ctx) {
 				if (centers && !provinceFacing(centers[part])) continue;
 				appendRings(ctx, list[part]);
 			}
-			if (!GLOBE.moving) {
-				ctx.strokeStyle = PART_GLOW;
-				ctx.lineWidth = 3;
-				ctx.stroke();
-			}
 			ctx.strokeStyle = PART_LINE;
 			ctx.lineWidth = 1.15;
 			ctx.stroke();
 		}
-		// The coast of every country is a white line with a soft glow under it: that
-		// edge is what makes the borders read on a dark ball, the way the game's do.
-		// The wide glow pass is skipped while the ball turns, where it costs the most
-		// and is least seen; it lands with the frame that settles the turn.
-		ctx.lineJoin = 'round';
-		ctx.lineCap = 'round';
-		if (!GLOBE.moving) {
-			pathRings(ctx, outline);
-			ctx.strokeStyle = LAND_GLOW;
-			ctx.lineWidth = 3.4;
-			ctx.stroke();
-		}
-		pathRings(ctx, outline);
-		ctx.strokeStyle = LAND_LINE;
-		ctx.lineWidth = 0.95;
+	}
+	drawCoasts(ctx, coasts);
+	drawSelection(ctx);
+}
+
+/** The coast of the whole world in one path: one stroke instead of forty. */
+function drawCoasts(ctx, coasts) {
+	ctx.lineJoin = 'round';
+	ctx.lineCap = 'round';
+	ctx.beginPath();
+	for (var i = 0; i < coasts.length; i++) appendRings(ctx, coasts[i]);
+	if (!GLOBE.moving) {
+		ctx.strokeStyle = LAND_GLOW;
+		ctx.lineWidth = 3.4;
 		ctx.stroke();
 	}
-	drawSelection(ctx);
+	ctx.strokeStyle = LAND_LINE;
+	ctx.lineWidth = 0.95;
+	ctx.stroke();
 }
 
 /**
@@ -535,7 +535,7 @@ function render() {
 	ctx.arc(GLOBE.cx, GLOBE.cy, r, 0, Math.PI * 2);
 	ctx.clip();
 	drawCountries(ctx);
-	if (!GLOBE.moving) drawShade(ctx);
+	drawShade(ctx);
 	ctx.restore();
 
 	drawLimb(ctx);
@@ -796,7 +796,7 @@ function enterGlobe() {
 	window.requestAnimationFrame(loop);
 
 	if (!STATE.geometry) {
-		api('/api/globe?v=19').then(function (data) {
+		api('/api/globe?v=20').then(function (data) {
 			STATE.geometry = data;
 			GLOBE.shapes = data.countries || {};
 			GLOBE.provinces = data.provinces || {};

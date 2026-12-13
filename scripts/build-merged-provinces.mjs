@@ -433,7 +433,7 @@ function dissolve(groups) {
 				// more points than the draw needs: thinning them against the wave,
 				// not against the straight line underneath, keeps the shape and
 				// drops most of the cost of every frame.
-				const out = simplify(wobble(ring, cell), Math.max(cell * 0.8, 0.012));
+				const out = simplify(wobble(ring, cell), Math.max(cell * 1.2, 0.022));
 				for (let i = 0; i < out.length; i += 2) if (out[i] > 180) out[i] -= 360;
 				return out;
 			});
