@@ -115,19 +115,26 @@ function wobble(ring, cell) {
 		const y = pts[i + 1];
 		const nx = pts[j];
 		const ny = pts[j + 1];
-		points.push([x, y]);
-		const cuts = Math.min(60, Math.floor(Math.hypot(nx - x, ny - y) / step));
+		const len = Math.hypot(nx - x, ny - y);
+		// A long straight run is where a hand-drawn border would bow out, so the
+		// push grows towards the middle of it and comes back to nothing at the
+		// ends, where neighbouring parts meet.
+		const bow = Math.min(1.3, Math.max(0, (len - spread * 2) / (spread * 4)));
+		points.push([x, y, 1]);
+		const cuts = Math.min(60, Math.floor(len / step));
 		for (let k = 1; k <= cuts; k++) {
-			points.push([x + ((nx - x) * k) / (cuts + 1), y + ((ny - y) * k) / (cuts + 1)]);
+			const t = k / (cuts + 1);
+			points.push([x + (nx - x) * t, y + (ny - y) * t, 1 + bow * Math.sin(Math.PI * t)]);
 		}
 	}
 	const out = [];
-	for (const [x, y] of points) {
+	for (const [x, y, scale] of points) {
+		const push = reach * Math.min(2.1, scale);
 		const dx =
-			(noiseAt(x / spread, y / spread, 1) - 0.5) * 2 * reach +
+			(noiseAt(x / spread, y / spread, 1) - 0.5) * 2 * push +
 			(noiseAt(x / narrow, y / narrow, 3) - 0.5) * 2 * fine;
 		const dy =
-			(noiseAt(x / spread, y / spread, 2) - 0.5) * 2 * reach +
+			(noiseAt(x / spread, y / spread, 2) - 0.5) * 2 * push +
 			(noiseAt(x / narrow, y / narrow, 4) - 0.5) * 2 * fine;
 		out.push(x + dx, y + dy);
 	}
