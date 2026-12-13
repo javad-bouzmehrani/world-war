@@ -72,6 +72,69 @@ function gap(ringsA, ringsB) {
 	return best;
 }
 
+/** smooth value noise, so a border shared by two parts gets the same wobble */
+function noiseAt(x, y, seed) {
+	const ix = Math.floor(x);
+	const iy = Math.floor(y);
+	const fx = x - ix;
+	const fy = y - iy;
+	const sx = fx * fx * (3 - 2 * fx);
+	const sy = fy * fy * (3 - 2 * fy);
+	const hash = (cx, cy) => {
+		let h = cx * 374761393 + cy * 668265263 + seed * 144665;
+		h = (h ^ (h >> 13)) * 1274126177;
+		return ((h ^ (h >> 16)) & 0x7fffffff) / 0x7fffffff;
+	};
+	const a = hash(ix, iy);
+	const b = hash(ix + 1, iy);
+	const c = hash(ix, iy + 1);
+	const d = hash(ix + 1, iy + 1);
+	return (a * (1 - sx) + b * sx) * (1 - sy) + (c * (1 - sx) + d * sx) * sy;
+}
+
+/**
+ * Real provinces meet along long straight runs, which read as a grid once
+ * merged. Split those runs and push every vertex by a smooth field that depends
+ * on position only, so two parts sharing a border get the same push and the
+ * border stays a single line.
+ */
+function wobble(ring, cell) {
+	let pts = ring;
+	if (pts.length >= 4 && pts[0] === pts[pts.length - 2] && pts[1] === pts[pts.length - 1]) {
+		pts = pts.slice(0, pts.length - 2);
+	}
+	const step = Math.max(cell * 5, 0.3);
+	const reach = Math.max(cell * 6, 0.16);
+	const spread = Math.max(cell * 26, 1.9);
+	const fine = reach * 0.35;
+	const narrow = spread * 0.3;
+	const points = [];
+	for (let i = 0; i < pts.length; i += 2) {
+		const j = (i + 2) % pts.length;
+		const x = pts[i];
+		const y = pts[i + 1];
+		const nx = pts[j];
+		const ny = pts[j + 1];
+		points.push([x, y]);
+		const cuts = Math.min(60, Math.floor(Math.hypot(nx - x, ny - y) / step));
+		for (let k = 1; k <= cuts; k++) {
+			points.push([x + ((nx - x) * k) / (cuts + 1), y + ((ny - y) * k) / (cuts + 1)]);
+		}
+	}
+	const out = [];
+	for (const [x, y] of points) {
+		const dx =
+			(noiseAt(x / spread, y / spread, 1) - 0.5) * 2 * reach +
+			(noiseAt(x / narrow, y / narrow, 3) - 0.5) * 2 * fine;
+		const dy =
+			(noiseAt(x / spread, y / spread, 2) - 0.5) * 2 * reach +
+			(noiseAt(x / narrow, y / narrow, 4) - 0.5) * 2 * fine;
+		out.push(x + dx, y + dy);
+	}
+	out.push(out[0], out[1]);
+	return out;
+}
+
 /** Douglas-Peucker over one open length of a ring, endpoints already kept. */
 function thin(points, keep, first, last, tol) {
 	const stack = [[first, last]];
@@ -359,7 +422,7 @@ function dissolve(groups) {
 		return list
 			.filter((ring, index) => index === biggest || areas[index] >= floor)
 			.map((ring) => {
-				const out = ring.slice();
+				const out = wobble(ring, cell);
 				for (let i = 0; i < out.length; i += 2) if (out[i] > 180) out[i] -= 360;
 				return out;
 			});
