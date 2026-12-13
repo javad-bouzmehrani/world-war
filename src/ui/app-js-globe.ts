@@ -40,6 +40,20 @@ var ZOOM_MIN = 1;
 var ZOOM_MAX = 5;
 var PART_LINE = 'rgba(228,242,255,0.34)';
 
+/**
+ * The rim of a tapped part, widest and faintest first: width in pixels, then the
+ * share of white laid on in that pass. Added up with the lighter blend, five thin
+ * rings make one soft glow, brightest at the edge and fading into the ground.
+ */
+var HALO = [
+	[17, 0.03],
+	[11, 0.055],
+	[7, 0.1],
+	[4.4, 0.18],
+	[2.6, 0.36],
+	[1.4, 0.9]
+];
+
 var ALPHA64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-';
 
 function decodeRing(encoded) {
@@ -215,10 +229,32 @@ function drawCountries(ctx) {
 }
 
 /**
- * The tapped part, marked with a soft white rim and nothing else: no fill change,
- * no colour shift. The rim is drawn along the part's own boundary and glows like
- * phosphor, fading in and out with the glow value so a tap reads as a quiet
- * acknowledgement rather than a highlight.
+ * The chosen part's size on screen, its narrow side: a small or skinny part gets a
+ * tighter rim so the glow frames it instead of swallowing it.
+ */
+function partSpan(rings) {
+	var minX = Infinity;
+	var minY = Infinity;
+	var maxX = -Infinity;
+	var maxY = -Infinity;
+	for (var r = 0; r < rings.length; r++) {
+		var ring = rings[r];
+		for (var i = 0; i < ring.length; i += 2) {
+			var point = project(ring[i], ring[i + 1]);
+			if (point[0] < minX) minX = point[0];
+			if (point[0] > maxX) maxX = point[0];
+			if (point[1] < minY) minY = point[1];
+			if (point[1] > maxY) maxY = point[1];
+		}
+	}
+	return Math.min(maxX - minX, maxY - minY);
+}
+
+/**
+ * The tapped part, marked with a soft white rim and nothing else: no colour shift, so
+ * the map still reads as the map. The rim is drawn in layers of white — widest and
+ * faintest first, then a burning core — under wide shadows, so a tap leaves the part
+ * outlined in phosphor that soaks into the ground beside it.
  */
 function drawSelection(ctx) {
 	var chosen = GLOBE.selected;
@@ -227,31 +263,44 @@ function drawSelection(ctx) {
 	var rings = list && list[chosen.index];
 	if (!rings) return;
 	var glow = GLOBE.glow;
+	var fit = Math.max(0.3, Math.min(1, (partSpan(rings) * 0.24) / 17));
 	var seams = GLOBE.provinceLines && GLOBE.provinceLines[chosen.country];
 	var edges = seams && seams[chosen.index];
-	pathRings(ctx, rings);
 	ctx.save();
 	ctx.lineJoin = 'round';
-	ctx.fillStyle = 'rgba(255,255,255,' + 0.04 * glow + ')';
+	ctx.lineCap = 'round';
+	pathRings(ctx, rings);
+	ctx.fillStyle = 'rgba(240,252,255,' + 0.06 * glow + ')';
 	ctx.fill('nonzero');
-	ctx.lineWidth = 1;
-	ctx.strokeStyle = 'rgba(214,246,255,' + 0.3 * glow + ')';
-	ctx.stroke();
-	ctx.shadowColor = 'rgba(214,246,255,' + 0.85 * glow + ')';
-	ctx.shadowBlur = 18 * glow;
-	ctx.lineWidth = 1.8;
-	ctx.strokeStyle = 'rgba(247,255,255,' + 0.95 * glow + ')';
-	if (edges && edges.length) {
-		pathLines(ctx, edges);
-		ctx.stroke();
-		ctx.strokeStyle = 'rgba(247,255,255,' + 0.35 * glow + ')';
-		pathRings(ctx, rings);
-		ctx.stroke();
-	} else {
+	ctx.globalCompositeOperation = 'lighter';
+	for (var layer = 0; layer < HALO.length; layer++) {
+		var width = HALO[layer][0] * fit;
+		var alpha = HALO[layer][1];
+		ctx.shadowColor = 'rgba(214,246,255,' + 0.6 * glow * (alpha + 0.3) + ')';
+		ctx.shadowBlur = (6 + width * 3) * glow;
+		ctx.lineWidth = width;
+		ctx.strokeStyle = 'rgba(238,253,255,' + alpha * glow + ')';
 		pathRings(ctx, rings);
 		ctx.stroke();
 	}
 	ctx.restore();
+	if (edges && edges.length) {
+		var edgeGlow = [0.12, 0.3, 0.8];
+		var edgeWidth = [5, 2.4, 1.1];
+		ctx.save();
+		ctx.lineJoin = 'round';
+		ctx.lineCap = 'round';
+		ctx.globalCompositeOperation = 'lighter';
+		for (var edge = 0; edge < 3; edge++) {
+			ctx.shadowColor = 'rgba(224,250,255,' + 0.6 * glow + ')';
+			ctx.shadowBlur = (6 + edgeWidth[edge] * 2.6) * glow;
+			ctx.lineWidth = edgeWidth[edge];
+			ctx.strokeStyle = 'rgba(246,255,255,' + edgeGlow[edge] * glow + ')';
+			pathLines(ctx, edges);
+			ctx.stroke();
+		}
+		ctx.restore();
+	}
 }
 
 function render() {
@@ -481,7 +530,7 @@ function enterGlobe() {
 	window.requestAnimationFrame(loop);
 
 	if (!STATE.geometry) {
-		api('/api/globe?v=10').then(function (data) {
+		api('/api/globe?v=11').then(function (data) {
 			STATE.geometry = data;
 			GLOBE.shapes = data.countries || {};
 			GLOBE.provinces = data.provinces || {};

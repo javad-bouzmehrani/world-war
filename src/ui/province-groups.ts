@@ -219,28 +219,6 @@ function landSpan(
 	return best;
 }
 
-/** True when the point lies on the land of any of these outlines, in plain degrees. */
-function onLand(rings: readonly Ring[], point: Point): boolean {
-	for (const ring of rings) {
-		const poly = ringPoints(ring);
-		let inside = false;
-		for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-			const xi = poly[i][0];
-			const yi = poly[i][1];
-			const xj = poly[j][0];
-			const yj = poly[j][1];
-			if (
-				yi > point[1] !== yj > point[1] &&
-				point[0] < ((xj - xi) * (point[1] - yi)) / (yj - yi) + xi
-			) {
-				inside = !inside;
-			}
-		}
-		if (inside) return true;
-	}
-	return false;
-}
-
 /**
  * The border written for one cut, read into a frame: a line that leaves the coast
  * at `from`, crosses the country and comes back at `to`. The line itself is the
@@ -577,28 +555,6 @@ function landStretches(
 }
 
 /**
- * The part a cut belongs to: the first land the border walks over, starting at its
- * middle and stepping outwards. An island country's border can start over open
- * water, and its middle is then no use; the land it does cross is what it divides.
- */
-function anchorPart(cut: Cut, parts: readonly (readonly Ring[])[]): number {
-	const steps = 24;
-	const order: number[] = [0];
-	for (let step = 1; step <= steps; step++) order.push(-step, step);
-	for (const step of order) {
-		const t = 0.5 + step / (steps * 2);
-		if (t <= 0 || t >= 1) continue;
-		const point: Point = [
-			cut.from[0] + (cut.to[0] - cut.from[0]) * t,
-			cut.from[1] + (cut.to[1] - cut.from[1]) * t
-		];
-		const index = parts.findIndex((piece) => onLand(piece, point));
-		if (index >= 0) return index;
-	}
-	return -1;
-}
-
-/**
  * Cuts one part in two along a border written by hand. Islands and small add-ons go
  * whole to the nearer side — cutting them would leave specks and let a border wander
  * over a neighbouring island — and a cut that would leave a sliver instead of a part
@@ -668,35 +624,46 @@ function cutPart(
 }
 
 /**
- * Cuts a country along the borders written for it, one after another. Each border is
- * applied to the part it crosses first, so the order written in `COUNTRY_CUTS` is the
- * order the map is drawn in: Russia's first line separates Europe from Siberia, and
- * the next two divide what is left.
+ * Cuts a country along the borders written for it, one after another. A line cuts
+ * every part it crosses, not only the one under its middle: the borders in
+ * `COUNTRY_CUTS` are long lines drawn over the whole country, and crossing each other
+ * they leave parts of the size a player can still tap — Russia and Canada get a dozen
+ * or so, Iran two.
  */
 function splitCountry(
 	rings: readonly Ring[],
 	countryId: string,
-	centre: [number, number]
+	centre: [number, number],
+	cuts: readonly Cut[]
 ): ProvinceShape[] {
 	const whole: ProvinceShape = { name: 'استان یکپارچه', rings: [...rings] };
-	const cuts = COUNTRY_CUTS[countryId];
-	if (!cuts?.length) return [whole];
+	if (!cuts.length) return [whole];
 	if (!(countryArea(rings) > 0)) return [whole];
-	const parts: Ring[][] = [[...rings]];
-	const lines: Ring[][] = [[]];
+	let parts: Ring[][] = [[...rings]];
+	let lines: Ring[][] = [[]];
 	for (const cut of cuts) {
 		const built = cutFrame(cut, centre);
 		if (!built) continue;
-		const index = anchorPart(cut, parts);
-		if (index < 0) continue;
 		// How small a side may be, measured against the whole country in this cut's
-		// own frame: 12% of the country, so no part of it is a strip too small to use.
+		// own frame: 2% of the country, so a line cannot shave off a strip too small
+		// to tap while it still divides a big country into many parts.
 		let countryFrame = 0;
 		for (const ring of rings) countryFrame += frameArea(ringPoints(ring), built.frame);
-		const result = cutPart(parts[index], built, `${countryId}:${index}`, countryFrame * 0.12);
-		if (!result) continue;
-		parts.splice(index, 1, result[0].rings, result[1].rings);
-		lines.splice(index, 1, result[0].lines, result[1].lines);
+		const floor = countryFrame * 0.02;
+		const nextParts: Ring[][] = [];
+		const nextLines: Ring[][] = [];
+		parts.forEach((piece, index) => {
+			const result = cutPart(piece, built, `${countryId}:${index}`, floor);
+			if (!result) {
+				nextParts.push(piece);
+				nextLines.push(lines[index]);
+				return;
+			}
+			nextParts.push(result[0].rings, result[1].rings);
+			nextLines.push(result[0].lines, result[1].lines);
+		});
+		parts = nextParts;
+		lines = nextLines;
 	}
 	if (parts.length < 2) return [whole];
 	const used = new Map<string, number>();
@@ -718,7 +685,12 @@ function build(): Record<string, readonly ProvinceShape[]> {
 	for (const countryId of Object.keys(MAP_COUNTRIES)) {
 		const outlines = MAP_COUNTRIES[countryId];
 		if (!outlines.length) continue;
-		grouped[countryId] = splitCountry(outlines, countryId, centroidOf(outlines));
+		grouped[countryId] = splitCountry(
+			outlines,
+			countryId,
+			centroidOf(outlines),
+			COUNTRY_CUTS[countryId] ?? []
+		);
 	}
 	return grouped;
 }
