@@ -39,6 +39,7 @@ var GLOBE = {
 	dragging: false,
 	askedFull: false,
 	dirty: true,
+	crisp: false,
 	pending: false
 };
 
@@ -186,12 +187,17 @@ function provinceFacing(center) {
 	return z > -0.06;
 }
 
-function fitCanvas() {
+function fitCanvas(sharp) {
 	var canvas = GLOBE.canvas;
 	if (!canvas) return;
 	var rect = canvas.getBoundingClientRect();
-	var dpr = Math.min(1.6, window.devicePixelRatio || 1);
+	// Two resolutions: while the ball turns it is drawn at the screen's own density
+	// up to 1.6, which keeps the turn smooth on a phone; the moment it settles it is
+	// redrawn once at the full density (up to 2) so the still picture is sharp.
+	var screen = window.devicePixelRatio || 1;
+	var dpr = Math.min(sharp ? 2 : 1.6, screen);
 	GLOBE.dpr = dpr;
+	GLOBE.crisp = sharp === true;
 	GLOBE.w = Math.max(1, Math.round(rect.width));
 	GLOBE.h = Math.max(1, Math.round(rect.height));
 	canvas.width = Math.round(GLOBE.w * dpr);
@@ -595,6 +601,11 @@ function loop() {
 		GLOBE.moving = moving;
 		GLOBE.dirty = true;
 	}
+	// One high-density frame once the ball comes to rest, and back to the cheap
+	// density the instant it moves again. The switch is one resize plus one redraw
+	// in the same frame, so it costs a frame's work once, not per frame.
+	if (moving && GLOBE.crisp) fitCanvas(false);
+	else if (!moving && !GLOBE.crisp && GLOBE.canvas) fitCanvas(true);
 	render();
 	window.requestAnimationFrame(loop);
 }
@@ -801,7 +812,7 @@ function enterGlobe() {
 		GLOBE.canvas = el('globe');
 		GLOBE.ctx = GLOBE.canvas.getContext('2d');
 	}
-	fitCanvas();
+	fitCanvas(!GLOBE.moving);
 	bindGlobeInput();
 	window.requestAnimationFrame(loop);
 
@@ -844,7 +855,7 @@ function enterGlobe() {
 }
 
 window.addEventListener('resize', function () {
-	fitCanvas();
+	fitCanvas(!GLOBE.moving);
 });
 
 window.addEventListener('orientationchange', function () {
