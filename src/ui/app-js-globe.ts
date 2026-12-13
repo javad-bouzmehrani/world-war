@@ -752,7 +752,7 @@ function enterGlobe() {
 	window.requestAnimationFrame(loop);
 
 	if (!STATE.geometry) {
-		api('/api/globe?v=15').then(function (data) {
+		api('/api/globe?v=16').then(function (data) {
 			STATE.geometry = data;
 			GLOBE.shapes = data.countries || {};
 			GLOBE.provinces = data.provinces || {};
