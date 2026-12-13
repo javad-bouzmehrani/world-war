@@ -46,7 +46,7 @@ export const COUNTRY_CUTS: Readonly<Record<string, readonly Cut[]>> = {
 		{ from: [114.0, -12.0], to: [122.0, -14.0], bend: 0.08, wave: 0.055, turns: 1.2 }
 	],
 	// South Africa: two parts divided by the interior plateau
-	south-africa: [{ from: [17.0, -29.5], to: [32.8, -27.5], bend: 0.05, wave: 0.035, turns: 1.1 }],
+	'south-africa': [{ from: [17.0, -29.5], to: [32.8, -27.5], bend: 0.05, wave: 0.035, turns: 1.1 }],
 	// Algeria: three natural bands running north to south
 	'algeria': [
 		{ from: [3.1, 24.9], to: [11.3, 21.3], bend: 0.05, wave: 0.03, turns: 1.2 },
@@ -69,7 +69,7 @@ export const COUNTRY_CUTS: Readonly<Record<string, readonly Cut[]>> = {
 		{ from: [76.4, 18.4], to: [83.3, 14.7], bend: 0.055, wave: 0.045, turns: 1.2 }
 	],
 	// Argentina: three bands from Andes to Atlantic
-	'argentina: [
+	'argentina': [
 		{ from: [-73.0, -31.5], to: [-67.8, -38.5], bend: 0.055, wave: 0.04, turns: 1.25 },
 		{ from: [-72.1, -44.5], to: [-67.9, -49.5], bend: 0.065, wave: 0.045, turns: 1.3 },
 		{ from: [-70.5, -21.8], to: [-64.8, -26.7], bend: 0.05, wave: 0.04, turns: 1.25 }
