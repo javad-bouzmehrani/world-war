@@ -62,9 +62,9 @@ var STAR_COUNT = 150;
  * no blurred shadow, which is the slowest thing a canvas can be asked to draw.
  */
 var HALO = [
-	[17, 0.08],
-	[8.5, 0.22],
-	[3, 0.72]
+	[7.5, 0.1],
+	[4, 0.28],
+	[1.9, 0.8]
 ];
 
 var ALPHA64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-';
@@ -197,7 +197,7 @@ function fitCanvas(cap) {
 	// not asked for more pixels than it can paint each frame. The ball is a few
 	// hundred thousand pixels wide at most; a fixed density keeps every frame the
 	// same cost, which is what keeps the turn smooth.
-	var dpr = Math.min(cap || 2.5, window.devicePixelRatio || 1);
+	var dpr = Math.min(cap || 2, window.devicePixelRatio || 1);
 	GLOBE.dpr = dpr;
 	GLOBE.w = Math.max(1, Math.round(rect.width));
 	GLOBE.h = Math.max(1, Math.round(rect.height));
@@ -518,6 +518,10 @@ function drawSelection(ctx) {
 	ctx.fill('nonzero');
 	ctx.globalCompositeOperation = 'lighter';
 	for (var layer = 0; layer < HALO.length; layer++) {
+		// The widest, faintest layer is the most expensive stroke on the frame; while
+		// the ball is turning it is dropped, which is the difference between a smooth
+		// turn and a stuttering one on a phone.
+		if (layer === 0 && GLOBE.moving) continue;
 		var width = HALO[layer][0] * fit;
 		var alpha = HALO[layer][1];
 		ctx.lineWidth = width;
@@ -528,7 +532,7 @@ function drawSelection(ctx) {
 	ctx.restore();
 	if (edges && edges.length) {
 		var edgeGlow = [0.2, 0.85];
-		var edgeWidth = [4.4, 1.3];
+		var edgeWidth = [2.8, 1.3];
 		ctx.save();
 		ctx.lineJoin = 'round';
 		ctx.lineCap = 'round';
