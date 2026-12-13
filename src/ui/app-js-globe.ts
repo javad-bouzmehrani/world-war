@@ -189,7 +189,7 @@ function provinceFacing(center) {
 	return z > -0.06;
 }
 
-function fitCanvas() {
+function fitCanvas(cap) {
 	var canvas = GLOBE.canvas;
 	if (!canvas) return;
 	var rect = canvas.getBoundingClientRect();
