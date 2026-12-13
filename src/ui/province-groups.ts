@@ -94,6 +94,48 @@ function flatRing(points: readonly Point[]): number[] {
 	return ring;
 }
 
+/**
+ * A traced coastline can fold back over itself: the ring crosses its own path, fills
+ * as two wedges, and the rim draws a line across the part. Each fold is cut away by
+ * keeping the larger of the two loops the crossing makes, so the outline stays one
+ * simple ring — and a border that only bends, without crossing, is left alone.
+ */
+function untangle(points: readonly Point[]): Point[] {
+	let ring = points.map((point) => [point[0], point[1]] as Point);
+	for (let pass = 0; pass < 60; pass++) {
+		const n = ring.length;
+		let cut = false;
+		for (let i = 0; i < n && !cut; i++) {
+			for (let j = i + 2; j < n && !cut; j++) {
+				if (i === 0 && j === n - 1) continue;
+				const hit = crossingPoint(ring[i]!, ring[(i + 1) % n]!, ring[j]!, ring[(j + 1) % n]!);
+				if (!hit) continue;
+				const forward: Point[] = [];
+				for (let k = i + 1; k <= j; k++) forward.push(ring[k]!);
+				forward.push(hit);
+				const back: Point[] = [];
+				for (let k = j + 1; k <= i + n; k++) back.push(ring[k % n]!);
+				back.push(hit);
+				ring = Math.abs(pointArea(forward)) >= Math.abs(pointArea(back)) ? forward : back;
+				cut = true;
+			}
+		}
+		if (!cut) break;
+	}
+	return ring;
+}
+
+function pointArea(points: readonly Point[]): number {
+	let sum = 0;
+	for (let i = 0; i < points.length; i++) {
+		const a = points[i]!;
+		const b = points[(i + 1) % points.length]!;
+		sum += a[0] * b[1] - b[0] * a[1];
+	}
+	return sum / 2;
+}
+
+
 function hashSeed(text: string): number {
 	let hash = 2166136261;
 	for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
@@ -479,7 +521,7 @@ function splitRing(
 	points: readonly Point[],
 	frame: Frame,
 	level: number,
-	border: (from: number, to: number, stops: readonly number[]) => Point[]
+	border: (from: number, to: number, stops: readonly number[], scale: number) => Point[]
 ): { below: Piece[]; above: Piece[] } {
 	const below: Piece[] = [];
 	const above: Piece[] = [];
@@ -530,13 +572,74 @@ function splitRing(
 		lowest = Math.min(lowest, piece.entry, piece.exit);
 		highest = Math.max(highest, piece.entry, piece.exit);
 	}
-	const seam = border(lowest, highest, runs.flatMap((piece) => [piece.entry, piece.exit]));
-	for (const piece of runs) {
-		const slice = sliceSeam(seam, frame, piece.exit, piece.entry);
-		const whole = piece.points.concat(slice);
-		(piece.below ? below : above).push({ points: whole, seam: slice });
+	const stops = runs.flatMap((piece) => [piece.entry, piece.exit]);
+	const at = (scale: number) => {
+		const seam = border(lowest, highest, stops, scale);
+		return runs.map((piece) => sliceSeam(seam, frame, piece.exit, piece.entry));
+	};
+	// How often the border of each stretch crosses the coast it was drawn on. A border
+	// that bends back over its own stretch makes the piece cross itself, and the rim
+	// would run a stray line across the part; so the waves are eased down until no
+	// stretch folds back, and a stretch that still does is closed with the plain chord
+	// between its two crossings — straight, but never over the sand.
+	const folds = (slices: Point[][]): number[] => {
+		const counts: number[] = [];
+		for (let r = 0; r < runs.length; r++) {
+			const arc = runs[r]!.points;
+			const slice = slices[r]!;
+			let count = 0;
+			for (let i = 0; i + 1 < arc.length; i++) {
+				for (let j = 0; j + 1 < slice.length; j++) {
+					if (properCross(arc[i]!, arc[i + 1]!, slice[j]!, slice[j + 1]!)) count++;
+				}
+			}
+			counts.push(count);
+		}
+		return counts;
+	};
+	let slices = at(1);
+	let counts = folds(slices);
+	for (const scale of [0.7, 0.45, 0.25, 0.1, 0]) {
+		if (!counts.some((count) => count > 0)) break;
+		const tried = at(scale);
+		const next = folds(tried);
+		if (next.reduce((a, b) => a + b, 0) < counts.reduce((a, b) => a + b, 0)) {
+			slices = tried;
+			counts = next;
+		}
+	}
+	for (let r = 0; r < runs.length; r++) {
+		const piece = runs[r]!;
+		(piece.below ? below : above).push({ points: piece.points.concat(slices[r]!), seam: slices[r]! });
 	}
 	return { below, above };
+}
+
+/** True when two segments cross each other and share neither end. */
+function properCross(a: Point, b: Point, c: Point, d: Point): boolean {
+	const turn = (p: Point, q: Point, r: Point) =>
+		(q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+	const d1 = turn(a, b, c);
+	const d2 = turn(a, b, d);
+	const d3 = turn(c, d, a);
+	const d4 = turn(c, d, b);
+	return (
+		((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))
+	);
+}
+
+/** Where two segments cross each other, or null when they do not cross cleanly. */
+function crossingPoint(a: Point, b: Point, c: Point, d: Point): Point | null {
+	const turn = (p: Point, q: Point, r: Point) =>
+		(q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+	const d1 = turn(a, b, c);
+	const d2 = turn(a, b, d);
+	const d3 = turn(c, d, a);
+	const d4 = turn(c, d, b);
+	if (!(((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))))
+		return null;
+	const t = d1 / (d1 - d2);
+	return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
 
 /** Area of a piece in the cut's own frame, used only to throw away slivers. */
@@ -606,7 +709,7 @@ function cutPart(
 	floor: number
 ): [CutSide, CutSide] | null {
 	const { frame, level, width, border: shape } = cut;
-	const outlines = rings.map((ring) => ringPoints(ring));
+	const outlines = rings.map((ring) => untangle(ringPoints(ring)));
 	const projected = outlines.map((points) => points.map((point) => project(point, frame)));
 	let totalFrame = 0;
 	for (const points of outlines) totalFrame += frameArea(points, frame);
@@ -634,8 +737,17 @@ function cutPart(
 			}
 			return;
 		}
-		const arc = (from: number, to: number, stops: readonly number[]) =>
-			borderArc(from, to, frame, level, width, shape, poly, stops);
+		const arc = (from: number, to: number, stops: readonly number[], scale: number) =>
+			borderArc(
+				from,
+				to,
+				frame,
+				level,
+				width,
+				scale === 1 ? shape : { ...shape, amp: shape.amp * scale, bend: shape.bend * scale },
+				poly,
+				stops
+			);
 		const pieces = splitRing(points, frame, level, arc);
 		for (const piece of pieces.below) {
 			const size = frameArea(piece.points, frame);
