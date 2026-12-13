@@ -46,9 +46,9 @@ var DEG = Math.PI / 180;
 var HORIZON = 0.02;
 var ZOOM_MIN = 1;
 var ZOOM_MAX = 4.2;
-var PART_LINE = 'rgba(255,255,255,0.56)';
-var LAND_LINE = 'rgba(248,253,255,0.62)';
-var LAND_GLOW = 'rgba(150,210,255,0.15)';
+var PART_LINE = 'rgba(255,255,255,0.7)';
+var LAND_LINE = 'rgba(248,253,255,0.8)';
+var LAND_GLOW = 'rgba(150,210,255,0.22)';
 var SPIN_DAMP = 0.94;
 var STAR_COUNT = 150;
 
@@ -114,14 +114,14 @@ function hueOf(text) {
 
 function colourOf(country) {
 	if (!country) return 'hsl(210 13% 19%)';
-	if (!country.ownerId) return 'hsl(210 20% 26%)';
-	// Owner colours come from a hash. They are kept close to slate on purpose: a
-	// saturated hue on a country the size of Russia or Canada paints the whole
-	// visible ball that one colour as it turns into view, which reads as a flash.
-	// At this low saturation the hue only tells neighbours apart.
+	if (!country.ownerId) return 'hsl(210 18% 36%)';
+	// Owner colours come from a hash. A hue on a country the size of Russia or
+	// Canada paints the whole visible ball that one colour as it turns into view,
+	// so the violet band is pushed round to green and saturation is kept modest:
+	// bright enough to read as lit ground, never as a flat sheet of colour.
 	var hue = hueOf(country.ownerId);
 	if (hue >= 235 && hue <= 310) hue = 130 + ((hue - 235) % 40);
-	return 'hsl(' + hue + ' 28% 38%)';
+	return 'hsl(' + hue + ' 42% 50%)';
 }
 
 function refreshGlobeColours() {
@@ -190,7 +190,7 @@ function fitCanvas() {
 	var canvas = GLOBE.canvas;
 	if (!canvas) return;
 	var rect = canvas.getBoundingClientRect();
-	var dpr = Math.min(1, window.devicePixelRatio || 1);
+	var dpr = Math.min(1.6, window.devicePixelRatio || 1);
 	GLOBE.dpr = dpr;
 	GLOBE.w = Math.max(1, Math.round(rect.width));
 	GLOBE.h = Math.max(1, Math.round(rect.height));
@@ -218,10 +218,10 @@ function drawSphere(ctx) {
 	ctx.fill();
 
 	var sea = ctx.createRadialGradient(GLOBE.cx - r * 0.3, GLOBE.cy - r * 0.34, r * 0.05, GLOBE.cx, GLOBE.cy, r * 1.02);
-	sea.addColorStop(0, '#16466f');
-	sea.addColorStop(0.45, '#0c2a45');
-	sea.addColorStop(0.8, '#061829');
-	sea.addColorStop(1, '#040d18');
+	sea.addColorStop(0, '#1d5889');
+	sea.addColorStop(0.45, '#113a5c');
+	sea.addColorStop(0.8, '#0a2137');
+	sea.addColorStop(1, '#061424');
 	ctx.fillStyle = sea;
 	ctx.beginPath();
 	ctx.arc(GLOBE.cx, GLOBE.cy, r, 0, Math.PI * 2);
@@ -242,9 +242,9 @@ function buildSpace() {
 	var w = GLOBE.w;
 	var h = GLOBE.h;
 	var deep = ctx.createLinearGradient(0, 0, 0, h);
-	deep.addColorStop(0, '#070f1d');
-	deep.addColorStop(0.45, '#04080f');
-	deep.addColorStop(1, '#02040a');
+	deep.addColorStop(0, '#0b1526');
+	deep.addColorStop(0.45, '#060c18');
+	deep.addColorStop(1, '#030610');
 	ctx.fillStyle = deep;
 	ctx.fillRect(0, 0, w, h);
 
@@ -296,11 +296,11 @@ function drawShade(ctx) {
 		GLOBE.cy - r * 0.22,
 		r * 1.5
 	);
-	light.addColorStop(0, 'rgba(255,255,255,0.16)');
-	light.addColorStop(0.32, 'rgba(255,255,255,0.05)');
-	light.addColorStop(0.62, 'rgba(2,8,18,0.06)');
-	light.addColorStop(0.86, 'rgba(2,7,16,0.4)');
-	light.addColorStop(1, 'rgba(1,4,10,0.82)');
+	light.addColorStop(0, 'rgba(255,255,255,0.22)');
+	light.addColorStop(0.32, 'rgba(255,255,255,0.08)');
+	light.addColorStop(0.62, 'rgba(2,8,18,0.04)');
+	light.addColorStop(0.86, 'rgba(2,7,16,0.3)');
+	light.addColorStop(1, 'rgba(1,4,10,0.62)');
 	ctx.fillStyle = light;
 	ctx.beginPath();
 	ctx.arc(GLOBE.cx, GLOBE.cy, r, 0, Math.PI * 2);
@@ -314,7 +314,7 @@ function drawLimb(ctx) {
 	ctx.beginPath();
 	ctx.arc(GLOBE.cx, GLOBE.cy, r - 0.6, 0, Math.PI * 2);
 	ctx.lineWidth = 1.6;
-	ctx.strokeStyle = 'rgba(176,222,255,0.42)';
+	ctx.strokeStyle = 'rgba(198,235,255,0.62)';
 	ctx.stroke();
 	ctx.restore();
 }
@@ -796,24 +796,6 @@ function bindGlobeInput() {
 	}, { passive: false });
 }
 
-function bindGlobeButtons() {
-	el('zoom-in').addEventListener('click', function () {
-		GLOBE.zoom = Math.min(ZOOM_MAX, GLOBE.zoom * 1.25);
-		GLOBE.dirty = true;
-	});
-	el('zoom-out').addEventListener('click', function () {
-		GLOBE.zoom = Math.max(ZOOM_MIN, GLOBE.zoom / 1.25);
-		GLOBE.dirty = true;
-	});
-	el('reset-view').addEventListener('click', function () {
-		GLOBE.zoom = 1;
-		GLOBE.yaw = 52;
-		GLOBE.pitch = 20;
-		selectProvince(null, 0);
-		GLOBE.dirty = true;
-	});
-}
-
 function enterGlobe() {
 	if (!GLOBE.canvas) {
 		GLOBE.canvas = el('globe');
@@ -821,7 +803,6 @@ function enterGlobe() {
 	}
 	fitCanvas();
 	bindGlobeInput();
-	bindGlobeButtons();
 	window.requestAnimationFrame(loop);
 
 	if (!STATE.geometry) {

@@ -83,14 +83,6 @@ ${FONT_PRELOAD}
 			</div>
 		</header>
 
-		<div class="hud hud--side">
-			<button class="icon-btn" id="zoom-in" type="button" aria-label="بزرگ‌تر">+</button>
-			<button class="icon-btn" id="zoom-out" type="button" aria-label="کوچک‌تر">−</button>
-			<button class="icon-btn" id="reset-view" type="button" aria-label="بازگشت به نمای کامل">
-				<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
-			</button>
-		</div>
-
 		<aside class="sheet" id="sheet" hidden>
 			<div id="sheet-provinces" hidden></div>
 		</aside>

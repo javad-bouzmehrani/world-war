@@ -53,7 +53,6 @@ export const APP_CSS = String.raw`
 .hud__mark { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 10px; font-size: 16px;
   color: #8fd0ff; background: radial-gradient(circle at 30% 25%, #1d4a78, #0b1524); }
 .hud__me { display: flex; align-items: center; gap: 8px; }
-.hud--side { right: 12px; top: 50%; transform: translateY(-50%); flex-direction: column; }
 .icon-btn { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 13px; cursor: pointer;
   color: #cfe4ff; font-size: 18px; font-family: inherit;
   background: rgba(15,26,44,.78); border: 1px solid rgba(120,170,255,.16);
@@ -65,10 +64,6 @@ export const APP_CSS = String.raw`
   max-width: 84vw; padding: 11px 16px; border-radius: 14px; font-size: 13px;
   color: #eaf3ff; background: rgba(18,30,48,.96); border: 1px solid rgba(120,170,255,.2);
   box-shadow: 0 14px 40px rgba(0,0,0,.5); }
-
-@media (min-width: 720px) {
-  .hud--side { right: auto; left: 16px; }
-}
 
 /* ── Phone: the ball fills the screen, turned sideways ── */
 html, body { height: 100%; overscroll-behavior: none; }
@@ -83,7 +78,6 @@ html, body { height: 100%; overscroll-behavior: none; }
 @media (max-width: 940px) and (orientation: landscape) {
   .hud--top { padding-top: max(6px, env(safe-area-inset-top)); padding-bottom: 6px; }
   .hud__mark { width: 26px; height: 26px; font-size: 14px; border-radius: 9px; }
-  .hud--side { right: max(8px, env(safe-area-inset-right)); gap: 7px; }
   .icon-btn { width: 36px; height: 36px; font-size: 16px; border-radius: 11px; }
 }
 
