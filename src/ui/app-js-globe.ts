@@ -27,6 +27,7 @@ var GLOBE = {
 	provinceRings: null,
 	provinceLines: null,
 	provinceSeams: null,
+	provinceCenters: null,
 	fills: {},
 	selected: null,
 	glow: 0,
@@ -66,6 +67,19 @@ var HALO = [
 ];
 
 var ALPHA64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-';
+
+/** Middle of a province, used to skip drawing the ones on the far side of the ball. */
+function centerOf(rings) {
+	var ring = rings[0] || [];
+	var n = ring.length / 2 || 1;
+	var lon = 0;
+	var lat = 0;
+	for (var i = 0; i < ring.length; i += 2) {
+		lon += ring[i];
+		lat += ring[i + 1];
+	}
+	return [lon / n, lat / n];
+}
 
 function decodeRing(encoded) {
 	var ring = [];
@@ -135,6 +149,15 @@ function project(lon, lat) {
 	}
 	var scale = GLOBE.radius * GLOBE.zoom;
 	return [GLOBE.cx + x * scale, GLOBE.cy - y * scale, z];
+}
+
+/** True when a spot on the ball is on the near side, so its outline is worth drawing. */
+function provinceFacing(center) {
+	var lam = (center[0] - GLOBE.yaw) * DEG;
+	var phi = center[1] * DEG;
+	var phi0 = GLOBE.pitch * DEG;
+	var z = Math.sin(phi0) * Math.sin(phi) + Math.cos(phi0) * Math.cos(phi) * Math.cos(lam);
+	return z > -0.06;
 }
 
 function fitCanvas() {
@@ -272,6 +295,11 @@ function drawLimb(ctx) {
 
 function pathRings(ctx, rings) {
 	ctx.beginPath();
+	appendRings(ctx, rings);
+}
+
+/** The same rings added to the path already open, so one stroke covers them all. */
+function appendRings(ctx, rings) {
 	// A ring that holds two far-apart pieces (French Guiana beside France, an island
 	// across the ocean) would be joined by a straight line drawn over the sea, so a
 	// jump this big starts a new piece instead.
@@ -331,27 +359,27 @@ function drawCountries(ctx) {
 		ctx.lineWidth = 1;
 		ctx.stroke();
 		var list = groups && groups[id];
+		var centers = GLOBE.provinceCenters && GLOBE.provinceCenters[id];
 		if (list && list.length > 1) {
-			// Every part is closed all the way round in a thin white line: it runs along
-			// the coast and back over the border, so each part reads as one whole shape.
-			// Two parts that share a border ask for the same line, so their rims meet
-			// instead of leaving a gap, and nothing is drawn across the sea. The wide,
-			// faint pass underneath keeps the line soft instead of ruled.
+			// Every province is closed all the way round in a thin white line: it runs
+			// along the coast and back over the border, so each one reads as a whole
+			// shape. Neighbours share that line, so their rims meet instead of leaving a
+			// gap. All of a country's provinces go into one path with a single stroke
+			// each: at 1,437 provinces a path per province would cost too much a frame,
+			// and the ones on the far side of the ball are left out of it altogether.
 			ctx.lineJoin = 'round';
 			ctx.lineCap = 'round';
-			var part = 0;
+			ctx.beginPath();
+			for (var part = 0; part < list.length; part++) {
+				if (centers && !provinceFacing(centers[part])) continue;
+				appendRings(ctx, list[part]);
+			}
 			ctx.strokeStyle = PART_GLOW;
 			ctx.lineWidth = 3;
-			for (part = 0; part < list.length; part++) {
-				pathRings(ctx, list[part]);
-				ctx.stroke();
-			}
+			ctx.stroke();
 			ctx.strokeStyle = PART_LINE;
 			ctx.lineWidth = 1.15;
-			for (part = 0; part < list.length; part++) {
-				pathRings(ctx, list[part]);
-				ctx.stroke();
-			}
+			ctx.stroke();
 		}
 		// The coast of every country is a white line with a soft glow under it: that
 		// edge is what makes the borders read on a dark ball, the way the game's do.
@@ -724,17 +752,19 @@ function enterGlobe() {
 	window.requestAnimationFrame(loop);
 
 	if (!STATE.geometry) {
-		api('/api/globe?v=14').then(function (data) {
+		api('/api/globe?v=15').then(function (data) {
 			STATE.geometry = data;
 			GLOBE.shapes = data.countries || {};
 			GLOBE.provinces = data.provinces || {};
 			GLOBE.provinceRings = {};
 			GLOBE.provinceLines = {};
 			GLOBE.provinceSeams = {};
+			GLOBE.provinceCenters = {};
 			for (var id in GLOBE.provinces) {
 				GLOBE.provinceRings[id] = GLOBE.provinces[id].map(function (province) {
 					return province.rings.map(decodeRing);
 				});
+				GLOBE.provinceCenters[id] = GLOBE.provinceRings[id].map(centerOf);
 				GLOBE.provinceLines[id] = GLOBE.provinces[id].map(function (province) {
 					return (province.lines || []).map(decodeRing);
 				});
