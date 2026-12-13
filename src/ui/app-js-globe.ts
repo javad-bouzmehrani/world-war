@@ -115,12 +115,13 @@ function hueOf(text) {
 function colourOf(country) {
 	if (!country) return 'hsl(210 13% 19%)';
 	if (!country.ownerId) return 'hsl(210 20% 26%)';
-	// Owner colours come from a hash, which lands in the violet band often enough
-	// that a large country floods the whole ball with purple as it turns into view
-	// (Canada hashes to 270). Those hues are shifted out into green and teal.
+	// Owner colours come from a hash. They are kept close to slate on purpose: a
+	// saturated hue on a country the size of Russia or Canada paints the whole
+	// visible ball that one colour as it turns into view, which reads as a flash.
+	// At this low saturation the hue only tells neighbours apart.
 	var hue = hueOf(country.ownerId);
 	if (hue >= 235 && hue <= 310) hue = 130 + ((hue - 235) % 40);
-	return 'hsl(' + hue + ' 48% 40%)';
+	return 'hsl(' + hue + ' 17% 35%)';
 }
 
 function refreshGlobeColours() {
