@@ -4,7 +4,7 @@
  */
 
 export const APP_CSS = String.raw`
-.app { position: fixed; inset: 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 0%, #0d1a2f 0%, #070d18 55%, #04070d 100%); }
+.app { position: fixed; inset: 0; height: 100dvh; overflow: hidden; background: radial-gradient(120% 90% at 50% 0%, #0d1a2f 0%, #070d18 55%, #04070d 100%); }
 
 /* ── Gate ─────────────────────────────────────────────── */
 .gate { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; overflow: auto; }
@@ -68,5 +68,30 @@ export const APP_CSS = String.raw`
 
 @media (min-width: 720px) {
   .hud--side { right: auto; left: 16px; }
+}
+
+/* ── Phone: the ball fills the screen, turned sideways ── */
+html, body { height: 100%; overscroll-behavior: none; }
+.globe { -webkit-tap-highlight-color: transparent; }
+
+@media (pointer: coarse) {
+  .app { height: 100dvh; }
+  .hud--top { padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); }
+  .toast { bottom: max(16px, env(safe-area-inset-bottom)); }
+}
+
+@media (max-width: 940px) and (orientation: landscape) {
+  .hud--top { padding-top: max(6px, env(safe-area-inset-top)); padding-bottom: 6px; }
+  .hud__mark { width: 26px; height: 26px; font-size: 14px; border-radius: 9px; }
+  .hud--side { right: max(8px, env(safe-area-inset-right)); gap: 7px; }
+  .icon-btn { width: 36px; height: 36px; font-size: 16px; border-radius: 11px; }
+}
+
+/* A phone held upright shows the ball anyway, with one quiet line asking for the turn. */
+@media (orientation: portrait) and (pointer: coarse) {
+  .world::after { content: "گوشی را افقی بگیرید"; position: absolute; z-index: 4; left: 50%;
+    bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+    padding: 9px 16px; border-radius: 999px; font-size: 12.5px; color: #dbeaff;
+    background: rgba(10,18,30,.8); border: 1px solid rgba(120,170,255,.2); pointer-events: none; }
 }
 `;

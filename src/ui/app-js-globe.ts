@@ -31,6 +31,11 @@ var GLOBE = {
 	selected: null,
 	glow: 0,
 	glowTarget: 0,
+	space: null,
+	spinX: 0,
+	spinY: 0,
+	dragging: false,
+	askedFull: false,
 	dirty: true,
 	pending: false
 };
@@ -38,9 +43,13 @@ var GLOBE = {
 var DEG = Math.PI / 180;
 var HORIZON = 0.02;
 var ZOOM_MIN = 1;
-var ZOOM_MAX = 5;
-var PART_LINE = 'rgba(233,247,255,0.6)';
-var PART_GLOW = 'rgba(198,232,255,0.11)';
+var ZOOM_MAX = 4.2;
+var PART_LINE = 'rgba(255,255,255,0.56)';
+var PART_GLOW = 'rgba(186,232,255,0.10)';
+var LAND_LINE = 'rgba(248,253,255,0.62)';
+var LAND_GLOW = 'rgba(150,210,255,0.15)';
+var SPIN_DAMP = 0.94;
+var STAR_COUNT = 340;
 
 /**
  * The rim of a tapped part, widest and faintest first: width in pixels, then the
@@ -140,28 +149,125 @@ function fitCanvas() {
 	canvas.height = Math.round(GLOBE.h * dpr);
 	GLOBE.cx = GLOBE.w / 2;
 	GLOBE.cy = GLOBE.h / 2;
-	GLOBE.radius = Math.min(GLOBE.w, GLOBE.h) * 0.44;
+	GLOBE.radius = Math.min(GLOBE.w, GLOBE.h) * 0.46;
+	buildSpace();
 	GLOBE.dirty = true;
 }
 
 function drawSphere(ctx) {
 	var r = GLOBE.radius * GLOBE.zoom;
-	var glow = ctx.createRadialGradient(GLOBE.cx, GLOBE.cy, r * 0.55, GLOBE.cx, GLOBE.cy, r * 1.22);
-	glow.addColorStop(0, 'rgba(64,140,235,0.22)');
-	glow.addColorStop(1, 'rgba(64,140,235,0)');
-	ctx.fillStyle = glow;
+	// The air seen edge-on: a wide blue halo that fades into space before it reaches
+	// the ground, so the ball sits in light rather than on a flat circle.
+	var halo = ctx.createRadialGradient(GLOBE.cx, GLOBE.cy, r * 0.93, GLOBE.cx, GLOBE.cy, r * 1.5);
+	halo.addColorStop(0, 'rgba(78,158,255,0.36)');
+	halo.addColorStop(0.18, 'rgba(58,128,235,0.18)');
+	halo.addColorStop(0.55, 'rgba(36,88,190,0.06)');
+	halo.addColorStop(1, 'rgba(24,60,150,0)');
+	ctx.fillStyle = halo;
 	ctx.beginPath();
-	ctx.arc(GLOBE.cx, GLOBE.cy, r * 1.22, 0, Math.PI * 2);
+	ctx.arc(GLOBE.cx, GLOBE.cy, r * 1.5, 0, Math.PI * 2);
 	ctx.fill();
 
-	var sea = ctx.createRadialGradient(GLOBE.cx - r * 0.35, GLOBE.cy - r * 0.4, r * 0.1, GLOBE.cx, GLOBE.cy, r);
-	sea.addColorStop(0, '#123a63');
-	sea.addColorStop(0.55, '#0b2440');
-	sea.addColorStop(1, '#061423');
+	var sea = ctx.createRadialGradient(GLOBE.cx - r * 0.3, GLOBE.cy - r * 0.34, r * 0.05, GLOBE.cx, GLOBE.cy, r * 1.02);
+	sea.addColorStop(0, '#16466f');
+	sea.addColorStop(0.45, '#0c2a45');
+	sea.addColorStop(0.8, '#061829');
+	sea.addColorStop(1, '#040d18');
 	ctx.fillStyle = sea;
 	ctx.beginPath();
 	ctx.arc(GLOBE.cx, GLOBE.cy, r, 0, Math.PI * 2);
 	ctx.fill();
+}
+
+/**
+ * Space behind the ball: a deep blue-black with a faint band of light and a scatter
+ * of stars. It is painted once into its own canvas and blitted, so a turn of the
+ * globe never costs hundreds of dots.
+ */
+function buildSpace() {
+	var canvas = document.createElement('canvas');
+	canvas.width = Math.max(1, Math.round(GLOBE.w * GLOBE.dpr));
+	canvas.height = Math.max(1, Math.round(GLOBE.h * GLOBE.dpr));
+	var ctx = canvas.getContext('2d');
+	ctx.setTransform(GLOBE.dpr, 0, 0, GLOBE.dpr, 0, 0);
+	var w = GLOBE.w;
+	var h = GLOBE.h;
+	var deep = ctx.createLinearGradient(0, 0, 0, h);
+	deep.addColorStop(0, '#070f1d');
+	deep.addColorStop(0.45, '#04080f');
+	deep.addColorStop(1, '#02040a');
+	ctx.fillStyle = deep;
+	ctx.fillRect(0, 0, w, h);
+
+	var seed = 20261213;
+	var rand = function () {
+		seed = (seed * 1664525 + 1013904223) >>> 0;
+		return seed / 4294967296;
+	};
+	for (var i = 0; i < STAR_COUNT; i++) {
+		var x = rand() * w;
+		var y = rand() * h;
+		var size = 0.4 + rand() * 1.1;
+		var alpha = 0.16 + rand() * 0.6;
+		var tint = rand();
+		ctx.fillStyle =
+			tint > 0.86
+				? 'rgba(190,220,255,' + alpha + ')'
+				: tint > 0.7
+					? 'rgba(255,236,214,' + alpha + ')'
+					: 'rgba(232,242,255,' + alpha + ')';
+		ctx.beginPath();
+		ctx.arc(x, y, size, 0, Math.PI * 2);
+		ctx.fill();
+		if (size > 1.25) {
+			var spark = ctx.createRadialGradient(x, y, 0, x, y, size * 4);
+			spark.addColorStop(0, 'rgba(226,240,255,' + alpha * 0.4 + ')');
+			spark.addColorStop(1, 'rgba(226,240,255,0)');
+			ctx.fillStyle = spark;
+			ctx.beginPath();
+			ctx.arc(x, y, size * 4, 0, Math.PI * 2);
+			ctx.fill();
+		}
+	}
+	GLOBE.space = canvas;
+}
+
+/**
+ * The curve of the ball over its own ground: lit from the upper left, going dark
+ * towards the far limb. Painted over the countries with a wide, soft gradient so
+ * even a flat fill reads as a sphere.
+ */
+function drawShade(ctx) {
+	var r = GLOBE.radius * GLOBE.zoom;
+	var light = ctx.createRadialGradient(
+		GLOBE.cx - r * 0.42,
+		GLOBE.cy - r * 0.46,
+		r * 0.05,
+		GLOBE.cx - r * 0.2,
+		GLOBE.cy - r * 0.22,
+		r * 1.5
+	);
+	light.addColorStop(0, 'rgba(255,255,255,0.16)');
+	light.addColorStop(0.32, 'rgba(255,255,255,0.05)');
+	light.addColorStop(0.62, 'rgba(2,8,18,0.06)');
+	light.addColorStop(0.86, 'rgba(2,7,16,0.4)');
+	light.addColorStop(1, 'rgba(1,4,10,0.82)');
+	ctx.fillStyle = light;
+	ctx.beginPath();
+	ctx.arc(GLOBE.cx, GLOBE.cy, r, 0, Math.PI * 2);
+	ctx.fill();
+}
+
+/** The bright edge where the air catches the light, just inside the halo. */
+function drawLimb(ctx) {
+	var r = GLOBE.radius * GLOBE.zoom;
+	ctx.save();
+	ctx.beginPath();
+	ctx.arc(GLOBE.cx, GLOBE.cy, r - 0.6, 0, Math.PI * 2);
+	ctx.lineWidth = 1.6;
+	ctx.strokeStyle = 'rgba(176,222,255,0.42)';
+	ctx.stroke();
+	ctx.restore();
 }
 
 function pathRings(ctx, rings) {
@@ -247,9 +353,17 @@ function drawCountries(ctx) {
 				ctx.stroke();
 			}
 		}
+		// The coast of every country is a white line with a soft glow under it: that
+		// edge is what makes the borders read on a dark ball, the way the game's do.
+		ctx.lineJoin = 'round';
+		ctx.lineCap = 'round';
 		pathRings(ctx, shapes[id]);
-		ctx.lineWidth = 0.8;
-		ctx.strokeStyle = 'rgba(190,220,255,0.32)';
+		ctx.strokeStyle = LAND_GLOW;
+		ctx.lineWidth = 3.4;
+		ctx.stroke();
+		pathRings(ctx, shapes[id]);
+		ctx.strokeStyle = LAND_LINE;
+		ctx.lineWidth = 0.95;
 		ctx.stroke();
 	}
 	drawSelection(ctx);
@@ -347,6 +461,8 @@ function render() {
 	ctx.setTransform(GLOBE.dpr, 0, 0, GLOBE.dpr, 0, 0);
 	ctx.clearRect(0, 0, GLOBE.w, GLOBE.h);
 
+	if (GLOBE.space) ctx.drawImage(GLOBE.space, 0, 0, GLOBE.w, GLOBE.h);
+
 	var r = GLOBE.radius * GLOBE.zoom;
 	drawSphere(ctx);
 
@@ -355,18 +471,60 @@ function render() {
 	ctx.arc(GLOBE.cx, GLOBE.cy, r, 0, Math.PI * 2);
 	ctx.clip();
 	drawCountries(ctx);
+	drawShade(ctx);
 	ctx.restore();
 
-	ctx.beginPath();
-	ctx.arc(GLOBE.cx, GLOBE.cy, r, 0, Math.PI * 2);
-	ctx.lineWidth = 1.2;
-	ctx.strokeStyle = 'rgba(130,190,255,0.34)';
-	ctx.stroke();
+	drawLimb(ctx);
 }
 
 function loop() {
+	// A flick keeps the ball turning after the finger leaves, slowing like a heavy
+	// object — the feel the game has — instead of stopping dead under the thumb.
+	if (!GLOBE.dragging) {
+		var spinX = GLOBE.spinX;
+		var spinY = GLOBE.spinY;
+		if (Math.abs(spinX) > 0.04 || Math.abs(spinY) > 0.04) {
+			GLOBE.yaw += spinX;
+			GLOBE.pitch = Math.max(-70, Math.min(70, GLOBE.pitch + spinY));
+			GLOBE.spinX = spinX * SPIN_DAMP;
+			GLOBE.spinY = spinY * SPIN_DAMP;
+			GLOBE.dirty = true;
+		} else {
+			GLOBE.spinX = 0;
+			GLOBE.spinY = 0;
+		}
+	}
 	render();
 	window.requestAnimationFrame(loop);
+}
+
+/**
+ * On a phone the page goes truly full screen and turns the phone to landscape, so the
+ * ball is the whole screen and never sits under a browser bar. Both calls need the
+ * finger that started them; anything that refuses (an older browser, a desktop) is
+ * simply skipped and the page stays as it is.
+ */
+function goFullscreen() {
+	if (GLOBE.askedFull) return;
+	GLOBE.askedFull = true;
+	if (!window.matchMedia('(pointer: coarse)').matches) return;
+	lockLandscape();
+	var root = document.documentElement;
+	if (!document.fullscreenElement && root.requestFullscreen) {
+		root
+			.requestFullscreen({ navigationUI: 'hide' })
+			.then(lockLandscape)
+			.catch(function () {});
+	}
+}
+
+function lockLandscape() {
+	try {
+		if (window.screen && screen.orientation && screen.orientation.lock) {
+			var locking = screen.orientation.lock('landscape');
+			if (locking && locking.catch) locking.catch(function () {});
+		}
+	} catch (error) {}
 }
 
 function pointInRing(ring, x, y) {
@@ -466,10 +624,14 @@ function bindGlobeInput() {
 	}
 
 	canvas.addEventListener('pointerdown', function (event) {
+		goFullscreen();
 		canvas.setPointerCapture(event.pointerId);
 		pointers[event.pointerId] = { x: event.clientX, y: event.clientY };
 		if (activeCount() === 1) {
 			dragging = true;
+			GLOBE.dragging = true;
+			GLOBE.spinX = 0;
+			GLOBE.spinY = 0;
 			moved = 0;
 			last.x = event.clientX;
 			last.y = event.clientY;
@@ -500,6 +662,8 @@ function bindGlobeInput() {
 		if (moved < 8) return;
 		GLOBE.yaw -= dx * 0.3;
 		GLOBE.pitch = Math.max(-70, Math.min(70, GLOBE.pitch + dy * 0.22));
+		GLOBE.spinX = -dx * 0.3;
+		GLOBE.spinY = dy * 0.22;
 		GLOBE.dirty = true;
 	});
 
@@ -508,7 +672,10 @@ function bindGlobeInput() {
 		if (activeCount() < 2) pinchStart = 0;
 		if (activeCount() === 0) {
 			canvas.classList.remove('is-dragging');
+			GLOBE.dragging = false;
 			if (dragging && moved < 10) {
+				GLOBE.spinX = 0;
+				GLOBE.spinY = 0;
 				var rect = canvas.getBoundingClientRect();
 				var at = pickProvince(event.clientX - rect.left, event.clientY - rect.top);
 				selectProvince(at ? at.country : null, at ? at.index : 0);
