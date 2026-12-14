@@ -890,7 +890,9 @@ function refreshActionState() {
 	if (!buttons || !chosen) return;
 	var country = STATE.byId[chosen.country];
 	var free = !!country && !country.ownerId;
-	buttons.expand.disabled = !free;
+	// Kept pressable even when the land is taken: a disabled circle answers nothing,
+	// and on a phone the title under it is never shown. Pressing it says why in a
+	// toast instead.
 	buttons.expand.title = free ? 'گسترش به این سرزمین' : country ? 'این سرزمین مالک دارد' : 'این سرزمین را نمی‌توان گرفت';
 }
 
@@ -911,6 +913,8 @@ function pressAction(label, key) {
 		return;
 	}
 	var button = GLOBE.actionButtons.expand;
+	// Held only while the request is in flight, so a second tap cannot send a second
+	// claim; released again whatever the answer.
 	button.disabled = true;
 	api('/api/world/claim', { method: 'POST', body: { countryId: chosen.country } })
 		.then(function () {
@@ -921,6 +925,9 @@ function pressAction(label, key) {
 		.catch(function (error) {
 			toast(message(error));
 			refreshActionState();
+		})
+		.then(function () {
+			button.disabled = false;
 		});
 }
 
