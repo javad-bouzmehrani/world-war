@@ -197,6 +197,13 @@ function provinceFacing(center) {
 	return z > -0.06;
 }
 
+/**
+ * The most pixels one frame may paint. A phone at density 2 lands well under it; a
+ * desktop window on a scaled display would otherwise ask for four million pixels a
+ * frame, and filling the ball that big is most of the cost of a turn.
+ */
+var PIXEL_BUDGET = 3000000;
+
 function fitCanvas(cap) {
 	var canvas = GLOBE.canvas;
 	if (!canvas) return;
@@ -205,10 +212,13 @@ function fitCanvas(cap) {
 	// not asked for more pixels than it can paint each frame. The ball is a few
 	// hundred thousand pixels wide at most; a fixed density keeps every frame the
 	// same cost, which is what keeps the turn smooth.
-	var dpr = Math.min(cap || 2, window.devicePixelRatio || 1);
+	var w = Math.max(1, Math.round(rect.width));
+	var h = Math.max(1, Math.round(rect.height));
+	var room = Math.sqrt(PIXEL_BUDGET / (w * h));
+	var dpr = Math.max(1, Math.min(cap || 2, window.devicePixelRatio || 1, room));
 	GLOBE.dpr = dpr;
-	GLOBE.w = Math.max(1, Math.round(rect.width));
-	GLOBE.h = Math.max(1, Math.round(rect.height));
+	GLOBE.w = w;
+	GLOBE.h = h;
 	canvas.width = Math.round(GLOBE.w * dpr);
 	canvas.height = Math.round(GLOBE.h * dpr);
 	GLOBE.cx = GLOBE.w / 2;
@@ -218,8 +228,13 @@ function fitCanvas(cap) {
 	GLOBE.dirty = true;
 }
 
-function drawSphere(ctx) {
-	var r = GLOBE.radius * GLOBE.zoom;
+/** The three gradients the ball is painted with, rebuilt only when its size changes. */
+var shades = { key: '', halo: null, sea: null, light: null };
+
+function ballGradients(r) {
+	var key = GLOBE.cx + '|' + GLOBE.cy + '|' + r;
+	if (shades.key === key) return shades;
+	var ctx = GLOBE.ctx;
 	// The air seen edge-on: a wide blue halo that fades into space before it reaches
 	// the ground, so the ball sits in light rather than on a flat circle.
 	var halo = ctx.createRadialGradient(GLOBE.cx, GLOBE.cy, r * 0.93, GLOBE.cx, GLOBE.cy, r * 1.5);
@@ -227,17 +242,44 @@ function drawSphere(ctx) {
 	halo.addColorStop(0.18, 'rgba(58,128,235,0.18)');
 	halo.addColorStop(0.55, 'rgba(36,88,190,0.06)');
 	halo.addColorStop(1, 'rgba(24,60,150,0)');
-	ctx.fillStyle = halo;
-	ctx.beginPath();
-	ctx.arc(GLOBE.cx, GLOBE.cy, r * 1.5, 0, Math.PI * 2);
-	ctx.fill();
 
 	var sea = ctx.createRadialGradient(GLOBE.cx - r * 0.3, GLOBE.cy - r * 0.34, r * 0.05, GLOBE.cx, GLOBE.cy, r * 1.02);
 	sea.addColorStop(0, '#1d5889');
 	sea.addColorStop(0.45, '#113a5c');
 	sea.addColorStop(0.8, '#0a2137');
 	sea.addColorStop(1, '#061424');
-	ctx.fillStyle = sea;
+
+	// The curve of the ball over its own ground: lit from the upper left, going dark
+	// towards the far limb.
+	var light = ctx.createRadialGradient(
+		GLOBE.cx - r * 0.42,
+		GLOBE.cy - r * 0.46,
+		r * 0.05,
+		GLOBE.cx - r * 0.2,
+		GLOBE.cy - r * 0.22,
+		r * 1.5
+	);
+	light.addColorStop(0, 'rgba(255,255,255,0.22)');
+	light.addColorStop(0.32, 'rgba(255,255,255,0.08)');
+	light.addColorStop(0.62, 'rgba(2,8,18,0.04)');
+	light.addColorStop(0.86, 'rgba(2,7,16,0.3)');
+	light.addColorStop(1, 'rgba(1,4,10,0.62)');
+
+	shades.key = key;
+	shades.halo = halo;
+	shades.sea = sea;
+	shades.light = light;
+	return shades;
+}
+
+function drawSphere(ctx) {
+	var r = GLOBE.radius * GLOBE.zoom;
+	var ball = ballGradients(r);
+	ctx.fillStyle = ball.halo;
+	ctx.beginPath();
+	ctx.arc(GLOBE.cx, GLOBE.cy, r * 1.5, 0, Math.PI * 2);
+	ctx.fill();
+	ctx.fillStyle = ball.sea;
 	ctx.beginPath();
 	ctx.arc(GLOBE.cx, GLOBE.cy, r, 0, Math.PI * 2);
 	ctx.fill();
@@ -303,20 +345,7 @@ function buildSpace() {
  */
 function drawShade(ctx) {
 	var r = GLOBE.radius * GLOBE.zoom;
-	var light = ctx.createRadialGradient(
-		GLOBE.cx - r * 0.42,
-		GLOBE.cy - r * 0.46,
-		r * 0.05,
-		GLOBE.cx - r * 0.2,
-		GLOBE.cy - r * 0.22,
-		r * 1.5
-	);
-	light.addColorStop(0, 'rgba(255,255,255,0.22)');
-	light.addColorStop(0.32, 'rgba(255,255,255,0.08)');
-	light.addColorStop(0.62, 'rgba(2,8,18,0.04)');
-	light.addColorStop(0.86, 'rgba(2,7,16,0.3)');
-	light.addColorStop(1, 'rgba(1,4,10,0.62)');
-	ctx.fillStyle = light;
+	ctx.fillStyle = ballGradients(r).light;
 	ctx.beginPath();
 	ctx.arc(GLOBE.cx, GLOBE.cy, r, 0, Math.PI * 2);
 	ctx.fill();
@@ -339,8 +368,12 @@ function pathRings(ctx, rings) {
 	appendRings(ctx, rings);
 }
 
-/** The same rings added to the path already open, so one stroke covers them all. */
-function appendRings(ctx, rings) {
+/**
+ * The same rings added to the path already open, so one stroke covers them all.
+ * The target is the canvas context or a Path2D, so one country is drawn once and
+ * then filled and stroked as many times as it needs without tracing it again.
+ */
+function appendRings(target, rings) {
 	// A ring that holds two far-apart pieces (French Guiana beside France, an island
 	// across the ocean) would be joined by a straight line drawn over the sea, so a
 	// jump this big starts a new piece instead.
@@ -353,19 +386,26 @@ function appendRings(ctx, rings) {
 		for (var i = 0; i < ring.length; i += 2) {
 			var x = ring[i];
 			var y = ring[i + 1];
-			if (!has) ctx.moveTo(x, y);
+			if (!has) target.moveTo(x, y);
 			else {
 				var dx = x - lastX;
 				var dy = y - lastY;
-				if (dx * dx + dy * dy > jump) ctx.moveTo(x, y);
-				else ctx.lineTo(x, y);
+				if (dx * dx + dy * dy > jump) target.moveTo(x, y);
+				else target.lineTo(x, y);
 			}
 			lastX = x;
 			lastY = y;
 			has = true;
 		}
-		ctx.closePath();
+		target.closePath();
 	}
+}
+
+/** The same rings as one kept path, which can be filled and stroked many times. */
+function ringPath(rings) {
+	var path = new Path2D();
+	appendRings(path, rings);
+	return path;
 }
 
 /** True when any ring of this shape is on the near side and so worth painting. */
@@ -404,7 +444,7 @@ function drawCountries(ctx) {
 	var shapes = GLOBE.shapes;
 	if (!shapes) return;
 	var groups = GLOBE.provinceRings;
-	var coasts = [];
+	var coasts = new Path2D();
 	for (var id in shapes) {
 		var country = STATE.byId[id];
 		var fill = GLOBE.fills[id] || colourOf(country);
@@ -434,31 +474,29 @@ function drawCountries(ctx) {
 			outline = nearRings;
 		}
 		if (!shapesNear(outline)) continue;
-		pathRings(ctx, outline);
+		// One traced path per country, kept so the fill, the seam and the province
+		// line are all drawn from it: tracing the same thirty thousand points three
+		// times a frame was most of what made a turn stutter.
+		var path = ringPath(outline);
 		ctx.fillStyle = fill;
-		ctx.fill('nonzero');
+		ctx.fill(path, 'nonzero');
 		// Painting the seam in the same colour keeps the hundreds of rings that
 		// make up one country from reading as separate pieces.
 		ctx.strokeStyle = fill;
 		ctx.lineWidth = 1;
-		ctx.stroke();
-		coasts.push(outline);
+		ctx.stroke(path);
+		coasts.addPath(path);
 		if (list && list.length > 1) {
 			// Every province is closed all the way round in a thin white line: it runs
 			// along the coast and back over the border, so each one reads as a whole
 			// shape. Neighbours share that line, so their rims meet instead of leaving a
-			// gap. All of a country's provinces go into one path with a single stroke
-			// each, and the ones on the far side of the ball are left out of it.
+			// gap. The facing provinces are already the path traced above, so the same
+			// path is stroked again in the line colour.
 			ctx.lineJoin = 'round';
 			ctx.lineCap = 'round';
-			ctx.beginPath();
-			for (var part = 0; part < list.length; part++) {
-				if (centers && !provinceFacing(centers[part])) continue;
-				appendRings(ctx, list[part]);
-			}
 			ctx.strokeStyle = PART_LINE;
 			ctx.lineWidth = 1.15;
-			ctx.stroke();
+			ctx.stroke(path);
 		}
 	}
 	drawCoasts(ctx, coasts);
@@ -469,16 +507,16 @@ function drawCountries(ctx) {
 function drawCoasts(ctx, coasts) {
 	ctx.lineJoin = 'round';
 	ctx.lineCap = 'round';
-	ctx.beginPath();
-	for (var i = 0; i < coasts.length; i++) appendRings(ctx, coasts[i]);
+	// While the ball is being turned the white halo is left off: it is a second pass
+	// over every point, and at speed it only smears.
 	if (!GLOBE.moving) {
 		ctx.strokeStyle = LAND_GLOW;
 		ctx.lineWidth = 3.4;
-		ctx.stroke();
+		ctx.stroke(coasts);
 	}
 	ctx.strokeStyle = LAND_LINE;
 	ctx.lineWidth = 0.95;
-	ctx.stroke();
+	ctx.stroke(coasts);
 }
 
 /**
@@ -571,9 +609,10 @@ function render() {
 	GLOBE.dirty = false;
 	ringCache.clear();
 	ctx.setTransform(GLOBE.dpr, 0, 0, GLOBE.dpr, 0, 0);
-	ctx.clearRect(0, 0, GLOBE.w, GLOBE.h);
-
+	// The starfield covers every pixel of the canvas, so it is the clear: wiping the
+	// surface first only costs a full pass over the buffer.
 	if (GLOBE.space) ctx.drawImage(GLOBE.space, 0, 0, GLOBE.w, GLOBE.h);
+	else ctx.clearRect(0, 0, GLOBE.w, GLOBE.h);
 
 	var r = GLOBE.radius * GLOBE.zoom;
 	drawSphere(ctx);
@@ -630,7 +669,11 @@ function loop() {
 		}
 		GLOBE.lastFrame = now;
 		if (GLOBE.frameCount >= 45) {
-			if (GLOBE.frameSum / GLOBE.frameCount > 22 && GLOBE.dpr > 1.7) fitCanvas(1.6);
+			// One-way only: a machine that cannot keep up is asked for fewer pixels,
+			// never more, so the resolution never flickers between two values mid-turn.
+			if (GLOBE.frameSum / GLOBE.frameCount > 24 && GLOBE.dpr > 1.05) {
+				fitCanvas(Math.max(1, GLOBE.dpr - 0.4));
+			}
 			GLOBE.frameCount = 0;
 			GLOBE.frameSum = 0;
 		}
@@ -734,10 +777,10 @@ function pickProvince(px, py) {
  * slide over the horizon with the part they belong to.
  */
 var ACTIONS = [
-	{ key: 'attack', label: 'حمله' },
-	{ key: 'defend', label: 'دفاع' },
-	{ key: 'expand', label: 'گسترش' },
-	{ key: 'research', label: 'تحقیق' }
+	{ key: 'attack', label: 'حمله', icon: 'M14.5 17.5 3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2' },
+	{ key: 'defend', label: 'دفاع', icon: 'M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z' },
+	{ key: 'expand', label: 'گسترش', icon: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7' },
+	{ key: 'research', label: 'تحقیق', icon: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3' }
 ];
 
 /** Back from a spot on the screen to a point of the earth, or null off the ball. */
@@ -781,7 +824,13 @@ function buildActions() {
 		var button = document.createElement('button');
 		button.type = 'button';
 		button.className = 'action' + (spec.key === 'expand' ? ' action--primary' : ' is-soon');
-		button.textContent = spec.label;
+		// A drawn mark and no words: the four circles stay the same size on a phone
+		// and a desktop, and the label lives only in aria-label for a screen reader.
+		button.innerHTML =
+			'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" ' +
+			'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' +
+			spec.icon +
+			'"/></svg>';
 		button.dataset.action = spec.key;
 		button.setAttribute('aria-label', spec.label);
 		if (spec.key === 'expand') {

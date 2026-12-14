@@ -66,22 +66,19 @@ export const APP_CSS = String.raw`
 .actions[hidden] { display: none; }
 .action { position: absolute; left: 0; top: 0; width: var(--action-size, 54px); height: var(--action-size, 54px);
   margin-left: calc(var(--action-size, 54px) / -2); margin-top: calc(var(--action-size, 54px) / -2);
-  display: grid; place-items: center; padding: 0 3px; border-radius: 50%; border: 1px solid rgba(150,200,255,.26);
-  color: #eaf5ff; font: inherit; font-size: 11.5px; font-weight: 700; letter-spacing: -.2px; line-height: 1.1;
-  text-align: center; cursor: pointer; pointer-events: auto;
-  background: radial-gradient(circle at 32% 26%, rgba(72,134,206,.5), rgba(9,16,28,.88));
-  box-shadow: 0 10px 26px rgba(0,0,0,.46), inset 0 1px 0 rgba(255,255,255,.12);
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  display: grid; place-items: center; padding: 0; border-radius: 50%;
+  border: 2px solid rgba(78,166,245,.95); color: #d9edff; cursor: pointer; pointer-events: auto;
+  background: rgba(8,18,32,.7);
   -webkit-tap-highlight-color: transparent;
-  transition: box-shadow .16s, border-color .16s, opacity .16s;
-  animation: action-in .18s ease-out backwards; }
-.action:hover { border-color: rgba(180,225,255,.58); }
-.action:active { box-shadow: 0 6px 18px rgba(0,0,0,.5), inset 0 2px 6px rgba(0,0,0,.45); }
+  transition: background .14s, border-color .14s, opacity .14s;
+  animation: action-in .16s ease-out backwards; }
+.action svg { width: 46%; height: 46%; display: block; }
+.action:hover { border-color: #86caff; background: rgba(16,44,74,.72); }
+.action:active { background: rgba(26,74,118,.82); }
 .action:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.action--primary { border-color: rgba(150,222,255,.62);
-  box-shadow: 0 10px 28px rgba(38,122,206,.42), inset 0 1px 0 rgba(255,255,255,.16); }
-.action.is-soon { opacity: .56; }
-.action:disabled { opacity: .42; cursor: default; border-color: rgba(120,160,210,.16); }
+.action--primary { border-color: #9ad9ff; }
+.action.is-soon { opacity: .78; }
+.action:disabled { opacity: .4; cursor: default; border-color: rgba(96,140,190,.4); }
 @keyframes action-in { from { opacity: 0; } }
 
 /* ── Toast ────────────────────────────────────────────── */
